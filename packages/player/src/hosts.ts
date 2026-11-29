@@ -468,7 +468,7 @@ export interface SocketOptions {
 }
 
 export interface SocketHost {
-  /** Absent on browser TCP relays: they cannot establish or validate TLS themselves. */
+  /** Absent on a page's plain relays; a relay that is itself the TLS client may provide it. */
   secure?: SecureSocketHost;
   connect(
     host: string,

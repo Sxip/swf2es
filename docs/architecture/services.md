@@ -168,8 +168,28 @@ coarser error classification is not reproduced.
 
 The desktop uses this host through IPC with its existing socket permission,
 policy, pinned-address, proxy and lifetime rules ([Sockets](desktop.md#sockets)).
-A browser WebSocket relay does not implement this capability: a secure relay
-connection alone is not TLS to the requested peer.
+A browser's plain WebSocket relay does not implement this capability: a
+secure connection to the relay alone is not TLS to the requested peer.
+
+`player-hosts/websocket`'s `webSocketSecureSocketHost()` implements it with a
+relay that is the TLS client instead: the relay connects to the host and port
+with TLS, validates the certificate and host name against its own trust
+store, and carries the plaintext in binary frames, as a plain relay does, with
+no protocol of its own. TLS ends at the relay, so the host reports what the
+relay vouched for: on the WebSocket's open, certificate "trusted" with no
+certificate, then open. A failure before that reports no certificate and
+`Error #2031: Socket Error. URL: <host>`, as node's host does when TCP or the
+handshake fails before a certificate is read; a relay's refusal cannot say
+which of TCP, the handshake or the certificate failed. The Socket's timeout
+runs until the open. A plain `ws://` relay off the loopback (`localhost`,
+`127.0.0.1`, `[::1]`) is refused as a connection is, so the plaintext never
+crosses a network. Chain-building certificates are checked as DER by a reader
+without node's crypto (`der.ts`, the fields `certificates.ts` reads, where it
+reads them; signatures and dates' text unchecked), and are never sent: the
+relay cannot apply them. `@swf2es/web` gives this host where the page sets
+`secureSocketProxy`; without it `isSupported` stays false. A relay that accepts
+the WebSocket before it connects to the server, as websockify does, makes a
+refused server a connect followed by a close.
 
 ## AIR's WebSocket
 

@@ -28,7 +28,12 @@ npm install @swf2es/player-hosts
   `swf2es` command compiled ahead of time; `chainCaches()` puts a cache
   behind it.
 - `@swf2es/player-hosts/websocket`: `webSocketSocketHost()`, flash.net.Socket
-  over a WebSocket relay.
+  over a WebSocket relay, and `webSocketSecureSocketHost()`, a SocketHost's
+  `secure` for flash.net.SecureSocket over a relay that is itself the TLS
+  client and validates the server's certificate. TLS ends at that relay:
+  the SWF sees status "trusted" and no certificate, the certificates it adds
+  never reach the relay, and a relay over plain `ws://` is refused unless it
+  is on the loopback.
 - `@swf2es/player-hosts/node`: `nodeSocketHost()`, flash.net.Socket over
   node's TCP and flash.net.SecureSocket over TLS, and `nodeWorkerHost()`,
   flash.system.Worker on worker threads. TLS uses node's default and system
