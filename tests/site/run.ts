@@ -384,7 +384,9 @@ async function check(): Promise<void> {
               `(dispatchEvent(new ErrorEvent("error", { filename: new URL("../app/main.js", location.href).href })), true)`,
             );
             assert.equal(await value<string>("document.getElementById('status').textContent"), "");
-            // A SWF loading after that shows its progress, which the failure had hidden.
+            // A SWF loading after that shows its progress, which the failure had hidden. The
+            // demos are listed once their list has come, which may be after the player is ready.
+            await until("!!document.querySelector('#demos button')");
             await value("document.querySelector('#demos button').click()");
             await until("document.getElementById('status').textContent.startsWith('Playing ')");
             assert.equal(
@@ -490,6 +492,8 @@ async function check(): Promise<void> {
             const facts = await value<string>("document.getElementById('facts').innerText");
             assert.match(facts, /3 \(AVM2\)/);
             assert.match(facts, /480 × 320/);
+            // Listed together once their list has come, which the demo's playing does not wait for.
+            await until("document.querySelectorAll('#demos li').length > 0");
             const demos = await value<number>("document.querySelectorAll('#demos li').length");
             assert.equal(demos, 5);
             const source = await value<string>("document.querySelector('#demos a').href");

@@ -176,6 +176,8 @@ export function isolationChecks(page: Page): [string, () => Promise<void>][] {
         assert.equal(await bypassed(url), 3);
         assert.equal(await value("crossOriginIsolated"), false);
         assert.equal(await value("location.href"), url);
+        // The demos are listed once their list has come, which may be after the player is ready.
+        await wait("!!document.querySelector('#demos button')");
         await value("document.querySelector('#demos button').click()");
         await wait("document.getElementById('status').textContent.startsWith('Playing ')");
         assert.equal(await value(`location.search.includes(${JSON.stringify(RETRY)})`), false);
