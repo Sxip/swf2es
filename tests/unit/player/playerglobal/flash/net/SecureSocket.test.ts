@@ -7,6 +7,7 @@ import { createServer } from "node:tls";
 import { fileURLToPath } from "node:url";
 import { createCodegen } from "@swf2es/codegen";
 import { nodeSocketHost, validCertificate } from "@swf2es/player-hosts/node";
+import { webSocketSecureSocketHost } from "@swf2es/player-hosts/websocket";
 import { avm2 } from "@swf2es/runtime";
 import type {
   SecureSocketEvents,
@@ -21,6 +22,7 @@ import { bare } from "../../../../../player/cases.ts";
 import { libraryAbcs } from "../../../../../player/libraries.ts";
 import { compiler } from "../../../../../player/scripts.ts";
 import { tlsCertificates } from "../../../../../tls-certificates.ts";
+import { startEchoServer } from "../../air/net/echo-server.ts";
 
 const wasm = await WebAssembly.compile(
   await readFile(fileURLToPath(import.meta.resolve("@swf2es/codegen/codegen.wasm"))),
@@ -194,6 +196,67 @@ test("SecureSocket shares Socket I/O, snapshots certificates and rejects stale c
     assert.equal(connections[2].closed, 1);
   } finally {
     player.destroy();
+  }
+});
+
+test("through a TLS-ending WebSocket relay, a SecureSocket is trusted, has no certificate and echoes", async () => {
+  const echo = await startEchoServer();
+  const { s, player } = await setup({
+    connect() {
+      throw new Error("plaintext used");
+    },
+    secure: webSocketSecureSocketHost((host, port) =>
+      host === "server.example" ? `ws://127.0.0.1:${echo.port}/${port}` : null,
+    ),
+  });
+  try {
+    const rt = s.rt;
+    const object = rt.construct(rt.classNamed("flash.net::SecureSocket"));
+    const call = (name: string, ...args: avm2.Value[]) =>
+      rt.callProperty(object, rt.publicName(name), ...args);
+    const get = (name: string) => rt.getProperty(object, rt.publicName(name));
+    const events: string[] = [];
+    object.$listeners = new Map(
+      ["connect", "socketData", "ioError", "close"].map((type) => [
+        type,
+        [{ fn: { $f: () => events.push(type) }, capture: false, priority: 0 }],
+      ]),
+    );
+    const until = async (count: number) => {
+      for (let i = 0; i < 400 && events.length < count; i++) {
+        await new Promise((done) => setTimeout(done, 5));
+        player.tick();
+      }
+    };
+
+    // Checked as any host checks them, though the relay never sees them.
+    const input = rt.construct(rt.classNamed("flash.utils::ByteArray"));
+    avm2.bytesOf(rt, input).write(certificates.leaf);
+    assert.throws(() => call("addBinaryChainBuildingCertificate", input, true));
+    avm2.bytesOf(rt, input).clear();
+    avm2.bytesOf(rt, input).write(certificates.ca);
+    call("addBinaryChainBuildingCertificate", input, true);
+
+    call("connect", "server.example", 443);
+    await until(1);
+    assert.deepEqual(events, ["connect"]);
+    assert.equal(get("serverCertificateStatus"), "trusted");
+    assert.equal(get("serverCertificate"), null);
+    call("writeByte", 7);
+    call("flush");
+    await until(2);
+    assert.deepEqual(events, ["connect", "socketData"]);
+    assert.equal(call("readUnsignedByte"), 7);
+    call("close");
+
+    call("connect", "other.example", 443);
+    await until(3);
+    assert.deepEqual(events, ["connect", "socketData", "ioError"]);
+    assert.equal(get("serverCertificateStatus"), "unknown");
+    assert.equal(echo.clients.length, 1);
+  } finally {
+    player.destroy();
+    await echo.stop();
   }
 });
 

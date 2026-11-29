@@ -25,7 +25,7 @@ that find one another by relative URL (`packages/swf2es`). One tag
 defines the element:
 
 ```html
-<script type="module" src="https://unpkg.com/swf2es@0.1.39"></script>
+<script type="module" src="https://unpkg.com/swf2es@0.1.40"></script>
 
 <swf2es-player src="movie.swf" width="800" height="600"></swf2es-player>
 ```
@@ -37,7 +37,7 @@ page that configures its players adds them from that script. Until
 1.0 a minor release may break a page, so pin a version: on unpkg at least
 the minor one (`swf2es@0.1` redirects to the newest 0.1 release, whose
 files then load together); on jsDelivr the exact one
-(`https://cdn.jsdelivr.net/npm/swf2es@0.1.39`), as it serves a range
+(`https://cdn.jsdelivr.net/npm/swf2es@0.1.40`), as it serves a range
 without redirecting, and the files loaded later would follow the range.
 `swf2es.js` defines the element; `codegen.wasm`, the renderer and the
 workers' host load with the first player, `worker.js` for a SWF that uses
@@ -150,6 +150,32 @@ root was another, such as one a wrapper of another version loaded; and
 `"root"`. Like `base`, it is read when a movie loads. Modules compiled
 ahead of time are found only at the version they were compiled at
 (`--api`, below).
+
+Content often draws vector art into a BitmapData the stage's size and shows
+it through a Bitmap scaled to fit, as a map flattened for speed. Flash
+stretches those pixels when the stage is shown larger, and so does the
+player, so in a large window or on a dense screen such art looks blocky
+beside vectors drawn directly. `configure({ bitmapResolution: "display" })`
+shows such a bitmap at the screen's resolution instead, up to 4 screen
+pixels a stage pixel, for as long as scripts only draw display objects into
+it and fill it since it was of one colour, and draws it again when the
+scale it is shown at changes: it then looks as the vectors would. It departs
+from Flash only on the screen: the bitmap itself, and every pixel scripts
+read of it, are as with the option off. Anything else that changes the
+bitmap, such as setPixel or copyPixels into it, shows it as Flash would from
+then on. It costs texture memory, the square of the scale times the bitmap's
+(about 33 MB for a stage-sized bitmap shown at 3840 by 2160), at most 256 MB
+for all of them by default (`bitmapResolutionBudget` on the renderer), the GPU
+time of drawing that many more pixels when the SWF draws into a bitmap shown
+so, and the art drawn, which the renderer keeps while the bitmap is shown to
+draw it again. A bitmap is drawn at the screen's resolution once a Bitmap
+shows it, from what was drawn into it before: art changed between draws
+before then, such as one Shape redrawn and drawn several times, leaves the
+bitmap as Flash shows it; so does taking it off the stage for longer than
+1,800 rendered frames (300 for one never shown), after which it shows as
+Flash does until it is filled whole and drawn into again. It is off by
+default,
+`"stage"`; [Bitmaps](architecture/bitmaps.md) has the details.
 
 It has `load(url | bytes)` and `destroy()`, which
 gives back its GL context, audio and sockets. It fires `load`, `error` and
@@ -358,10 +384,10 @@ the page's scripts (`crossorigin` lets it load on a cross-origin isolated
 page whose policy is `require-corp`, too):
 
 ```html
-<script src="https://unpkg.com/swf2es@0.1.39/dist/plugin.js" crossorigin></script>
+<script src="https://unpkg.com/swf2es@0.1.40/dist/plugin.js" crossorigin></script>
 <script src="swfobject.js"></script>
 <script type="module">
-  import { watchFlash } from "https://unpkg.com/swf2es@0.1.39";
+  import { watchFlash } from "https://unpkg.com/swf2es@0.1.40";
 
   watchFlash();
 </script>
@@ -546,6 +572,7 @@ the builtin.abc and playerglobal the player ships.
 | `--no-http-cache` | Neither reads nor keeps the HTTP cache, for this run. |
 | `--api-version=root` | Plays the SWF and what it loads at its own SWF version's API version (its workers at the latest), as Flash did, which hides the classes and members of later players; an AIR application stays at the latest. `latest`, the default, shows them all; a number plays them at a root of that SWF version's. |
 | `--theme=dark` | The app's look for this run: `system`, `light` or `dark`, over View › Theme's, which stays as it was unless one is chosen from that menu during the run. |
+| `--bitmap-resolution=display` | Keeps vector art the SWF draws into a bitmap at the screen's resolution for this run, over View › Sharp Bitmaps', as `configure({ bitmapResolution })` does; `stage`, Flash's, turns it off. |
 | `--software-gl` | Draws with SwiftShader, on the CPU: where Chromium takes no GPU (a server, Xvfb), or one that gives WebGL but not WebGL 2. Only for SWFs you trust. |
 | `--proxy=socks5://host:1080` | Sends the SWF's requests, sockets and WebSockets through a SOCKS5 proxy, for this run (`socks5h://` is the same). |
 | `--proxy=http://user:pass@host:3128` | The same through an HTTP proxy, by a `CONNECT` tunnel for each connection; either kind takes a username and password. |
@@ -677,6 +704,14 @@ it off, after which a SWF's `requestContext3D` gets Error #3702, "Context3D
 not available", and on again; the app remembers the choice and restarts
 the movie playing.
 
+View › Sharp Bitmaps keeps vector art a SWF draws into a bitmap at the
+screen's resolution, so that a map flattened into a bitmap the stage's
+size stays as sharp as the stage's own art in a maximised window
+(`configure({ bitmapResolution })`, above). Scripts read Flash's pixels
+either way. It is off until chosen; the app remembers the choice and
+restarts the movie playing, and `--bitmap-resolution=display` or `stage`
+sets it for a single run.
+
 View › Theme makes the app light or dark, or follows the system, the
 default: its pages, the element's performance meter and context menu
 follow, and the title bar and menus where the platform allows. A SWF's
@@ -799,10 +834,45 @@ they apply only to that Socket. In AIR mode, a self-signed leaf requires the app
 accept AIR 51's cancelable `certificateError` event explicitly; Flash Player mode refuses it. Expired,
 wrong-name and broken-chain certificates are refused.
 
-The browser relay does not provide SecureSocket: TLS to a WebSocket relay
-alone cannot supply the target server's certificate or TLS session. A
-custom `SocketHost` may implement its optional `secure` capability; without
-one, `SecureSocket.isSupported` is false.
+In a browser, SecureSocket goes through a relay of its own that is the TLS
+client: it connects to the server with TLS, validates the server's
+certificate, and carries the plaintext to the page over `wss://`, in binary
+frames as a plain socket's relay does. It is opt-in, apart from
+`socketProxy`, in the same forms:
+
+```js
+configure({
+  secureSocketProxy: [{ host: "server.example", port: 443, proxyUrl: "wss://relay.example/tls" }],
+});
+```
+
+TLS ends at the relay, so the trust is the relay's: the SWF sees
+`serverCertificateStatus` "trusted" once the relay's WebSocket opens, and
+`serverCertificate` is null. Certificates added with
+`addBinaryChainBuildingCertificate` are still checked as DER, but they
+never reach the relay, which validates against its own trust store. A
+relay the page reaches over plain `ws://` is refused, unless it is on
+`localhost`, `127.0.0.1` or `[::1]`, so the plaintext never crosses a
+network. A relative `proxyUrl` resolves against the page's base URL, as
+the WebSocket would resolve it. A refused or failed relay fails the socket
+with IOErrorEvent #2031 and status "unknown".
+
+The relay must validate the server's certificate and host name. The name it
+validates is its own configured target, not the host the SWF asked for, so
+mapping each host and port to the relay for that server is the page's
+responsibility. [websockify](https://github.com/novnc/websockify)
+validates from version 0.13.0 with `--ssl-target` (with Python's default
+context: the system's CAs and the target's host name); older versions do
+not. websockify accepts the WebSocket before it connects, so a server it
+cannot reach or validate shows up as a connect, then a close, not an
+IOErrorEvent: in between, `serverCertificateStatus` reads "trusted", and
+what the SWF writes on connect goes to the relay, which drops it. No
+byte from a server it refused reaches the SWF. A relay that connects
+first and accepts the WebSocket only then fails as Flash does. Without
+`secureSocketProxy`, `SecureSocket.isSupported` is false. A player you set up yourself gives
+`webSocketSecureSocketHost(urlFor)` (`@swf2es/player-hosts/websocket`) as
+its SocketHost's `secure`; any other `SocketHost` may implement that
+capability itself.
 
 An AIR application's `air.net.WebSocket` uses the page's own `WebSocket`.
 An embedder whose page may not connect, as the desktop app's, whose main

@@ -168,8 +168,36 @@ coarser error classification is not reproduced.
 
 The desktop uses this host through IPC with its existing socket permission,
 policy, pinned-address, proxy and lifetime rules ([Sockets](desktop.md#sockets)).
-A browser WebSocket relay does not implement this capability: a secure relay
-connection alone is not TLS to the requested peer.
+A browser's plain WebSocket relay does not implement this capability: a
+secure connection to the relay alone is not TLS to the requested peer.
+
+`player-hosts/websocket`'s `webSocketSecureSocketHost()` implements it with a
+relay that is the TLS client instead: the relay connects to the host and port
+with TLS, validates the certificate and host name against its own trust
+store, and carries the plaintext in binary frames, as a plain relay does, with
+no protocol of its own. TLS ends at the relay, so the host reports what the
+relay vouched for: on the WebSocket's open, certificate "trusted" with no
+certificate, then open. A failure before that reports no certificate and
+`Error #2031: Socket Error. URL: <host>`, as node's host does when TCP or the
+handshake fails before a certificate is read; a relay's refusal cannot say
+which of TCP, the handshake or the certificate failed. The Socket's timeout
+runs until the open. The relay's URL is resolved once, against the
+document's base URL (a worker's location without one), and the WebSocket opens
+exactly the URL checked: a plain `ws://` relay off the loopback (`localhost`,
+`127.0.0.1`, `[::1]`), a falsy mapping or a WebSocket the constructor refuses
+fails as a refused connection does, so the plaintext never crosses a network.
+Chain-building certificates are checked as DER without node's crypto
+(`certificate-shape.ts` over `der.ts`' reader: the fields `certificates.ts`
+reads, where it reads them). It accepts some OpenSSL refuses, since the
+signature's encoding and the dates' text go unread, and the certificates are
+never sent: the relay cannot apply them. `der.ts` imports nothing, so node's
+and the desktop's TLS hosts, which share it, do not load the player; the shape
+check takes its size bound from the player's main entry, which a page has
+loaded anyway. `@swf2es/web` gives this host where the page sets
+`secureSocketProxy`; without it `isSupported` stays false. A relay that accepts
+the WebSocket before it connects to the server, as websockify does, makes a
+refused server a connect followed by a close, its status "trusted" in between
+and the SWF's first writes dropped by the relay.
 
 ## AIR's WebSocket
 
