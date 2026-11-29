@@ -250,7 +250,8 @@ async function scriptingFor(
  * asks (log_fetch), and a test's server at localhost:8000 answering from
  * its localhost/ directory, as that navigator has it; a path it has no
  * file for fails. `later` logs it once the script that asked returns, as
- * Ruffle's AS3 loads start: after the script's own traces.
+ * Ruffle's AS3 loads start: after the script's own traces. The corpus's
+ * files are answered in the order they were asked (pageFetch).
  */
 function testFetch(
   swfUrl: string | undefined,
@@ -258,6 +259,16 @@ function testFetch(
   logFetch: boolean,
   later = false,
 ): FetchHost {
+  let earlier: Promise<unknown> = Promise.resolve();
+  const inTurn = (request: FetchRequest, signal: AbortSignal, progress?: FetchProgress) => {
+    if (!isCorpusFile(request.url)) {
+      return pageFetch(request, signal, progress);
+    }
+
+    const answer = pageFetch(request, signal, progress, earlier);
+    earlier = answer.catch(() => {});
+    return answer;
+  };
   return (request, signal, progress) => {
     if (logFetch) {
       if (later) {
@@ -270,24 +281,33 @@ function testFetch(
     const served = new URL(request.url);
     if (swfUrl && served.host === "localhost:8000") {
       const local = new URL(`localhost${served.pathname}`, swfUrl).href;
-      return pageFetch({ ...request, url: local }, signal, progress);
+      return inTurn({ ...request, url: local }, signal, progress);
     }
 
     // What an AVM1 SWF asks of the disk's root, where Flash played it, is served beside it.
     if (swfUrl && served.protocol === "file:") {
       const local = new URL(served.pathname.slice(1) + served.search, swfUrl).href;
-      return pageFetch({ ...request, url: local }, signal, progress);
+      return inTurn({ ...request, url: local }, signal, progress);
     }
 
-    return pageFetch(request, signal, progress);
+    return inTurn(request, signal, progress);
   };
 }
 
-/** The page's fetch, a test's files served from the corpus as Flash loaded them from disk. */
+function isCorpusFile(url: string): boolean {
+  return new URL(url).pathname.startsWith("/corpus/");
+}
+
+/**
+ * The page's fetch, a test's files served from the corpus as Flash loaded
+ * them from disk; one of those answers once `earlier`, the corpus's files
+ * asked before it, have.
+ */
 async function pageFetch(
   request: FetchRequest,
   signal: AbortSignal,
   progress?: FetchProgress,
+  earlier: Promise<unknown> = Promise.resolve(),
 ): Promise<FetchResult> {
   const response = await fetch(request.url, {
     signal,
@@ -301,14 +321,21 @@ async function pageFetch(
   });
 
   // The corpus's files are served over HTTP here, but Flash loaded them from disk.
-  const local = new URL(request.url).pathname.startsWith("/corpus/");
+  const local = isCorpusFile(request.url);
   const head = { status: local ? 0 : response.status, headers: local ? [] : headers, local };
   // Flash read the corpus's files from disk, each a single read: told as one piece, whatever
-  // pieces the browser happens to cut the page server's response into.
-  if (local && response.ok && progress) {
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    progress.open(head, bytes.length);
-    progress.data(bytes);
+  // pieces the browser happens to cut the page server's response into. Its reads of a test's
+  // small files finished in the order asked, where the page's fetches of them, at once and some
+  // of one URL behind Chrome's cache lock, finish in any order (avm1/load_vars, three loads of one
+  // file); the player delivers answers as they come, as Flash does (adl, a localhost server).
+  if (local) {
+    const bytes = response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
+    await earlier;
+    if (bytes && progress) {
+      progress.open(head, bytes.length);
+      progress.data(bytes);
+    }
+
     return { ...head, bytes };
   }
 
