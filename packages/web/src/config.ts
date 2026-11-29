@@ -19,7 +19,7 @@ import {
 } from "@swf2es/player";
 import { lazyBrowserCaptureHost } from "@swf2es/player-hosts/capture";
 import { indexedDbModuleCache } from "@swf2es/player-hosts/indexeddb";
-import { webSocketSocketHost } from "@swf2es/player-hosts/websocket";
+import { webSocketSecureSocketHost, webSocketSocketHost } from "@swf2es/player-hosts/websocket";
 import type { WebWorkerHost } from "@swf2es/player-hosts/workers";
 import type { RelativeUrls } from "./attributes.js";
 import type { Stage3DSurfaceFactory, Stage3DSurfaceLoader } from "./stage3d.js";
@@ -58,8 +58,18 @@ export interface Configuration {
    */
   socketProxy?: ((host: string, port: number) => string | null) | SocketProxy[];
   /**
+   * Where flash.net.SecureSocket connects, in socketProxy's forms: a relay
+   * that is itself the TLS client, which validates the server's certificate
+   * and carries the plaintext over wss:// (ws:// only to a loopback host).
+   * The SWF sees status "trusted" and no certificate, and its
+   * chain-building certificates never reach the relay. With neither this
+   * nor a `sockets` host that has `secure`, SecureSocket.isSupported is false.
+   */
+  secureSocketProxy?: ((host: string, port: number) => string | null) | SocketProxy[];
+  /**
    * A host of the embedder's own for flash.net.Socket, in place of
-   * socketProxy's relays: a desktop app's, which reaches TCP itself.
+   * socketProxy's and secureSocketProxy's relays, which are then ignored:
+   * a desktop app's, which reaches TCP itself.
    */
   sockets?: SocketHost;
   /** Camera/microphone capture: browser consent by default, null disables it. */
@@ -278,24 +288,34 @@ function libraries(): Promise<Uint8Array[]> {
   return libraryBytes;
 }
 
+/** A socketProxy or secureSocketProxy as a function, null where no relay serves. */
+function relayUrls(
+  proxy: NonNullable<Configuration["socketProxy"]>,
+): (host: string, port: number) => string | null {
+  if (typeof proxy === "function") {
+    // Any falsy answer, as an embedder's undefined or "", is no relay.
+    return (host, port) => proxy(host, port) || null;
+  }
+
+  return (host, port) => proxy.find((p) => p.host === host && p.port === port)?.proxyUrl || null;
+}
+
 /** flash.net.Socket's host: the embedder's, through the configured relays, or none. */
 export function socketHost(): SocketHost | undefined {
   if (config.sockets) {
     return config.sockets;
   }
 
-  const proxy = config.socketProxy;
-  if (!proxy) {
+  const plain = config.socketProxy;
+  const secure = config.secureSocketProxy;
+  if (!plain && !secure) {
     return undefined;
   }
 
-  const urlFor =
-    typeof proxy === "function"
-      ? proxy
-      : (host: string, port: number) =>
-          proxy.find((p) => p.host === host && p.port === port)?.proxyUrl ?? null;
+  const urlFor = plain ? relayUrls(plain) : () => null;
   const relay = webSocketSocketHost((host, port) => urlFor(host, port) ?? "");
   return {
+    secure: secure ? webSocketSecureSocketHost(relayUrls(secure)) : undefined,
     connect(host, port, events) {
       if (urlFor(host, port) === null) {
         // Refused, as Flash reports a connection no server took.
