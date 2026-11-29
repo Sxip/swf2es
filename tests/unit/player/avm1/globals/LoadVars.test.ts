@@ -133,34 +133,29 @@ this.loadVariables("vars.txt");`,
   assert.deepEqual(take(played), ["root 1"]);
 });
 
-test("loads answered between the same frames are delivered in the order they were asked, not answered", async () => {
-  // The network answers the last asked first, as a browser's parallel requests may (Flash's
-  // corpus test avm1/load_vars: two onLoads, then the onData of the load asked after them).
-  const answers: (() => void)[] = [];
+test("loads answered between the same frames are delivered as they were answered, not asked", async () => {
+  // Flash calls each load's callbacks as its answer comes, not in the order asked (adl, a
+  // localhost server answering after 240, 120 and 0 ms: the last asked first, in one frame).
   const played = await play(
-    `var a = new LoadVars(); a.onLoad = function (ok) { trace("a " + ok + " " + this.v); };
-var b = new LoadVars(); b.onLoad = function (ok) { trace("b " + ok + " " + this.v); };
-var c = new LoadVars(); c.onData = function (d) { trace("c " + d); };
-this.onData = function () { trace("clip " + this.v); };
-a.load("a.txt");
-new LoadVars().sendAndLoad("b.txt", b, "POST");
-c.load("c.txt");
-this.loadVariables("d.txt");`,
+    `function loaded(ok) { trace(this.name + " " + ok + " " + this.v); }
+var names = ["a", "b", "c"];
+for (var i = 0; i < 3; i++) {
+  var lv = new LoadVars(); lv.name = names[i]; lv.onLoad = loaded; lv.load(names[i] + ".txt");
+}`,
     {
-      fetch: (request) =>
-        new Promise((resolve) => {
-          const name = request.url.slice(request.url.lastIndexOf("/") + 1).split("?")[0];
-          const bytes = new TextEncoder().encode(`v=${name}`);
-          answers.push(() => resolve({ bytes, status: 0, headers: [] }));
-          if (answers.length === 4) {
-            for (const answer of answers.reverse()) {
-              answer();
-            }
-          }
-        }),
+      fetch: (request) => {
+        const name = request.url.slice(request.url.lastIndexOf("/") + 1, -".txt".length);
+        const bytes = new TextEncoder().encode(`v=${name}`);
+        return new Promise((resolve) => {
+          setTimeout(
+            () => resolve({ bytes, status: 0, headers: [] }),
+            30 - 10 * "abc".indexOf(name),
+          );
+        });
+      },
     },
   );
 
   await played.deliver();
-  assert.deepEqual(take(played), ["a true a.txt", "b true b.txt", "c v=c.txt", "clip d.txt"]);
+  assert.deepEqual(take(played), ["c true c", "b true b", "a true a"]);
 });
