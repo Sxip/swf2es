@@ -384,7 +384,9 @@ async function check(): Promise<void> {
               `(dispatchEvent(new ErrorEvent("error", { filename: new URL("../app/main.js", location.href).href })), true)`,
             );
             assert.equal(await value<string>("document.getElementById('status').textContent"), "");
-            // A SWF loading after that shows its progress, which the failure had hidden.
+            // A SWF loading after that shows its progress, which the failure had hidden. The
+            // demos are listed once their list has come, which may be after the player is ready.
+            await until("!!document.querySelector('#demos button')");
             await value("document.querySelector('#demos button').click()");
             await until("document.getElementById('status').textContent.startsWith('Playing ')");
             assert.equal(
@@ -490,6 +492,8 @@ async function check(): Promise<void> {
             const facts = await value<string>("document.getElementById('facts').innerText");
             assert.match(facts, /3 \(AVM2\)/);
             assert.match(facts, /480 × 320/);
+            // Listed together once their list has come, which the demo's playing does not wait for.
+            await until("document.querySelectorAll('#demos li').length > 0");
             const demos = await value<number>("document.querySelectorAll('#demos li').length");
             assert.equal(demos, 5);
             const source = await value<string>("document.querySelector('#demos a').href");
@@ -608,8 +612,10 @@ async function check(): Promise<void> {
               "1",
             );
             // Its figures: the frames played a second against the SWF's rate, the player's ms in a
-            // frame, and the heap and memories behind it.
-            await until(`/ fps$/.test(${figure("fps")}.textContent)`);
+            // frame, and the heap and memories behind it. Its first figure counts only the half
+            // second since it showed, in which a busy machine may have played no frame: until
+            // it has counted some.
+            await until(`parseFloat(${figure("fps")}.textContent) > 0`);
             const figures = await value<Record<string, string>>(
               `Object.fromEntries([...${meter}.querySelectorAll('dd')].map((dd) => [dd.dataset.figure, dd.textContent]))`,
             );
@@ -1326,6 +1332,8 @@ async function check(): Promise<void> {
 
       let failed = 0;
       for (const [name, run] of checks) {
+        // What an earlier check's page threw is not this one's: a failure shows its own alone.
+        thrown.length = 0;
         try {
           await run();
           console.log(`ok ${name}`);
