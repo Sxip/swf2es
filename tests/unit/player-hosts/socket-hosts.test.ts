@@ -257,15 +257,12 @@ function quietSocket() {
 
 test("a secure relay must be wss://, or ws:// on the loopback, and mapped", async () => {
   const opened: string[] = [];
-  const connect = async (url: string | null) => {
-    const sockets: ReturnType<typeof quietSocket>[] = [];
+  const connect = async (url: string | null | undefined) => {
     const host = webSocketSecureSocketHost(
       () => url,
       (relay) => {
         opened.push(relay);
-        const socket = quietSocket();
-        sockets.push(socket);
-        return socket as never;
+        return quietSocket() as never;
       },
     );
     const { seen, events } = secureEvents();
@@ -277,10 +274,16 @@ test("a secure relay must be wss://, or ws:// on the loopback, and mapped", asyn
 
   for (const url of [
     null,
+    undefined,
+    "",
     "ws://relay.example/",
     "ws://127.0.0.2/",
     "ws://localhost.example/",
+    "ws://localhost./",
+    "ws://localhost@relay.example/",
     "http://relay.example/",
+    // No page to resolve against in node: not a URL a WebSocket could take.
+    "/relay",
     "ftp://relay.example/",
     "not a url",
   ]) {
@@ -305,6 +308,63 @@ test("a secure relay must be wss://, or ws:// on the loopback, and mapped", asyn
     assert.deepEqual(await connect(url), ["close"], url);
   }
   assert.deepEqual(opened, allowed);
+});
+
+test("a relative secure relay resolves against the document's base, and opens as checked", async (t) => {
+  const page = globalThis as { document?: { baseURI: string }; location?: { href: string } };
+  t.after(() => {
+    delete page.document;
+    delete page.location;
+  });
+  const opened: string[] = [];
+  const connect = async (url: string) => {
+    const host = webSocketSecureSocketHost(
+      () => url,
+      (relay) => {
+        opened.push(relay);
+        return quietSocket() as never;
+      },
+    );
+    const { seen, events } = secureEvents();
+    host.connect("server.example", 443, events, secureOptions).close();
+    await Promise.resolve();
+    return seen;
+  };
+  const refused = ["error:Error #2031: Socket Error. URL: server.example", "close"];
+
+  // A <base> elsewhere than the page: the WebSocket would go to the base, so the base is checked.
+  page.location = { href: "http://localhost:8000/game/" };
+  page.document = { baseURI: "http://relay-base.invalid/dir/" };
+  assert.deepEqual(await connect("/relay"), refused);
+  assert.deepEqual(opened, []);
+
+  page.document = { baseURI: "https://relay.example/dir/" };
+  assert.deepEqual(await connect("relay"), ["close"]);
+  page.document = { baseURI: "http://localhost:8000/game/" };
+  assert.deepEqual(await connect("/relay"), ["close"]);
+  // Without a document, a worker's location.
+  delete page.document;
+  page.location = { href: "https://worker.example/a/" };
+  assert.deepEqual(await connect("../relay"), ["close"]);
+  assert.deepEqual(opened, [
+    "https://relay.example/dir/relay",
+    "http://localhost:8000/relay",
+    "https://worker.example/relay",
+  ]);
+});
+
+test("a WebSocket the browser refuses to make fails a secure socket as a refused relay", async () => {
+  for (const error of [new SyntaxError("bad URL"), new DOMException("blocked", "SecurityError")]) {
+    const { seen, events } = secureEvents();
+    webSocketSecureSocketHost(
+      () => "wss://relay.example/",
+      () => {
+        throw error;
+      },
+    ).connect("server.example", 443, events, secureOptions);
+    await Promise.resolve();
+    assert.deepEqual(seen, ["error:Error #2031: Socket Error. URL: server.example", "close"]);
+  }
 });
 
 test("a secure relay's events come in order, and stop once it fails or times out", async () => {
@@ -355,7 +415,7 @@ test("a secure relay's events come in order, and stop once it fails or times out
   assert.equal(slow.closed, 1);
 });
 
-test("the secure WebSocket host checks DER certificates as node's host does", () => {
+test("the secure WebSocket host checks a certificate's DER shape, more loosely than OpenSSL", () => {
   const isCertificate = webSocketSecureSocketHost(() => null).isCertificate;
   const samples = [
     certificates.ca,
@@ -376,4 +436,13 @@ test("the secure WebSocket host checks DER certificates as node's host does", ()
     assert.equal(isCertificate(bytes), validCertificate(bytes), `${bytes.length} bytes`);
   }
   assert.equal(isCertificate(certificates.leafDer), true);
+
+  // The gap: the RSA signature's BIT STRING (03 82 01 01, then 257 bytes) with an unused-bits
+  // count past 7, which OpenSSL refuses and the shape leaves unread.
+  const unsigned = new Uint8Array(certificates.ca);
+  const at = unsigned.length - 257;
+  assert.deepEqual([...unsigned.subarray(at - 4, at)], [3, 0x82, 1, 1]);
+  unsigned[at] = 9;
+  assert.equal(validCertificate(unsigned), false);
+  assert.equal(isCertificate(unsigned), true);
 });

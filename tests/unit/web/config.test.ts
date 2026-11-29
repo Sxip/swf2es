@@ -57,3 +57,30 @@ test("secure sockets have a relay only where secureSocketProxy names one", async
   configure({ secureSocketProxy: undefined });
   assert.equal(socketHost(), undefined);
 });
+
+test("both proxies serve their own sockets, and an embedder's sockets take the place of both", async () => {
+  configure({
+    socketProxy: (host) => (host === "plain.example" ? "ws://relay.invalid/plain" : undefined),
+    secureSocketProxy: [{ host: "server.example", port: 443, proxyUrl: "" }],
+  } as Parameters<typeof configure>[0]);
+  const host = socketHost();
+  assert.ok(host?.secure);
+  // Unmapped for the plain proxy: an undefined answer is none, as null is.
+  assert.deepEqual(await told((e) => host.connect("server.example", 443, e)), [
+    "error:Error #2031: Socket Error.",
+  ]);
+  // An empty proxyUrl is no relay either.
+  assert.deepEqual(
+    await told((e) =>
+      host.secure?.connect("server.example", 443, e, { certificates: [], timeout: 20_000 }),
+    ),
+    ["error:Error #2031: Socket Error. URL: server.example", "close"],
+  );
+
+  const own = { connect: () => ({ send() {}, close() {} }) };
+  configure({ sockets: own });
+  assert.equal(socketHost(), own);
+  // Its own choice whether to have secure sockets: the relays give it none.
+  assert.equal(socketHost()?.secure, undefined);
+  configure({ sockets: undefined, socketProxy: undefined, secureSocketProxy: undefined });
+});

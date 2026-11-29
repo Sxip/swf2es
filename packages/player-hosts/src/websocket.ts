@@ -37,27 +37,34 @@ export function webSocketSocketHost(
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /**
- * Whether the page's leg to `url` is encrypted or stays on the machine. A relative URL
- * resolves against the page, as the WebSocket constructor resolves it.
+ * `url` resolved as the WebSocket constructor resolves it, against the document's base URL
+ * (a <base> element's included), where it may go: encrypted, or plain on the machine. Null
+ * for a URL that may not, or that is no URL.
  */
-function isPrivateRelay(url: string): boolean {
+function privateRelay(url: string): string | null {
+  const base =
+    typeof document !== "undefined"
+      ? document.baseURI
+      : typeof location !== "undefined"
+        ? location.href
+        : undefined;
   let parsed: URL;
   try {
-    parsed = new URL(url, typeof location === "undefined" ? undefined : location.href);
+    parsed = new URL(url, base);
   } catch {
-    return false;
+    return null;
   }
 
   // WebSocket takes http(s) URLs too, as ws(s).
   switch (parsed.protocol) {
     case "wss:":
     case "https:":
-      return true;
+      return parsed.href;
     case "ws:":
     case "http:":
-      return LOOPBACK.has(parsed.hostname);
+      return LOOPBACK.has(parsed.hostname) ? parsed.href : null;
     default:
-      return false;
+      return null;
   }
 }
 
@@ -66,11 +73,12 @@ function isPrivateRelay(url: string): boolean {
  * validates the server's certificate itself and then carries the plaintext in binary frames,
  * as webSocketSocketHost's relays carry a plain Socket's. TLS ends at the relay: the SWF sees
  * status "trusted" and no certificate, and its chain-building certificates are checked but
- * never reach the relay. `urlFor` gives null where no relay serves the host and port; a
- * plain ws:// relay off the loopback is refused, so that the plaintext never crosses a network.
+ * never reach the relay. `urlFor` gives null, or any falsy value, where no relay serves the
+ * host and port; a plain ws:// relay off the loopback is refused, so that the plaintext never
+ * crosses a network.
  */
 export function webSocketSecureSocketHost(
-  urlFor: (host: string, port: number) => string | null,
+  urlFor: (host: string, port: number) => string | null | undefined,
   open: (url: string) => WebSocket = (url) => new WebSocket(url),
 ): SecureSocketHost {
   return {
@@ -80,16 +88,28 @@ export function webSocketSecureSocketHost(
       // certificate failed. A relay's refusal cannot say which, so no certificate comes
       // either, as when node's handshake fails before a certificate is read.
       const message = `Error #2031: Socket Error. URL: ${host}`;
-      const url = urlFor(host, port);
-      if (url === null || !isPrivateRelay(url)) {
+      const refuse = () => {
         queueMicrotask(() => {
           events.error(message);
           events.close();
         });
         return { send() {}, close() {} };
+      };
+      const mapped = urlFor(host, port);
+      // Opened exactly as checked: a relative URL resolved again could land elsewhere.
+      const url = mapped ? privateRelay(mapped) : null;
+      if (url === null) {
+        return refuse();
       }
 
-      const socket = open(url);
+      let socket: WebSocket;
+      try {
+        socket = open(url);
+      } catch {
+        // The constructor's SyntaxError or SecurityError: refused as any other relay.
+        return refuse();
+      }
+
       socket.binaryType = "arraybuffer";
       let opened = false;
       let stopped = false;

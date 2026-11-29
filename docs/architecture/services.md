@@ -181,15 +181,23 @@ certificate, then open. A failure before that reports no certificate and
 `Error #2031: Socket Error. URL: <host>`, as node's host does when TCP or the
 handshake fails before a certificate is read; a relay's refusal cannot say
 which of TCP, the handshake or the certificate failed. The Socket's timeout
-runs until the open. A plain `ws://` relay off the loopback (`localhost`,
-`127.0.0.1`, `[::1]`) is refused as a connection is, so the plaintext never
-crosses a network. Chain-building certificates are checked as DER by a reader
-without node's crypto (`der.ts`, the fields `certificates.ts` reads, where it
-reads them; signatures and dates' text unchecked), and are never sent: the
-relay cannot apply them. `@swf2es/web` gives this host where the page sets
+runs until the open. The relay's URL is resolved once, against the
+document's base URL (a worker's location without one), and the WebSocket opens
+exactly the URL checked: a plain `ws://` relay off the loopback (`localhost`,
+`127.0.0.1`, `[::1]`), a falsy mapping or a WebSocket the constructor refuses
+fails as a refused connection does, so the plaintext never crosses a network.
+Chain-building certificates are checked as DER without node's crypto
+(`certificate-shape.ts` over `der.ts`' reader: the fields `certificates.ts`
+reads, where it reads them). It accepts some OpenSSL refuses, since the
+signature's encoding and the dates' text go unread, and the certificates are
+never sent: the relay cannot apply them. `der.ts` imports nothing, so node's
+and the desktop's TLS hosts, which share it, do not load the player; the shape
+check takes its size bound from the player's main entry, which a page has
+loaded anyway. `@swf2es/web` gives this host where the page sets
 `secureSocketProxy`; without it `isSupported` stays false. A relay that accepts
 the WebSocket before it connects to the server, as websockify does, makes a
-refused server a connect followed by a close.
+refused server a connect followed by a close, its status "trusted" in between
+and the SWF's first writes dropped by the relay.
 
 ## AIR's WebSocket
 

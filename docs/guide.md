@@ -818,16 +818,23 @@ TLS ends at the relay, so the trust is the relay's: the SWF sees
 never reach the relay, which validates against its own trust store. A
 relay the page reaches over plain `ws://` is refused, unless it is on
 `localhost`, `127.0.0.1` or `[::1]`, so the plaintext never crosses a
-network; a refused or failed relay fails the socket with IOErrorEvent
-#2031 and status "unknown". The relay must validate the server's
-certificate and host name. [websockify](https://github.com/novnc/websockify)
-does from version 0.13.0 with `--ssl-target` (with Python's default
-context: the system's CAs and the host name); older versions do not.
-websockify accepts the WebSocket before it connects, so a server it cannot
-reach or validate shows up as a connect followed by a close, not an
-IOErrorEvent; a relay that connects first and accepts only then fails as
-Flash does. Without `secureSocketProxy`, `SecureSocket.isSupported` is
-false. A player you set up yourself gives
+network. A relative `proxyUrl` resolves against the page's base URL, as
+the WebSocket would resolve it. A refused or failed relay fails the socket
+with IOErrorEvent #2031 and status "unknown".
+
+The relay must validate the server's certificate and host name. The name it
+validates is its own configured target, not the host the SWF asked for, so
+mapping each host and port to the relay for that server is the page's
+responsibility. [websockify](https://github.com/novnc/websockify)
+validates from version 0.13.0 with `--ssl-target` (with Python's default
+context: the system's CAs and the target's host name); older versions do
+not. websockify accepts the WebSocket before it connects, so a server it
+cannot reach or validate shows up as a connect, then a close, not an
+IOErrorEvent: in between, `serverCertificateStatus` reads "trusted", and
+what the SWF writes on connect goes to the relay, which drops it. No
+byte from a server it refused reaches the SWF. A relay that connects
+first and accepts the WebSocket only then fails as Flash does. Without
+`secureSocketProxy`, `SecureSocket.isSupported` is false. A player you set up yourself gives
 `webSocketSecureSocketHost(urlFor)` (`@swf2es/player-hosts/websocket`) as
 its SocketHost's `secure`; any other `SocketHost` may implement that
 capability itself.

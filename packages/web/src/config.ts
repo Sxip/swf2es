@@ -62,13 +62,14 @@ export interface Configuration {
    * that is itself the TLS client, which validates the server's certificate
    * and carries the plaintext over wss:// (ws:// only to a loopback host).
    * The SWF sees status "trusted" and no certificate, and its
-   * chain-building certificates never reach the relay. Absent,
-   * SecureSocket.isSupported is false.
+   * chain-building certificates never reach the relay. With neither this
+   * nor a `sockets` host that has `secure`, SecureSocket.isSupported is false.
    */
   secureSocketProxy?: ((host: string, port: number) => string | null) | SocketProxy[];
   /**
    * A host of the embedder's own for flash.net.Socket, in place of
-   * socketProxy's relays: a desktop app's, which reaches TCP itself.
+   * socketProxy's and secureSocketProxy's relays, which are then ignored:
+   * a desktop app's, which reaches TCP itself.
    */
   sockets?: SocketHost;
   /** Camera/microphone capture: browser consent by default, null disables it. */
@@ -284,10 +285,11 @@ function relayUrls(
   proxy: NonNullable<Configuration["socketProxy"]>,
 ): (host: string, port: number) => string | null {
   if (typeof proxy === "function") {
-    return proxy;
+    // Any falsy answer, as an embedder's undefined or "", is no relay.
+    return (host, port) => proxy(host, port) || null;
   }
 
-  return (host, port) => proxy.find((p) => p.host === host && p.port === port)?.proxyUrl ?? null;
+  return (host, port) => proxy.find((p) => p.host === host && p.port === port)?.proxyUrl || null;
 }
 
 /** flash.net.Socket's host: the embedder's, through the configured relays, or none. */
