@@ -1332,6 +1332,8 @@ async function check(): Promise<void> {
 
       let failed = 0;
       for (const [name, run] of checks) {
+        // What an earlier check's page threw is not this one's: a failure shows its own alone.
+        thrown.length = 0;
         try {
           await run();
           console.log(`ok ${name}`);
