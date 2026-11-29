@@ -1,7 +1,7 @@
 // Binary WebSocket bridges for flash.net.Socket and, through a relay that is itself the TLS
 // client, flash.net.SecureSocket. The caller chooses the relays' URLs.
 import type { SecureSocketHost, SocketHost } from "@swf2es/player";
-import { isCertificateDer } from "./der.js";
+import { isCertificateDer } from "./certificate-shape.js";
 
 /** Map the AS3 host and port to a WebSocket endpoint that relays a byte stream. */
 export function webSocketSocketHost(
