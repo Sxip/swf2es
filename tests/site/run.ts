@@ -608,8 +608,10 @@ async function check(): Promise<void> {
               "1",
             );
             // Its figures: the frames played a second against the SWF's rate, the player's ms in a
-            // frame, and the heap and memories behind it.
-            await until(`/ fps$/.test(${figure("fps")}.textContent)`);
+            // frame, and the heap and memories behind it. Its first figure counts only the half
+            // second since it showed, in which a busy machine may have played no frame: until
+            // it has counted some.
+            await until(`parseFloat(${figure("fps")}.textContent) > 0`);
             const figures = await value<Record<string, string>>(
               `Object.fromEntries([...${meter}.querySelectorAll('dd')].map((dd) => [dd.dataset.figure, dd.textContent]))`,
             );
