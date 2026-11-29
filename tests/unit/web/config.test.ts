@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { SecureSocketEvents } from "../../../packages/player/dist/hosts.js";
+import { configure, socketHost } from "../../../packages/web/dist/config.js";
+
+const events: SecureSocketEvents = {
+  certificate() {},
+  open() {},
+  data() {},
+  close() {},
+  error() {},
+};
+
+/** What `connect` tells its events by the next microtask, as text. */
+async function told(connect: (events: SecureSocketEvents) => void): Promise<string[]> {
+  const seen: string[] = [];
+  connect({
+    ...events,
+    certificate: (status) => seen.push(`certificate:${status}`),
+    error: (message) => seen.push(`error:${message}`),
+    close: () => seen.push("close"),
+  });
+  await Promise.resolve();
+  return seen;
+}
+
+test("secure sockets have a relay only where secureSocketProxy names one", async () => {
+  configure({
+    socketProxy: [{ host: "plain.example", port: 1, proxyUrl: "wss://relay.example/" }],
+  });
+  // SecureSocket.isSupported reads this capability: false without the option.
+  assert.equal(socketHost()?.secure, undefined);
+
+  configure({
+    socketProxy: undefined,
+    secureSocketProxy: (host, port) =>
+      host === "server.example" ? `ws://relay.example/${port}` : null,
+  });
+  const host = socketHost();
+  assert.ok(host?.secure);
+  // Plain sockets keep socketProxy's relays: none now.
+  assert.deepEqual(await told((e) => host.connect("server.example", 443, e)), [
+    "error:Error #2031: Socket Error.",
+  ]);
+  // Mapped, but to ws:// off the loopback; and not mapped. No WebSocket is made for either.
+  for (const name of ["server.example", "other.example"]) {
+    assert.deepEqual(
+      await told((e) => host.secure?.connect(name, 443, e, { certificates: [], timeout: 20_000 })),
+      [`error:Error #2031: Socket Error. URL: ${name}`, "close"],
+    );
+  }
+
+  configure({
+    secureSocketProxy: [{ host: "server.example", port: 443, proxyUrl: "wss://relay.example/" }],
+  });
+  assert.ok(socketHost()?.secure);
+  configure({ secureSocketProxy: undefined });
+  assert.equal(socketHost(), undefined);
+});

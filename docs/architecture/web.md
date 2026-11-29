@@ -160,7 +160,9 @@ either optional; `codegen`, codegen.wasm's URL, by
 default what the import map gives `@swf2es/codegen/codegen.wasm`;
 `socketProxy`, a function from a socket's host and port to a WebSocket
 relay's URL or a list of them as Ruffle's, a socket without one refused
-with #2031; `sockets`, a SocketHost of the embedder's own that takes the
+with #2031; `secureSocketProxy`, the same for SecureSocket, its relays the
+TLS clients (services.md, "Secure sockets"), which SecureSocket.isSupported
+follows; `sockets`, a SocketHost of the embedder's own that takes the
 relays' place, as the desktop app's, which reaches TCP itself;
 `webSockets`, a WebSocketHost of the embedder's own for
 `air.net.WebSocket` in place of the page's WebSocket, as the desktop
