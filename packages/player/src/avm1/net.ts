@@ -3,7 +3,9 @@
 // go, loadMovie's as AS3's Loader's go, and XMLSocket's connections,
 // through the host's sockets as AS3's XMLSocket's go. What comes back is
 // held for the next frame, where the movie delivers it between frames, as
-// Flash's network callbacks come.
+// Flash's network callbacks come: the answers to requests in the order they
+// were asked, whatever order the network answered them in (Ruffle's corpus
+// test avm1/load_vars, three loads of one file answered between two frames).
 import type {
   FetchHost,
   FetchPurpose,
@@ -71,6 +73,10 @@ export function bytesFor(text: string, version: number): Uint8Array {
 export class Avm1Net {
   /** Host callbacks held for the next frame, in the order they came. */
   private ready: (() => void)[] = [];
+  /** Each held callback's request, by the order it was asked in, or 0 for one of no request. */
+  private readyOrder: number[] = [];
+  /** The requests fetch has asked so far. */
+  private asked = 0;
   private readonly pending = new Set<Promise<void>>();
   private readonly stopped = new AbortController();
   /** The connections open, for destroy to close. */
@@ -99,7 +105,8 @@ export class Avm1Net {
    * tells it.
    */
   fetch(request: NetRequest, deliver: (result: FetchResult) => void, pieces?: Pieces): void {
-    this.after(this.request(request, "data", undefined, pieces), deliver);
+    const order = ++this.asked;
+    this.after(this.request(request, "data", undefined, pieces, order), deliver, order);
   }
 
   /**
@@ -107,13 +114,14 @@ export class Avm1Net {
    * failure as no bytes, status 0, where nothing answered. A movie's load
    * is "content", as AS3's Loader's is. `pieces` hears of the response as
    * it comes, in pieces as AS3's loads do (piecesOf), each in a frame after,
-   * where the host tells it, before the result.
+   * where the host tells it, before the result, and held as `order`'s (defer).
    */
   request(
     request: NetRequest,
     purpose: FetchPurpose,
     signal?: AbortSignal,
     pieces?: Pieces,
+    order = 0,
   ): Promise<FetchResult> {
     const fetch = this.fetchHost;
     if (this.destroyed) {
@@ -123,9 +131,9 @@ export class Avm1Net {
     const told =
       pieces &&
       piecesOf({
-        open: (head, total) => this.defer(() => pieces.open(head, total)),
+        open: (head, total) => this.defer(() => pieces.open(head, total), order),
         data: (chunk, loaded, total, last) =>
-          this.defer(() => pieces.data(chunk, loaded, total, last)),
+          this.defer(() => pieces.data(chunk, loaded, total, last), order),
       });
     const outgoing: FetchRequest = { ...request, url: this.resolve(request.url), purpose };
     return (
@@ -150,13 +158,13 @@ export class Avm1Net {
   }
 
   /**
-   * `task`'s value delivered to `deliver` in a frame after it settles;
-   * nothing for one that fails.
+   * `task`'s value delivered to `deliver` in a frame after it settles,
+   * held as `order`'s (defer); nothing for one that fails.
    */
-  after<T>(task: Promise<T>, deliver: (value: T) => void): void {
+  after<T>(task: Promise<T>, deliver: (value: T) => void, order = 0): void {
     this.track(
       task.then(
-        (value) => this.defer(() => deliver(value)),
+        (value) => this.defer(() => deliver(value), order),
         () => {},
       ),
     );
@@ -277,10 +285,36 @@ export class Avm1Net {
     transport.close();
   }
 
-  /** The callbacks the host has made since the last call, to deliver now. */
+  /**
+   * The callbacks the host has made since the last call, to deliver now:
+   * those of requests in the order the requests were asked, each request's
+   * in the order they came, the rest where they came.
+   */
   take(): (() => void)[] {
     const ready = this.ready;
+    const order = this.readyOrder;
     this.ready = [];
+    this.readyOrder = [];
+    if (ready.length < 2) {
+      return ready;
+    }
+
+    const held: number[] = [];
+    for (let i = 0; i < ready.length; i++) {
+      if (order[i] > 0) {
+        held.push(i);
+      }
+    }
+
+    if (held.length > 1) {
+      // Stable: one request's open, pieces and answer stay in the order they came.
+      const byRequest = held.slice().sort((a, b) => order[a] - order[b]);
+      const events = byRequest.map((i) => ready[i]);
+      for (let k = 0; k < held.length; k++) {
+        ready[held[k]] = events[k];
+      }
+    }
+
     return ready;
   }
 
@@ -300,6 +334,7 @@ export class Avm1Net {
 
     this.destroyed = true;
     this.ready = [];
+    this.readyOrder = [];
     this.stopped.abort();
     for (const transport of [...this.connections]) {
       this.connections.delete(transport);
@@ -307,9 +342,14 @@ export class Avm1Net {
     }
   }
 
-  defer(event: () => void): void {
+  /**
+   * `event` held for the next frame; `order` is the request it belongs to,
+   * as fetch numbers them, which take delivers in their order.
+   */
+  defer(event: () => void, order = 0): void {
     if (!this.destroyed) {
       this.ready.push(event);
+      this.readyOrder.push(order);
     }
   }
 

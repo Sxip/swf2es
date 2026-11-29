@@ -132,3 +132,35 @@ this.loadVariables("vars.txt");`,
   await played.deliver();
   assert.deepEqual(take(played), ["root 1"]);
 });
+
+test("loads answered between the same frames are delivered in the order they were asked, not answered", async () => {
+  // The network answers the last asked first, as a browser's parallel requests may (Flash's
+  // corpus test avm1/load_vars: two onLoads, then the onData of the load asked after them).
+  const answers: (() => void)[] = [];
+  const played = await play(
+    `var a = new LoadVars(); a.onLoad = function (ok) { trace("a " + ok + " " + this.v); };
+var b = new LoadVars(); b.onLoad = function (ok) { trace("b " + ok + " " + this.v); };
+var c = new LoadVars(); c.onData = function (d) { trace("c " + d); };
+this.onData = function () { trace("clip " + this.v); };
+a.load("a.txt");
+new LoadVars().sendAndLoad("b.txt", b, "POST");
+c.load("c.txt");
+this.loadVariables("d.txt");`,
+    {
+      fetch: (request) =>
+        new Promise((resolve) => {
+          const name = request.url.slice(request.url.lastIndexOf("/") + 1).split("?")[0];
+          const bytes = new TextEncoder().encode(`v=${name}`);
+          answers.push(() => resolve({ bytes, status: 0, headers: [] }));
+          if (answers.length === 4) {
+            for (const answer of answers.reverse()) {
+              answer();
+            }
+          }
+        }),
+    },
+  );
+
+  await played.deliver();
+  assert.deepEqual(take(played), ["a true a.txt", "b true b.txt", "c v=c.txt", "clip d.txt"]);
+});
