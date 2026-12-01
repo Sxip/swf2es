@@ -31,7 +31,7 @@ export function displayFor(
     case "static":
       return new StaticTextObject(character, library.characters);
     case "text": {
-      const text = new TextObject(character);
+      const text = new TextObject(character, true, library);
       text.fonts = library.fonts;
       return text;
     }

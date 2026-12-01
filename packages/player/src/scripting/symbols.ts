@@ -180,6 +180,27 @@ export class Symbols {
   }
 
   /**
+   * The font a field's font class names: the one the class registered, as
+   * Font.registerFont from another SWF makes it, else the font SymbolClass
+   * bound the class to where `domain` defines it; null for neither.
+   */
+  classFont(name: string, domain: avm2.Domain): AnyFontCharacter | null {
+    const qualified = qualify(name);
+    for (const [cls, font] of this.registeredFonts) {
+      if (cls.$it?.name === qualified) {
+        return font;
+      }
+    }
+
+    if (!this.s.rt.definingAbc(qualified, domain)) {
+      return null;
+    }
+
+    const traits = this.s.rt.classNamed(qualified, domain).$it as SymbolTraits | undefined;
+    return traits ? this.fontSymbol(traits) : null;
+  }
+
+  /**
    * What a timeline's place by class name (PlaceObject3's HasClassName)
    * makes: the character, and its library, SymbolClass bound the class or
    * its nearest bound base to, from whichever SWF bound it, the class as
@@ -379,7 +400,7 @@ export class Symbols {
       ) {
         if (symbol.character.type === "text") {
           // A new linked TextField has its symbol's bounds, but not its timeline's initial text.
-          const text = new TextObject(symbol.character, false);
+          const text = new TextObject(symbol.character, false, symbol.library);
           text.fonts = symbol.library.fonts;
           return text;
         }

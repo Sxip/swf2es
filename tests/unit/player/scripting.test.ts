@@ -11,7 +11,11 @@ import { createCodegen } from "@swf2es/codegen";
 import { zlibCompress } from "@swf2es/format";
 import { avm2 } from "@swf2es/runtime";
 import { containerEngine } from "../../../oracle/oracle.ts";
-import type { Container, MovieClip } from "../../../packages/player/dist/display/display.js";
+import type {
+  Container,
+  MovieClip,
+  TextObject,
+} from "../../../packages/player/dist/display/display.js";
 import type {
   AirApplication,
   SocketEndpoints,
@@ -1924,3 +1928,108 @@ for (const variant of [1, 3, 4, 5]) {
     }
   });
 }
+
+test("a field that names a font class shows its text in the font another SWF registered by it", {
+  skip,
+}, async () => {
+  // Font.registerFont from a SWF loaded into a domain of its own: the main
+  // SWF's field, placed on frame 2 once the load is in, names the class,
+  // whose font is Probe, bold.
+  const compile = compiler(out);
+  const inner = w.swf({
+    width: 20,
+    height: 20,
+    frameCount: 1,
+    tags: [
+      w.fileAttributes(true),
+      w.font3({
+        id: 1,
+        name: "Probe",
+        bold: true,
+        ascent: 800,
+        descent: 200,
+        glyphs: [
+          { char: "a", advance: 500, boxes: [[0, -500, 400, 0]] },
+          { char: "b", advance: 500, boxes: [[0, -500, 400, 0]] },
+        ],
+      }),
+      w.doAbc(
+        compile(
+          "FontClassInner",
+          `package {
+            import flash.display.MovieClip;
+            import flash.text.Font;
+            public class ProbeBold extends Font {}
+            public class Inner extends MovieClip {
+              public function Inner() { Font.registerFont(ProbeBold); }
+            }
+          }`,
+        ),
+      ),
+      w.symbolClass([
+        [0, "Inner"],
+        [1, "ProbeBold"],
+      ]),
+      w.showFrame(),
+      w.end(),
+    ],
+  });
+  const source = `package {
+    import flash.display.Loader;
+    import flash.display.MovieClip;
+    import flash.events.Event;
+    import flash.system.ApplicationDomain;
+    import flash.system.LoaderContext;
+    import flash.utils.ByteArray;
+    public class Main extends MovieClip {
+      public function Main() {
+        stop();
+        var swf:ByteArray = new ByteArray();
+        for each (var b:int in [${Array.from(inner).join(",")}]) {
+          swf.writeByte(b);
+        }
+        var context:LoaderContext = new LoaderContext(false, new ApplicationDomain());
+        context.allowCodeImport = true;
+        var loader:Loader = new Loader();
+        loader.contentLoaderInfo.addEventListener(Event.INIT, function(e:Event):void { gotoAndStop(2); });
+        loader.loadBytes(swf, context);
+      }
+    }
+  }`;
+  const swf = w.swf({
+    width: 200,
+    height: 100,
+    frameCount: 2,
+    tags: [
+      w.fileAttributes(true),
+      w.editText(3, "ab", 4000, 1000, 0, {
+        fontClass: "ProbeBold",
+        fontHeight: 400,
+        useOutlines: true,
+      }),
+      w.doAbc(compile("FontClassMain", source)),
+      w.symbolClass([[0, "Main"]]),
+      w.showFrame(),
+      w.place({ depth: 1, character: 3 }),
+      w.showFrame(),
+      w.end(),
+    ],
+  });
+  const scripting = new Scripting(await createCodegen(wasm), { print: () => {} });
+  await scripting.loadLibraries(libraryAbcs(`${out}libraries/`));
+  const player = new Player(swf, scripting);
+  try {
+    await player.start();
+    for (let frame = 0; frame < 10 && !player.root.depths.has(1); frame++) {
+      await scripting.settled();
+      player.tick();
+    }
+
+    const field = player.root.depths.get(1) as TextObject;
+    const format = field.model.defaultFormat;
+    assert.deepEqual([format.font, format.bold, format.size], ["Probe", true, 20]);
+    assert.ok(field.layout.width > 0);
+  } finally {
+    player.destroy();
+  }
+});
