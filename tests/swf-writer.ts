@@ -902,6 +902,8 @@ export function editText(
     multiline?: boolean;
     color?: number;
     font?: number;
+    /** The class of a font, which HasFontClass names in place of an id. */
+    fontClass?: string;
     fontHeight?: number;
     /** The bounds' corner, in twips; (0, 0) by default. */
     at?: [number, number];
@@ -927,9 +929,27 @@ export function editText(
       (font ? 0x01 : 0),
   );
   const layout = options.layout;
-  w.u8((align || layout ? 0x20 : 0) | (options.html ? 0x02 : 0) | (options.useOutlines ? 0x01 : 0));
+  const fontClass = options.fontClass;
+  w.u8(
+    (fontClass !== undefined ? 0x80 : 0) |
+      (align || layout ? 0x20 : 0) |
+      (options.html ? 0x02 : 0) |
+      (options.useOutlines ? 0x01 : 0),
+  );
   if (font) {
-    w.u16(options.font ?? 0).u16(options.fontHeight ?? 240);
+    w.u16(options.font ?? 0);
+  }
+
+  if (fontClass !== undefined) {
+    for (const c of fontClass) {
+      w.u8(c.charCodeAt(0));
+    }
+
+    w.u8(0);
+  }
+
+  if (font || fontClass !== undefined) {
+    w.u16(options.fontHeight ?? 240);
   }
 
   if (options.color !== undefined) {

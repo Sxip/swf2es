@@ -338,6 +338,13 @@ export interface Library {
    */
   placed?: ((display: DisplayObject) => void) | null;
   /**
+   * The font a field's font class names (DefineEditText's HasFontClass):
+   * one registered by that class, or the font the class is bound to where
+   * the SWF's domain defines it; null for neither. Absent where there are
+   * no scripts.
+   */
+  classFont?: ((className: string) => FontName | null) | null;
+  /**
    * Tells of `count` names a goto's frames gave objects it makes no child
    * of, as Flash makes and names each object the frames it replays place,
    * and keeps only what the jump leaves. Absent where there are no scripts.
