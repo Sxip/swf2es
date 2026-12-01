@@ -15,7 +15,7 @@ import {
 import { type PlacedGlyph, placeGlyphs } from "../text/static.js";
 import { TextModel } from "../text/text.js";
 import { CONTENT, DisplayObject, TRANSFORM } from "./displayobject.js";
-import type { Character, StaticTextCharacter, TextCharacter } from "./timeline.js";
+import type { Character, Library, StaticTextCharacter, TextCharacter } from "./timeline.js";
 
 /** A StaticText: DefineText's glyphs, which only a timeline places; its bounds the tag's. */
 export class StaticTextObject extends DisplayObject {
@@ -142,6 +142,7 @@ export class TextObject extends DisplayObject {
   constructor(
     readonly definition: TextCharacter | null,
     initialText = true,
+    library: Library | null = null,
   ) {
     super();
     this.model.changed = this.textChanged;
@@ -174,11 +175,14 @@ export class TextObject extends DisplayObject {
       this.sharpness = csm.sharpness;
     }
 
-    const font = definition?.font;
+    // A font class names a class, not a font: the field shows its text in the font behind it.
+    const fontClass = edit.fontClass;
+    const font =
+      definition.font ?? (fontClass === null ? null : (library?.classFont?.(fontClass) ?? null));
     const color = edit.color;
     this.model.defaultFormat = {
       ...this.model.defaultFormat,
-      font: font?.name ?? edit.fontClass ?? this.model.defaultFormat.font,
+      font: font?.name ?? fontClass ?? this.model.defaultFormat.font,
       bold: font?.bold ?? false,
       italic: font?.italic ?? false,
       size: edit.fontHeight === null ? 12 : edit.fontHeight / 20,
