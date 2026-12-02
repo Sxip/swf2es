@@ -559,8 +559,9 @@ export class Draws {
    * coloured by its layer's row `layerRow` (or -1), where the masks pushed
    * pass: GL's blending computing add, screen and, where it does not
    * `reads` below, multiply, the program the rest from the copy of what is
-   * below (Compositor.copyBelow), whose texel at a fragment is (`backX`,
-   * `backY`) short of it.
+   * below (Compositor.copyBoxes, made for it or shared with the blends
+   * drawn direct before it: Backdrops), whose texel at a fragment is
+   * (`backX`, `backY`) short of it.
    */
   drawBlended(
     scene: SceneList,

@@ -83,7 +83,11 @@ object as it is, in any mode, over a pixel nothing in the layer has
 drawn, so an inverted shape in an inverted clip shows; over one drawn
 and then erased it blends by the formula. Erase and alpha mark such a
 pixel clear but for a red no premultiplied colour has, which the
-composite drops (`blend-nested-invert`). An `erase` or `alpha` blend
+composite drops (`blend-nested-invert`). Over a pixel an earlier blend
+drew as it is there, adl blends otherwise than the formulas: an opaque
+invert over an opaque inverted square leaves black, over one of half
+alpha mid grey, as though the pixel were white at the square's alpha,
+which the player does not follow yet. An `erase` or `alpha` blend
 outside any layer clears what it covers of the stage, as adl does, which
 the blends after it read: an opaque canvas keeps no alpha, so without
 multisampling such a frame is drawn into a layer the canvas's size and
