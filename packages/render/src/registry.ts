@@ -40,6 +40,11 @@ export class Registry {
     return this.held[id] === true;
   }
 
+  /** The generation `id` has, or had when it was last let go of; 0 for one never handed out. */
+  generation(id: number): number {
+    return this.generations[id] ?? 0;
+  }
+
   /** How many ids there have been, the free ones among them. */
   get size(): number {
     return this.held.length;
@@ -66,6 +71,16 @@ export class Registry {
     if (this.held[id]) {
       this.idleFrames[id] = idle;
     }
+  }
+
+  /** How many unused frames `id` is let go of after. */
+  idleOf(id: number): number {
+    return this.idleFrames[id] ?? 0;
+  }
+
+  /** The frame `id` was last used in. */
+  usedIn(id: number): number {
+    return this.usedAt[id] ?? -1;
   }
 
   /** `id` used this frame. */

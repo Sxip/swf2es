@@ -107,6 +107,10 @@ copyFileSync(join(root, "oracle/avmplus/LICENSE"), join(licenses, "MPL-2.0.txt")
 copyFileSync(join(root, "vendor/minimp3/LICENSE"), join(licenses, "minimp3-CC0.txt"));
 copyFileSync(join(root, "vendor/zlib/LICENSE"), join(licenses, "zlib.txt"));
 copyFileSync(join(root, "vendor/libtess2/LICENSE.txt"), join(licenses, "libtess2-SGI.txt"));
+copyFileSync(
+  join(root, "packages/native/src/render/lyon/LICENSE.third-party"),
+  join(licenses, "lyon-MIT.txt"),
+);
 copyFileSync(join(root, "vendor/jxrlib/LICENSE"), join(licenses, "jxrlib-BSD-2-Clause.txt"));
 // as3pb's runtime is in its benchmark's demo SWF.
 copyFileSync(join(root, "tests/programs/as3pb/LICENSE"), join(licenses, "as3pb-MIT.txt"));
@@ -119,6 +123,11 @@ for (const [from, to] of [
 ]) {
   copyFileSync(join(here, "demos/mandel", from), join(licenses, to));
 }
+// The compiler's notices: Zig's standard library and AssemblyScript's ported parts in codegen.wasm.
+copyFileSync(
+  join(root, "packages/codegen/LICENSE.third-party"),
+  join(licenses, "codegen-third-party.txt"),
+);
 // Every notice of the C in @swf2es/native's binaries, the LZMA SDK's among them.
 copyFileSync(
   join(root, "packages/native/LICENSE.third-party"),

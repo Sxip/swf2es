@@ -1047,6 +1047,19 @@ export const blendCases: PlayerCase[] = [
     maxOutliers: 0,
   },
   {
+    // Blends in clips drawn as layers, over the layer's pixels that nothing drew, which adl draws
+    // the blended square onto as it is, scrolled, masked or drawn into a bitmap too, and over
+    // pixels drawn and erased or a filter's or cached bitmap's, which it blends by the formulas;
+    // and an inverted square in clips of other modes and inverted clips.
+    name: "blend-nested-invert",
+    swf: (abc) => bare(abc, 1, "BlendNestedInvert", 280, 400),
+    script: "BlendNestedInvert",
+    frames: 2,
+    capture: [1, 2],
+    tolerance: 3,
+    maxOutliers: 0,
+  },
+  {
     name: "blend-layers",
     swf: (abc) => bare(abc, 1, "BlendLayers", 240, 100),
     script: "BlendLayers",

@@ -14,7 +14,8 @@ export const STENCIL_POP = 4;
  * filters will read it past that rectangle, which is then clear too, 2
  * where it is drawn as a layer whatever it holds (SceneList.groups); and
  * composited onto the one below in blend mode `a`, coloured by row `b`
- * (or -1), its output kept as kept output `c` (Keeps), or not (-1).
+ * (or -1), its output kept as kept output `c` (Keeps), or not (-1). The
+ * push's `c` is 1 where it is drawn for its blend mode alone (SceneList.fresh).
  */
 export const LAYER_PUSH = 5;
 export const LAYER_POP = 6;
@@ -83,17 +84,59 @@ export class Commands {
     this.ops[at + 3] = c;
   }
 
-  /** Floats for the operation pushed next, where it reads them from. */
-  param(...values: number[]): number {
+  /**
+   * Four floats for the operation pushed next, where it reads them from: of
+   * fixed counts, as a rest parameter would make an array each call.
+   */
+  param4(a: number, b: number, c: number, d: number): number {
+    const at = this.paramRoom(4);
+    const params = this.params;
+    params[at] = a;
+    params[at + 1] = b;
+    params[at + 2] = c;
+    params[at + 3] = d;
+    return at;
+  }
+
+  /** Five floats for the operation pushed next (param4). */
+  param5(a: number, b: number, c: number, d: number, e: number): number {
+    // Room taken before the store is read: it may be a new one after.
+    const at = this.paramRoom(5);
+    const params = this.params;
+    params[at] = a;
+    params[at + 1] = b;
+    params[at + 2] = c;
+    params[at + 3] = d;
+    params[at + 4] = e;
+    return at;
+  }
+
+  /** Eight floats for the operation pushed next (param4). */
+  param8(
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+  ): number {
+    const at = this.param4(a, b, c, d);
+    this.param4(e, f, g, h);
+    return at;
+  }
+
+  /** Where `count` more floats go, taken. */
+  private paramRoom(count: number): number {
     const at = this.paramLength;
-    if (at + values.length > this.params.length) {
-      const grown = new Float32Array(Math.max(this.params.length * 2, at + values.length));
+    if (at + count > this.params.length) {
+      const grown = new Float32Array(Math.max(this.params.length * 2, at + count));
       grown.set(this.params);
       this.params = grown;
     }
 
-    this.params.set(values, at);
-    this.paramLength += values.length;
+    this.paramLength = at + count;
     return at;
   }
 }

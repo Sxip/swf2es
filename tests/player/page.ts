@@ -42,6 +42,7 @@ import { webWorkerHost } from "@swf2es/player-hosts/workers";
 import {
   type Commands,
   DRAW,
+  type GeometryData,
   MESH,
   PLANE,
   RUN,
@@ -63,6 +64,7 @@ import {
   FORM_SHADED,
   FORM_SMALL,
   FORM_STAGE,
+  type GeometryTally,
   SUB_RUN_INTS,
   walkCensus,
 } from "./census.ts";
@@ -73,12 +75,34 @@ import { type RecordedEvent, Replay } from "./replay.ts";
  * first needs it.
  */
 let nativeFills: import("@swf2es/native/render").Tessellator | null = null;
+let timedFills: import("@swf2es/native/render").Tessellator["tessellate"] | null = null;
+
+/** The ms the renderer's layers of fills have taken to tessellate, which benchSwf reads each frame. */
+let tessellationMs = 0;
 
 async function fillTessellator(): Promise<
   import("@swf2es/native/render").Tessellator["tessellate"]
 > {
-  nativeFills ??= new (await import("@swf2es/native/render")).Tessellator();
-  return nativeFills.tessellate;
+  if (!timedFills) {
+    nativeFills ??= new (await import("@swf2es/native/render")).Tessellator();
+    const fills = nativeFills.tessellate;
+    timedFills = Object.assign(
+      (contours: readonly (readonly number[])[], nonZero: boolean) => fills(contours, nonZero),
+      {
+        layer: (...args: Parameters<typeof fills.layer>) => {
+          const begun = performance.now();
+          try {
+            return fills.layer(...args);
+          } finally {
+            tessellationMs += performance.now() - begun;
+          }
+        },
+        lines: fills.lines,
+      },
+    );
+  }
+
+  return timedFills;
 }
 
 // The player's own playerglobal, or Flash Player's under SWF2ES_PLAYERGLOBAL=adobe
@@ -88,10 +112,12 @@ const LIBRARIES = [
   new URLSearchParams(location.search).has("adobe") ? "playerglobal-adobe" : "playerglobal-swf2es",
 ];
 
-// `pnpm test:checked`'s page (chrome.ts): the player checks its own shortcuts too.
+// `pnpm test:checked`'s page (chrome.ts): the player checks its own shortcuts too, and every
+// view made on the page the spans of its scene list.
 if (new URLSearchParams(location.search).has("checked")) {
   Scripting.checkRounds = true;
   Scripting.checkPicks = true;
+  RenderView.checkSpans = true;
 }
 
 interface Run {
@@ -125,7 +151,6 @@ async function scriptingFor(
   {
     moduleCache = null,
     onCompile,
-    lazyCompilation = false,
     air = false,
     apiVersion = "latest",
     logFetch = false,
@@ -133,11 +158,10 @@ async function scriptingFor(
   }: {
     moduleCache?: ModuleCache | null;
     onCompile?: () => void;
-    lazyCompilation?: boolean;
     /** Played as AIR plays it (Scripting's `air`). */
     air?: boolean;
-    /** The API version it runs at, the latest or a root's SWF version's (Scripting's `apiVersion`). */
-    apiVersion?: "latest" | number;
+    /** The API version it runs at (Scripting's `apiVersion`), "root" its own SWF version's. */
+    apiVersion?: "latest" | "root" | number;
     /** Its fetches traced, for a test with log_fetch (testFetch). */
     logFetch?: boolean;
     /** getTimer and timers by the wall clock, as a benchmark needs, not by the frames. */
@@ -174,9 +198,9 @@ async function scriptingFor(
     : undefined;
   const scripting = new Scripting(codegen, {
     moduleCache,
-    lazyCompilation,
     air,
     apiVersion,
+    swfVersion: swf.header.version,
     // A trace of several lines is several lines of Flash's log, which breaks at "\r" as at "\n".
     print: (line) => trace.push(...line.split(/\r|\n/)),
     // The debugger player, as adl is and as Ruffle's traces were recorded: errors carry their text.
@@ -226,7 +250,8 @@ async function scriptingFor(
  * asks (log_fetch), and a test's server at localhost:8000 answering from
  * its localhost/ directory, as that navigator has it; a path it has no
  * file for fails. `later` logs it once the script that asked returns, as
- * Ruffle's AS3 loads start: after the script's own traces.
+ * Ruffle's AS3 loads start: after the script's own traces. The corpus's
+ * files are answered in the order they were asked (pageFetch).
  */
 function testFetch(
   swfUrl: string | undefined,
@@ -234,6 +259,16 @@ function testFetch(
   logFetch: boolean,
   later = false,
 ): FetchHost {
+  let earlier: Promise<unknown> = Promise.resolve();
+  const inTurn = (request: FetchRequest, signal: AbortSignal, progress?: FetchProgress) => {
+    if (!isCorpusFile(request.url)) {
+      return pageFetch(request, signal, progress);
+    }
+
+    const answer = pageFetch(request, signal, progress, earlier);
+    earlier = answer.catch(() => {});
+    return answer;
+  };
   return (request, signal, progress) => {
     if (logFetch) {
       if (later) {
@@ -246,24 +281,33 @@ function testFetch(
     const served = new URL(request.url);
     if (swfUrl && served.host === "localhost:8000") {
       const local = new URL(`localhost${served.pathname}`, swfUrl).href;
-      return pageFetch({ ...request, url: local }, signal, progress);
+      return inTurn({ ...request, url: local }, signal, progress);
     }
 
     // What an AVM1 SWF asks of the disk's root, where Flash played it, is served beside it.
     if (swfUrl && served.protocol === "file:") {
       const local = new URL(served.pathname.slice(1) + served.search, swfUrl).href;
-      return pageFetch({ ...request, url: local }, signal, progress);
+      return inTurn({ ...request, url: local }, signal, progress);
     }
 
-    return pageFetch(request, signal, progress);
+    return inTurn(request, signal, progress);
   };
 }
 
-/** The page's fetch, a test's files served from the corpus as Flash loaded them from disk. */
+function isCorpusFile(url: string): boolean {
+  return new URL(url).pathname.startsWith("/corpus/");
+}
+
+/**
+ * The page's fetch, a test's files served from the corpus as Flash loaded
+ * them from disk; one of those answers once `earlier`, the corpus's files
+ * asked before it, have.
+ */
 async function pageFetch(
   request: FetchRequest,
   signal: AbortSignal,
   progress?: FetchProgress,
+  earlier: Promise<unknown> = Promise.resolve(),
 ): Promise<FetchResult> {
   const response = await fetch(request.url, {
     signal,
@@ -277,14 +321,21 @@ async function pageFetch(
   });
 
   // The corpus's files are served over HTTP here, but Flash loaded them from disk.
-  const local = new URL(request.url).pathname.startsWith("/corpus/");
+  const local = isCorpusFile(request.url);
   const head = { status: local ? 0 : response.status, headers: local ? [] : headers, local };
   // Flash read the corpus's files from disk, each a single read: told as one piece, whatever
-  // pieces the browser happens to cut the page server's response into.
-  if (local && response.ok && progress) {
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    progress.open(head, bytes.length);
-    progress.data(bytes);
+  // pieces the browser happens to cut the page server's response into. Its reads of a test's
+  // small files finished in the order asked, where the page's fetches of them, at once and some
+  // of one URL behind Chrome's cache lock, finish in any order (avm1/load_vars, three loads of one
+  // file); the player delivers answers as they come, as Flash does (adl, a localhost server).
+  if (local) {
+    const bytes = response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
+    await earlier;
+    if (bytes && progress) {
+      progress.open(head, bytes.length);
+      progress.data(bytes);
+    }
+
     return { ...head, bytes };
   }
 
@@ -522,11 +573,10 @@ interface RunSwfOptions {
   viewport?: { width: number; height: number } | null;
   logFetch?: boolean;
   socket?: SocketStep[] | null;
-  lazyCompilation?: boolean;
   /** Played as AIR plays it (Scripting's `air`). */
   air?: boolean;
   /** The API version it runs at (Scripting's `apiVersion`). */
-  apiVersion?: "latest" | number;
+  apiVersion?: "latest" | "root" | number;
   /** Every frame drawn at the stage's size, as a host draws it, and waited for (chrome.ts). */
   draw?: boolean;
   /** getTimer and timers by the wall clock rather than the frames (scriptingFor). */
@@ -547,7 +597,6 @@ async function runSwf(
     viewport = null,
     logFetch = false,
     socket = null,
-    lazyCompilation = false,
     air = false,
     apiVersion = "latest",
     draw = false,
@@ -568,7 +617,6 @@ async function runSwf(
   };
   try {
     scripting = await scriptingFor(bytes, trace, url, uncaught, {
-      lazyCompilation,
       air,
       apiVersion,
       logFetch,
@@ -694,9 +742,11 @@ async function surfaceFor(
   antialias: boolean,
   preserve = true,
   canvas?: HTMLCanvasElement,
+  bitmapResolution: "stage" | "display" = "stage",
 ): Promise<RenderView> {
   const view = new RenderView({
     canvas,
+    bitmapResolution,
     width: player.width,
     height: player.height,
     resolution,
@@ -744,12 +794,16 @@ interface Bench {
   draw: number[];
   /** GL's part: the wait for what was issued to finish. */
   gl: number[];
+  /** The draw's part spent tessellating fills (fillTessellator). */
+  tessellation: number[];
   /** Each render after a frame's with no tick between, whole: draw and GL. */
   idle: number[];
   first: number;
   /** The GL renderer that drew: SwiftShader, or a GPU's name. */
   renderer: string;
   error: string | null;
+  /** The CPU copies of geometries the view held after the frames: see geometryTally. */
+  geometry?: GeometryTally;
   morphs?: {
     requests: number[];
     misses: number[];
@@ -968,6 +1022,62 @@ function censusMethod(
   return method as (...args: unknown[]) => unknown;
 }
 
+/**
+ * The geometries `view`'s registry holds and the CPU copies of them it keeps: the bytes of their
+ * vertices' arrays and of their indices, and of the distinct buffers those lie in, which is what
+ * the arrays keep alive; those of a geometry small enough to be merged (the atlas's Place.batch)
+ * and advanced text's glyph quads apart.
+ */
+function geometryTally(view: RenderView): GeometryTally {
+  const registry = censusField<object>(view, "geometries");
+  const data = censusField<(GeometryData | null)[]>(registry, "data");
+  const tally: GeometryTally = {
+    count: 0,
+    vertexBytes: 0,
+    indexBytes: 0,
+    bufferBytes: 0,
+    smallBufferBytes: 0,
+    glyphBufferBytes: 0,
+    ownBytes: 0,
+  };
+  // The indices the atlas keeps of what it placed (webgl/atlas.ts, Place.local).
+  const atlas = censusField<Record<string, unknown>>(censusField<object>(view, "backend"), "atlas");
+  for (const place of (atlas.places ?? []) as ({ local?: Uint16Array | Uint32Array } | null)[]) {
+    tally.ownBytes += place?.local?.byteLength ?? 0;
+  }
+
+  tally.count = censusField<number>(registry, "count");
+  const buffers = new Set<ArrayBufferLike>();
+  for (const g of data) {
+    if (!g) {
+      continue;
+    }
+
+    const arrays = [g.positions, g.colors, g.texels, g.depths, g.glyphs?.vertices];
+    let bytes = 0;
+    for (const array of [...arrays, g.indices]) {
+      if (array && array.byteLength > 0 && !buffers.has(array.buffer)) {
+        buffers.add(array.buffer);
+        bytes += array.buffer.byteLength;
+      }
+    }
+
+    for (const array of arrays) {
+      tally.vertexBytes += array?.byteLength ?? 0;
+    }
+
+    tally.indexBytes += g.indices?.byteLength ?? 0;
+    tally.bufferBytes += bytes;
+    if (g.glyphs) {
+      tally.glyphBufferBytes += bytes;
+    } else if ((g.positions?.length ?? 0) <= 512 && (g.indices?.length ?? 0) <= 1024 && !g.depths) {
+      tally.smallBufferBytes += bytes;
+    }
+  }
+
+  return tally;
+}
+
 /** A field of one of the renderer's objects, found by name, which a census reads. */
 function censusField<T = unknown>(object: object, name: string): T {
   if (!(name in object)) {
@@ -1018,10 +1128,14 @@ function installCensus(view: RenderView): Census {
   const gl = view.gl;
 
   // The objects the walk drew, its calls, and the mask walker's.
-  let walked = { calls: 0, objects: new Set<Dirtied>(), hidden: 0, masks: 0 };
+  let walked = { calls: 0, objects: new Set<Dirtied>(), hidden: 0, masks: 0, copied: 0 };
   const walk = censusMethod(v, "walk");
+  // The walks a checked view makes of what it copied, to compare (copySpan), are not the frame's.
+  let copying = 0;
   v.walk = function (this: unknown, ...args: unknown[]) {
-    if (args[2]) {
+    if (copying > 0) {
+      // Not counted.
+    } else if (args[2]) {
       walked.hidden++;
     } else {
       walked.calls++;
@@ -1030,6 +1144,23 @@ function installCensus(view: RenderView): Census {
 
     return walk.apply(this, args);
   };
+  // An object whose span of the frame before was taken whole (Spans), not walked: none in a build
+  // before spans.
+  if (typeof v.copySpan === "function") {
+    const copySpan = censusMethod(v, "copySpan");
+    v.copySpan = function (this: unknown, ...args: unknown[]) {
+      walked.calls--;
+      walked.objects.delete(args[0] as Dirtied);
+      walked.copied++;
+      copying++;
+      try {
+        return copySpan.apply(this, args);
+      } finally {
+        copying--;
+      }
+    };
+  }
+
   const walkMask = censusMethod(masks, "walkMask");
   masks.walkMask = function (this: unknown, ...args: unknown[]) {
     walked.masks++;
@@ -1271,7 +1402,7 @@ function installCensus(view: RenderView): Census {
 
     // Before the walk clears what changed.
     const marks = dirtyMarks(root as Dirtied);
-    walked = { calls: 0, objects: new Set(), hidden: 0, masks: 0 };
+    walked = { calls: 0, objects: new Set(), hidden: 0, masks: 0, copied: 0 };
     counted = null;
     const out = render.apply(this, args);
     // Set by the execute the render called, which the compiler cannot see.
@@ -1333,6 +1464,7 @@ async function benchSwf(
   const tick: number[] = [];
   const draw: number[] = [];
   const finished: number[] = [];
+  const tessellation: number[] = [];
   const idle: number[] = [];
   let name = "";
   try {
@@ -1388,6 +1520,7 @@ async function benchSwf(
     }
     morphs?.reset();
     let stroked = lineCounts.strokeContexts;
+    tessellationMs = 0;
     for (let frame = 2; frame <= frames; frame++) {
       // The frames after the bench's warm-up, profiled for chrome.ts to read (--cpu-profile).
       if (cpuProfile && frame === PROFILED_FROM) {
@@ -1428,6 +1561,9 @@ async function benchSwf(
       tick.push(ticked - before);
       draw.push(drawn - ticked);
       finished.push(performance.now() - drawn);
+      // Part of the draw: the frame's fills tessellated.
+      tessellation.push(tessellationMs);
+      tessellationMs = 0;
       // Lines stroked anew this frame.
       const reading = counter.read();
       morphs?.frame();
@@ -1465,6 +1601,7 @@ async function benchSwf(
 
     const counts = { ...lineCounts };
     const heap: [number, number] = [heapBefore, heapNow()];
+    const geometry = geometryTally(view);
     // Everything still held while chrome.ts collects and measures what the frames left (benchHold).
     if (hold) {
       await new Promise<void>((release) => {
@@ -1482,10 +1619,12 @@ async function benchSwf(
       tick,
       draw,
       gl: finished,
+      tessellation,
       idle,
       first,
       renderer: name,
       error: null,
+      geometry,
       ...(morphs ? { morphs: morphs.result() } : {}),
     };
   } catch (e) {
@@ -1498,6 +1637,7 @@ async function benchSwf(
       tick,
       draw,
       gl: finished,
+      tessellation,
       idle,
       first: 0,
       renderer: name,
@@ -1541,6 +1681,8 @@ interface Played {
   parallel: boolean;
   /** Each frame drawn's census, where asked for: see installCensus. */
   census: Record<string, number>[];
+  /** The bytes of texture bitmaps at display resolution held at the end (bitmapResolution). */
+  displayBytes: number;
   error: string | null;
 }
 
@@ -1697,6 +1839,7 @@ async function playSwf(
   resolution: number,
   cpuProfile = false,
   census = false,
+  bitmapResolution: "stage" | "display" = "stage",
 ): Promise<Played> {
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
   const steps: PlayedStep[] = [];
@@ -1710,7 +1853,7 @@ async function playSwf(
     const morphs = morphMetrics(player);
     const meter = firstUses(links);
     const made = performance.now();
-    const view = await surfaceFor(player, 1, 1, 1, false, false);
+    const view = await surfaceFor(player, 1, 1, 1, false, false, undefined, bitmapResolution);
     const renderer = performance.now() - made;
     view.screenScale = null;
     view.resize(player.width, player.height, resolution);
@@ -1832,6 +1975,7 @@ async function playSwf(
       }
     }
 
+    const displayBytes = view.displayBitmapBytes;
     view.destroy();
     return {
       steps,
@@ -1845,6 +1989,7 @@ async function playSwf(
       gpu,
       parallel,
       census: censused?.frames ?? [],
+      displayBytes,
       error: null,
     };
   } catch (e) {
@@ -1860,6 +2005,7 @@ async function playSwf(
       gpu,
       parallel: false,
       census: [],
+      displayBytes: 0,
       error: describe(e, null),
     };
   }
@@ -1899,16 +2045,6 @@ async function toggling(root: Player["root"], count: number): Promise<DisplayObj
 
   return children;
 }
-
-/** The memory of the codegen instance made last, the opened SWF's, for stepSwf to tell its size. */
-let codegenMemory: WebAssembly.Memory | null = null;
-const instantiate = WebAssembly.instantiate.bind(WebAssembly);
-WebAssembly.instantiate = (async (module: WebAssembly.Module, imports?: WebAssembly.Imports) => {
-  const instance = await instantiate(module, imports);
-  const memory = instance.exports.memory;
-  codegenMemory = memory instanceof WebAssembly.Memory ? memory : codegenMemory;
-  return instance;
-}) as typeof WebAssembly.instantiate;
 
 /**
  * Play a SWF with no scripts a frame for each of `sizes`, the renderer
@@ -2071,6 +2207,114 @@ async function deviceTextSwf(
     }
 
     return frames;
+  } finally {
+    view.destroy();
+  }
+}
+
+/**
+ * An AS3 SWF played on a renderer whose BitmapData.draw keeps bitmaps at
+ * `mode` (RenderViewOptions' `bitmapResolution`), shown as a host shows
+ * it: each step's resolution, canvas pixels a stage pixel, for its frames,
+ * each rendered, the last read back where it asks, its context lost and
+ * given back first where it asks; what the SWF traced, and the texture the
+ * bitmaps shown at display resolution held after each step.
+ */
+async function displayBitmapsSwf(
+  base64: string,
+  mode: "stage" | "display",
+  steps: { resolution: number; frames: number; capture: boolean; lose?: boolean }[],
+): Promise<{
+  trace: string[];
+  error: string | null;
+  shots: { width: number; height: number; pixels: string | null; bytes: number; count: number }[];
+}> {
+  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  const trace: string[] = [];
+  const uncaught: unknown[] = [];
+  const shots = [];
+  const scripting = await scriptingFor(bytes, trace, null, uncaught, {});
+  if (!scripting) {
+    throw new Error("not an AS3 SWF");
+  }
+
+  const player = new Player(bytes, scripting, null);
+  const view = new RenderView({
+    width: player.width,
+    height: player.height,
+    resolution: steps[0]?.resolution ?? 1,
+    background: player.background,
+    preserveDrawingBuffer: true,
+    fillTessellator: await fillTessellator(),
+    bitmapResolution: mode,
+  });
+  view.quality = player.quality;
+  scripting.drawer = view;
+  try {
+    await player.start();
+    let first = true;
+    for (const step of steps) {
+      view.resize(player.width, player.height, step.resolution);
+      // As the element's stageSamples at high quality: 8, fewer on a denser canvas.
+      let dense = 4;
+      while (dense < 8 / (step.resolution * step.resolution)) {
+        dense *= 2;
+      }
+
+      view.samples = Math.min(8, dense);
+      if (step.lose) {
+        const lose = view.gl.getExtension("WEBGL_lose_context");
+        const restored = new Promise((done) =>
+          view.canvas.addEventListener("webglcontextrestored", () => setTimeout(done, 0), {
+            once: true,
+          }),
+        );
+        view.canvas.addEventListener(
+          "webglcontextlost",
+          () => setTimeout(() => lose?.restoreContext(), 0),
+          { once: true },
+        );
+        lose?.loseContext();
+        await restored;
+      }
+
+      for (let frame = 0; frame < step.frames; frame++) {
+        if (!first) {
+          await scripting.settled();
+          player.tick();
+        }
+
+        first = false;
+        if (uncaught.length > 0) {
+          throw uncaught[0];
+        }
+
+        view.render(player.stage);
+      }
+
+      let pixels: string | null = null;
+      if (step.capture) {
+        const data = pixelsOf(view.gl);
+        let text = "";
+        for (let i = 0; i < data.length; i += 0x8000) {
+          text += String.fromCharCode(...data.subarray(i, i + 0x8000));
+        }
+
+        pixels = btoa(text);
+      }
+
+      shots.push({
+        width: view.gl.drawingBufferWidth,
+        height: view.gl.drawingBufferHeight,
+        pixels,
+        bytes: view.displayBitmapBytes,
+        count: view.displayBitmapCount,
+      });
+    }
+
+    return { trace, error: null, shots };
+  } catch (e) {
+    return { trace, error: describe(e, scripting), shots };
   } finally {
     view.destroy();
   }
@@ -2681,6 +2925,8 @@ let opened: {
   scripting: Scripting | null;
   trace: string[];
   uncaught: unknown[];
+  /** Its renderer, which draws each frame, where it was opened to show bitmaps at display resolution. */
+  view: RenderView | null;
 } | null = null;
 
 /** Start a SWF, with no renderer, for stepSwf to play; any SWF opened before is let go. */
@@ -2691,8 +2937,9 @@ async function openSwf(
   base64: string,
   url: string | null,
   cached = false,
-  lazyCompilation = false,
+  display = false,
 ): Promise<string | null> {
+  opened?.view?.destroy();
   opened = null;
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
   const trace: string[] = [];
@@ -2705,11 +2952,20 @@ async function openSwf(
 
     scripting = await scriptingFor(bytes, trace, url, uncaught, {
       moduleCache: cached ? leakCache : null,
-      lazyCompilation,
     });
     const player = new Player(bytes, scripting);
+    // Shown on a canvas at twice the stage, its bitmaps at that resolution (leak.ts' bitmaps).
+    let view: RenderView | null = null;
+    if (display) {
+      view = await surfaceFor(player, 2, 1, 1, false, false, undefined, "display");
+      view.screenScale = null;
+      if (scripting) {
+        scripting.drawer = view;
+      }
+    }
+
     await player.start();
-    opened = { player, scripting, trace, uncaught };
+    opened = { player, scripting, trace, uncaught, view };
     return null;
   } catch (e) {
     return describe(e, scripting);
@@ -2724,12 +2980,18 @@ async function openSwf(
 async function stepSwf(
   lines: number,
   frames: number,
-): Promise<{ lines: number; codegen: number; live: number; error: string | null }> {
+): Promise<{
+  lines: number;
+  codegen: number;
+  live: number;
+  display: number;
+  error: string | null;
+}> {
   if (!opened) {
-    return { lines: 0, codegen: 0, live: 0, error: "no SWF is open" };
+    return { lines: 0, codegen: 0, live: 0, display: 0, error: "no SWF is open" };
   }
 
-  const { player, scripting, trace, uncaught } = opened;
+  const { player, scripting, trace, uncaught, view } = opened;
   try {
     for (let frame = 0; frame < frames && trace.length < lines; frame++) {
       await scripting?.settled();
@@ -2737,16 +2999,19 @@ async function stepSwf(
       if (uncaught.length > 0) {
         throw uncaught[0];
       }
+
+      view?.render(player.stage);
     }
 
     return {
       lines: trace.length,
-      codegen: codegenMemory?.buffer.byteLength ?? 0,
+      codegen: scripting?.codegen.memoryBytes() ?? 0,
       live: scripting?.codegen.usage().live ?? 0,
+      display: view?.displayBitmapBytes ?? 0,
       error: null,
     };
   } catch (e) {
-    return { lines: trace.length, codegen: 0, live: 0, error: describe(e, scripting) };
+    return { lines: trace.length, codegen: 0, live: 0, display: 0, error: describe(e, scripting) };
   }
 }
 
@@ -2757,6 +3022,7 @@ async function traceSwf(): Promise<string[]> {
 
 /** Let go of the SWF openSwf started. */
 async function closeSwf(): Promise<boolean> {
+  opened?.view?.destroy();
   opened = null;
   return true;
 }
@@ -2988,6 +3254,7 @@ const page = globalThis as unknown as {
   resizeSwf: typeof resizeSwf;
   redrawSwf: typeof redrawSwf;
   deviceTextSwf: typeof deviceTextSwf;
+  displayBitmapsSwf: typeof displayBitmapsSwf;
   canvasText: typeof canvasText;
   contextLossSwf: typeof contextLossSwf;
   contextLossPlanSwf: typeof contextLossPlanSwf;
@@ -3006,6 +3273,7 @@ page.traceSwf = traceSwf;
 page.resizeSwf = resizeSwf;
 page.redrawSwf = redrawSwf;
 page.deviceTextSwf = deviceTextSwf;
+page.displayBitmapsSwf = displayBitmapsSwf;
 page.canvasText = canvasText;
 page.contextLossSwf = contextLossSwf;
 page.contextLossPlanSwf = contextLossPlanSwf;

@@ -4,6 +4,7 @@
 import { type Codegen, createCodegen } from "@swf2es/codegen";
 import {
   type AirApplication,
+  type ApiVersionOption,
   airLibrary,
   builtinLibrary,
   type CaptureHost,
@@ -18,7 +19,7 @@ import {
 } from "@swf2es/player";
 import { lazyBrowserCaptureHost } from "@swf2es/player-hosts/capture";
 import { indexedDbModuleCache } from "@swf2es/player-hosts/indexeddb";
-import { webSocketSocketHost } from "@swf2es/player-hosts/websocket";
+import { webSocketSecureSocketHost, webSocketSocketHost } from "@swf2es/player-hosts/websocket";
 import type { WebWorkerHost } from "@swf2es/player-hosts/workers";
 import type { RelativeUrls } from "./attributes.js";
 import type { Stage3DSurfaceFactory, Stage3DSurfaceLoader } from "./stage3d.js";
@@ -57,8 +58,18 @@ export interface Configuration {
    */
   socketProxy?: ((host: string, port: number) => string | null) | SocketProxy[];
   /**
+   * Where flash.net.SecureSocket connects, in socketProxy's forms: a relay
+   * that is itself the TLS client, which validates the server's certificate
+   * and carries the plaintext over wss:// (ws:// only to a loopback host).
+   * The SWF sees status "trusted" and no certificate, and its
+   * chain-building certificates never reach the relay. With neither this
+   * nor a `sockets` host that has `secure`, SecureSocket.isSupported is false.
+   */
+  secureSocketProxy?: ((host: string, port: number) => string | null) | SocketProxy[];
+  /**
    * A host of the embedder's own for flash.net.Socket, in place of
-   * socketProxy's relays: a desktop app's, which reaches TCP itself.
+   * socketProxy's and secureSocketProxy's relays, which are then ignored:
+   * a desktop app's, which reaches TCP itself.
    */
   sockets?: SocketHost;
   /** Camera/microphone capture: browser consent by default, null disables it. */
@@ -99,8 +110,15 @@ export interface Configuration {
    * default, as a first visit is some 9% slower for the writes.
    */
   cache?: boolean;
-  /** Experimental AVM2 compilation on first method-factory use; off by default. */
-  lazyCompilation?: boolean;
+  /**
+   * The API version the SWFs the element plays next run at, where an
+   * element has no `apiversion` attribute: "latest", the default, sees
+   * every class and member whatever the SWF's version; "root" runs them
+   * at the root SWF's, as Flash does, which hides what its version
+   * predates (an AIR application stays at the latest); a SWF version, at
+   * a root of that version's, for a SWF another root loaded.
+   */
+  apiVersion?: ApiVersionOption;
   /**
    * Stage3D's surface factory, or a loader of one, called at a SWF's first
    * requestContext3D so that a SWF that never asks loads no backend; absent/null keeps
@@ -137,6 +155,14 @@ export interface Configuration {
    * itself. The page may show the meter through `performanceMeter` either way.
    */
   performanceMeter?: boolean;
+  /**
+   * The resolution BitmapData.draw of vector art keeps a bitmap at: "stage",
+   * Flash's, a texel a pixel (the default), or "display", the canvas'
+   * pixels a stage pixel, while scripts only draw into it, fill it and show
+   * it, so that art drawn into a bitmap and scaled up stays sharp (an
+   * experiment; RenderViewOptions' `bitmapResolution`).
+   */
+  bitmapResolution?: "stage" | "display";
   /** The page's build, a short commit or a version, which the context menu's About item names. */
   build?: string;
   /**
@@ -262,24 +288,34 @@ function libraries(): Promise<Uint8Array[]> {
   return libraryBytes;
 }
 
+/** A socketProxy or secureSocketProxy as a function, null where no relay serves. */
+function relayUrls(
+  proxy: NonNullable<Configuration["socketProxy"]>,
+): (host: string, port: number) => string | null {
+  if (typeof proxy === "function") {
+    // Any falsy answer, as an embedder's undefined or "", is no relay.
+    return (host, port) => proxy(host, port) || null;
+  }
+
+  return (host, port) => proxy.find((p) => p.host === host && p.port === port)?.proxyUrl || null;
+}
+
 /** flash.net.Socket's host: the embedder's, through the configured relays, or none. */
 export function socketHost(): SocketHost | undefined {
   if (config.sockets) {
     return config.sockets;
   }
 
-  const proxy = config.socketProxy;
-  if (!proxy) {
+  const plain = config.socketProxy;
+  const secure = config.secureSocketProxy;
+  if (!plain && !secure) {
     return undefined;
   }
 
-  const urlFor =
-    typeof proxy === "function"
-      ? proxy
-      : (host: string, port: number) =>
-          proxy.find((p) => p.host === host && p.port === port)?.proxyUrl ?? null;
+  const urlFor = plain ? relayUrls(plain) : () => null;
   const relay = webSocketSocketHost((host, port) => urlFor(host, port) ?? "");
   return {
+    secure: secure ? webSocketSecureSocketHost(relayUrls(secure)) : undefined,
     connect(host, port, events) {
       if (urlFor(host, port) === null) {
         // Refused, as Flash reports a connection no server took.

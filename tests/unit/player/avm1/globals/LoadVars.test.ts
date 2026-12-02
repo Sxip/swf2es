@@ -132,3 +132,30 @@ this.loadVariables("vars.txt");`,
   await played.deliver();
   assert.deepEqual(take(played), ["root 1"]);
 });
+
+test("loads answered between the same frames are delivered as they were answered, not asked", async () => {
+  // Flash calls each load's callbacks as its answer comes, not in the order asked (adl, a
+  // localhost server answering after 240, 120 and 0 ms: the last asked first, in one frame).
+  const played = await play(
+    `function loaded(ok) { trace(this.name + " " + ok + " " + this.v); }
+var names = ["a", "b", "c"];
+for (var i = 0; i < 3; i++) {
+  var lv = new LoadVars(); lv.name = names[i]; lv.onLoad = loaded; lv.load(names[i] + ".txt");
+}`,
+    {
+      fetch: (request) => {
+        const name = request.url.slice(request.url.lastIndexOf("/") + 1, -".txt".length);
+        const bytes = new TextEncoder().encode(`v=${name}`);
+        return new Promise((resolve) => {
+          setTimeout(
+            () => resolve({ bytes, status: 0, headers: [] }),
+            30 - 10 * "abc".indexOf(name),
+          );
+        });
+      },
+    },
+  );
+
+  await played.deliver();
+  assert.deepEqual(take(played), ["c true c", "b true b", "a true a"]);
+});

@@ -11,8 +11,16 @@ import { createCodegen } from "@swf2es/codegen";
 import { zlibCompress } from "@swf2es/format";
 import { avm2 } from "@swf2es/runtime";
 import { containerEngine } from "../../../oracle/oracle.ts";
-import type { Container, MovieClip } from "../../../packages/player/dist/display/display.js";
-import type { SocketEndpoints, SocketOptions } from "../../../packages/player/dist/hosts.js";
+import type {
+  Container,
+  MovieClip,
+  TextObject,
+} from "../../../packages/player/dist/display/display.js";
+import type {
+  AirApplication,
+  SocketEndpoints,
+  SocketOptions,
+} from "../../../packages/player/dist/hosts.js";
 import { Player } from "../../../packages/player/dist/player.js";
 import { Scripting } from "../../../packages/player/dist/scripting.js";
 import { square } from "../../player/cases/common.ts";
@@ -37,7 +45,18 @@ const wasm = await WebAssembly.compile(
 );
 
 test("the API version is the series' latest, or a root SWF version's, for the compiler and runtime alike", async () => {
-  const cases: [options: { air?: boolean; apiVersion?: "latest" | number }, version: number][] = [
+  const application = { descriptor: "<application/>" } as unknown as AirApplication;
+  const workerParent = { id: 1, post() {}, shared: [] };
+  const cases: [
+    options: {
+      air?: boolean;
+      apiVersion?: "latest" | "root" | number;
+      swfVersion?: number;
+      application?: AirApplication;
+      workerParent?: typeof workerParent;
+    },
+    version: number,
+  ][] = [
     [{}, 50],
     [{ apiVersion: "latest" }, 50],
     [{ air: true }, 51],
@@ -48,12 +67,29 @@ test("the API version is the series' latest, or a root SWF version's, for the co
     [{ air: true, apiVersion: 12 }, 13],
     [{ apiVersion: 9 }, 0],
     [{ air: true, apiVersion: 9 }, 1],
+    // The root's own, by its SWF version, as Flash runs it.
+    [{ apiVersion: "root", swfVersion: 12 }, 12],
+    [{ apiVersion: "root", swfVersion: 9 }, 0],
+    [{ air: true, apiVersion: "root", swfVersion: 9 }, 1],
+    [{ apiVersion: "root", swfVersion: 40 }, 50],
+    // An AIR application stays at the latest until its descriptor's part is measured.
+    [{ air: true, apiVersion: "root", swfVersion: 12, application }, 51],
+    [{ air: true, apiVersion: 12, application }, 13],
+    // A worker runs at the latest, as adl runs one, whatever it is asked.
+    [{ apiVersion: "root", swfVersion: 12, workerParent }, 50],
+    [{ air: true, apiVersion: 12, workerParent }, 51],
   ];
   for (const [options, version] of cases) {
     const scripting = new Scripting(await createCodegen(wasm), { realTime: null, ...options });
-    assert.equal(scripting.rt.apiVersion, version);
+    assert.equal(scripting.rt.apiVersion, version, JSON.stringify(options));
     assert.equal(scripting.codegen.apiVersion, version);
   }
+
+  const codegen = await createCodegen(wasm);
+  assert.throws(
+    () => new Scripting(codegen, { apiVersion: "root" }),
+    /needs the root's swfVersion/,
+  );
 });
 
 test("a document class is constructed on the root and its frame scripts run in order", {
@@ -1537,14 +1573,13 @@ test("a button's state that holds the button stays where it is, its #2150 report
   ]);
 });
 
-async function inputRender(lazyCompilation: boolean) {
+async function inputRender() {
   const lines: string[] = [];
   let now = 0;
   const scripting = new Scripting(await createCodegen(wasm), {
     print: (line) => lines.push(line),
     realTime: () => now,
     maxTouchPoints: 1,
-    lazyCompilation,
   });
   await scripting.loadLibraries(libraryAbcs(`${out}libraries/`));
   const player = new Player(
@@ -1570,155 +1605,148 @@ async function inputRender(lazyCompilation: boolean) {
   };
 }
 
-for (const lazy of [false, true]) {
-  const mode = lazy ? "lazy" : "eager";
+test("input redraws prepare RENDER after the handler, coalescing moves without a timeline frame", {
+  skip,
+}, async (t) => {
+  const { player, scripting, cursor, take, advance } = await inputRender();
+  t.after(() => player.destroy());
+  const frame = scripting.frames;
+  assert.equal(player.frameRate, 5);
+  player.pointer?.post({ x: 10, y: 20 });
+  player.pointer?.post({ x: 30, y: 40 });
+  assert.deepEqual(take(), []);
+  assert.equal(advance(10), 0);
+  assert.deepEqual(take(), ["mouseMove begin", "mouseMove end", "render 30,40"]);
+  assert.equal(cursor.matrix.tx, 30);
+  assert.equal(cursor.matrix.ty, 40);
+  assert.equal(scripting.frames, frame);
 
-  test(`input redraws prepare RENDER after the handler, coalescing moves without a timeline frame (${mode})`, {
-    skip,
-  }, async (t) => {
-    const { player, scripting, cursor, take, advance } = await inputRender(lazy);
-    t.after(() => player.destroy());
-    const frame = scripting.frames;
-    assert.equal(player.frameRate, 5);
-    player.pointer?.post({ x: 10, y: 20 });
-    player.pointer?.post({ x: 30, y: 40 });
-    assert.deepEqual(take(), []);
-    assert.equal(advance(10), 0);
-    assert.deepEqual(take(), ["mouseMove begin", "mouseMove end", "render 30,40"]);
-    assert.equal(cursor.matrix.tx, 30);
-    assert.equal(cursor.matrix.ty, 40);
-    assert.equal(scripting.frames, frame);
+  player.pointer?.handle("move", { x: 50, y: 60 });
+  assert.deepEqual(take(), ["mouseMove begin", "mouseMove end"]);
+  assert.equal(advance(10), 0);
+  assert.deepEqual(take(), ["render 50,60"]);
+  assert.equal(scripting.frames, frame);
+  assert.equal(advance(10), 0);
+  assert.deepEqual(take(), []);
+});
 
-    player.pointer?.handle("move", { x: 50, y: 60 });
-    assert.deepEqual(take(), ["mouseMove begin", "mouseMove end"]);
-    assert.equal(advance(10), 0);
-    assert.deepEqual(take(), ["render 50,60"]);
-    assert.equal(scripting.frames, frame);
-    assert.equal(advance(10), 0);
-    assert.deepEqual(take(), []);
+test("invalidate without updateAfterEvent still waits for a timeline frame", {
+  skip,
+}, async (t) => {
+  const { player, scripting, cursor, take, command, advance } = await inputRender();
+  t.after(() => player.destroy());
+  command("noUpdate");
+  player.pointer?.post({ x: 30, y: 40 });
+  assert.equal(advance(), 0);
+  assert.deepEqual(take(), ["mouseMove begin", "mouseMove end"]);
+  assert.equal(scripting.invalidated, true);
+  assert.equal(cursor.matrix.tx, 0);
+  assert.equal(cursor.matrix.ty, 0);
+  assert.equal(advance(200), 1);
+  assert.deepEqual(take(), ["frame", "render 30,40"]);
+  assert.equal(scripting.invalidated, false);
+});
+
+test("keyboard and touch redraw requests also prepare RENDER between frames", {
+  skip,
+}, async (t) => {
+  const { player, scripting, take, advance } = await inputRender();
+  t.after(() => player.destroy());
+  const frame = scripting.frames;
+  player.keyboard?.handle("down", { keyCode: 65, charCode: 97 });
+  assert.deepEqual(take(), ["keyDown begin", "keyDown end"]);
+  assert.equal(advance(), 0);
+  assert.deepEqual(take(), ["render 0,0"]);
+
+  scripting.inputMode = "touchPoint";
+  scripting.mapTouchToMouse = false;
+  player.touch?.handle("begin", { id: 1, primary: true, x: 10, y: 20 });
+  player.touch?.post({ id: 1, primary: true, x: 30, y: 40 });
+  player.touch?.post({ id: 1, primary: true, x: 50, y: 60 });
+  assert.equal(advance(), 0);
+  assert.deepEqual(take(), ["touchMove begin", "touchMove end", "render 0,0"]);
+  assert.equal(scripting.frames, frame);
+});
+
+test("a requested redraw applies scrollRect even without a RENDER broadcast", {
+  skip,
+}, async (t) => {
+  const { player, scripting, cursor, take, command, advance } = await inputRender();
+  t.after(() => player.destroy());
+  command("noInvalidate");
+  command("scroll");
+  assert.equal(cursor.scroll, null);
+  player.pointer?.post({ x: 30, y: 40 });
+  assert.equal(advance(), 0);
+  assert.deepEqual(take(), ["mouseMove begin", "mouseMove end"]);
+  assert.equal(scripting.invalidated, false);
+  assert.deepEqual(cursor.scroll, { xMin: 10, yMin: 20, xMax: 40, yMax: 60 });
+});
+
+test("a frame consumes its redraw request without consuming a later invalidation", {
+  skip,
+}, async (t) => {
+  const { player, scripting, take, command, advance } = await inputRender();
+  t.after(() => player.destroy());
+  command("requestInFrame");
+  command("invalidateOnRender");
+  assert.equal(advance(200), 1);
+  assert.deepEqual(take(), ["frame", "render 0,0"]);
+  assert.equal(scripting.invalidated, true);
+  assert.equal(advance(), 0);
+  assert.equal(advance(), 0);
+  assert.deepEqual(take(), []);
+  assert.equal(advance(200), 1);
+  assert.deepEqual(take(), ["frame", "render 0,0"]);
+});
+
+test("a timer's intermediate render consumes its request without a second broadcast", {
+  skip,
+}, async (t) => {
+  const { player, scripting, take, command, advance } = await inputRender();
+  t.after(() => player.destroy());
+  command("invalidateOnRender");
+  command("timer");
+  const frame = scripting.frames;
+  assert.equal(advance(20), 0);
+  assert.deepEqual(take(), ["timer begin", "timer end", "render 0,0"]);
+  assert.equal(scripting.invalidated, true);
+  assert.equal(advance(), 0);
+  assert.deepEqual(take(), []);
+  assert.equal(scripting.frames, frame);
+});
+
+test("RENDER reaches only objects currently on stage", {
+  skip,
+}, async (t) => {
+  const source = readFileSync(new URL("./RenderMembership.as", import.meta.url), "utf8");
+  const lines: string[] = [];
+  const scripting = new Scripting(await createCodegen(wasm), {
+    print: (line) => lines.push(line),
   });
-
-  test(`invalidate without updateAfterEvent still waits for a timeline frame (${mode})`, {
-    skip,
-  }, async (t) => {
-    const { player, scripting, cursor, take, command, advance } = await inputRender(lazy);
-    t.after(() => player.destroy());
-    command("noUpdate");
-    player.pointer?.post({ x: 30, y: 40 });
-    assert.equal(advance(), 0);
-    assert.deepEqual(take(), ["mouseMove begin", "mouseMove end"]);
-    assert.equal(scripting.invalidated, true);
-    assert.equal(cursor.matrix.tx, 0);
-    assert.equal(cursor.matrix.ty, 0);
-    assert.equal(advance(200), 1);
-    assert.deepEqual(take(), ["frame", "render 30,40"]);
-    assert.equal(scripting.invalidated, false);
-  });
-
-  test(`keyboard and touch redraw requests also prepare RENDER between frames (${mode})`, {
-    skip,
-  }, async (t) => {
-    const { player, scripting, take, advance } = await inputRender(lazy);
-    t.after(() => player.destroy());
-    const frame = scripting.frames;
-    player.keyboard?.handle("down", { keyCode: 65, charCode: 97 });
-    assert.deepEqual(take(), ["keyDown begin", "keyDown end"]);
-    assert.equal(advance(), 0);
-    assert.deepEqual(take(), ["render 0,0"]);
-
-    scripting.inputMode = "touchPoint";
-    scripting.mapTouchToMouse = false;
-    player.touch?.handle("begin", { id: 1, primary: true, x: 10, y: 20 });
-    player.touch?.post({ id: 1, primary: true, x: 30, y: 40 });
-    player.touch?.post({ id: 1, primary: true, x: 50, y: 60 });
-    assert.equal(advance(), 0);
-    assert.deepEqual(take(), ["touchMove begin", "touchMove end", "render 0,0"]);
-    assert.equal(scripting.frames, frame);
-  });
-
-  test(`a requested redraw applies scrollRect even without a RENDER broadcast (${mode})`, {
-    skip,
-  }, async (t) => {
-    const { player, scripting, cursor, take, command, advance } = await inputRender(lazy);
-    t.after(() => player.destroy());
-    command("noInvalidate");
-    command("scroll");
-    assert.equal(cursor.scroll, null);
-    player.pointer?.post({ x: 30, y: 40 });
-    assert.equal(advance(), 0);
-    assert.deepEqual(take(), ["mouseMove begin", "mouseMove end"]);
-    assert.equal(scripting.invalidated, false);
-    assert.deepEqual(cursor.scroll, { xMin: 10, yMin: 20, xMax: 40, yMax: 60 });
-  });
-
-  test(`a frame consumes its redraw request without consuming a later invalidation (${mode})`, {
-    skip,
-  }, async (t) => {
-    const { player, scripting, take, command, advance } = await inputRender(lazy);
-    t.after(() => player.destroy());
-    command("requestInFrame");
-    command("invalidateOnRender");
-    assert.equal(advance(200), 1);
-    assert.deepEqual(take(), ["frame", "render 0,0"]);
-    assert.equal(scripting.invalidated, true);
-    assert.equal(advance(), 0);
-    assert.equal(advance(), 0);
-    assert.deepEqual(take(), []);
-    assert.equal(advance(200), 1);
-    assert.deepEqual(take(), ["frame", "render 0,0"]);
-  });
-
-  test(`a timer's intermediate render consumes its request without a second broadcast (${mode})`, {
-    skip,
-  }, async (t) => {
-    const { player, scripting, take, command, advance } = await inputRender(lazy);
-    t.after(() => player.destroy());
-    command("invalidateOnRender");
-    command("timer");
-    const frame = scripting.frames;
-    assert.equal(advance(20), 0);
-    assert.deepEqual(take(), ["timer begin", "timer end", "render 0,0"]);
-    assert.equal(scripting.invalidated, true);
-    assert.equal(advance(), 0);
-    assert.deepEqual(take(), []);
-    assert.equal(scripting.frames, frame);
-  });
-}
-
-for (const lazyCompilation of [false, true]) {
-  test(`RENDER reaches only objects currently on stage (${lazyCompilation ? "lazy" : "eager"})`, {
-    skip,
-  }, async (t) => {
-    const source = readFileSync(new URL("./RenderMembership.as", import.meta.url), "utf8");
-    const lines: string[] = [];
-    const scripting = new Scripting(await createCodegen(wasm), {
-      lazyCompilation,
-      print: (line) => lines.push(line),
-    });
-    await scripting.loadLibraries(libraryAbcs(`${out}libraries/`));
-    const player = new Player(
-      bare(compiler(out)("RenderMembership", source), 1, "RenderMembership"),
-      scripting,
-    );
-    t.after(() => player.destroy());
-    await player.start();
-    lines.length = 0;
-    player.tick();
-    assert.deepEqual(
-      lines.filter((line) => line.startsWith("R:")),
-      ["R:root", "R:stage", "R:on", "R:hidden"],
-    );
-    assert.equal(lines.filter((line) => line.startsWith("E:")).length, 7);
-    scripting.rt.callProperty(player.root.object, scripting.rt.publicName("swap"));
-    lines.length = 0;
-    player.tick();
-    assert.deepEqual(
-      lines.filter((line) => line.startsWith("R:")),
-      ["R:root", "R:stage", "R:hidden", "R:offChild"],
-    );
-    assert.equal(lines.filter((line) => line.startsWith("E:")).length, 7);
-  });
-}
+  await scripting.loadLibraries(libraryAbcs(`${out}libraries/`));
+  const player = new Player(
+    bare(compiler(out)("RenderMembership", source), 1, "RenderMembership"),
+    scripting,
+  );
+  t.after(() => player.destroy());
+  await player.start();
+  lines.length = 0;
+  player.tick();
+  assert.deepEqual(
+    lines.filter((line) => line.startsWith("R:")),
+    ["R:root", "R:stage", "R:on", "R:hidden"],
+  );
+  assert.equal(lines.filter((line) => line.startsWith("E:")).length, 7);
+  scripting.rt.callProperty(player.root.object, scripting.rt.publicName("swap"));
+  lines.length = 0;
+  player.tick();
+  assert.deepEqual(
+    lines.filter((line) => line.startsWith("R:")),
+    ["R:root", "R:stage", "R:hidden", "R:offChild"],
+  );
+  assert.equal(lines.filter((line) => line.startsWith("E:")).length, 7);
+});
 
 test("addFrameScript takes what is no function as null, clearing the frame's script", {
   skip,
@@ -1900,3 +1928,108 @@ for (const variant of [1, 3, 4, 5]) {
     }
   });
 }
+
+test("a field that names a font class shows its text in the font another SWF registered by it", {
+  skip,
+}, async () => {
+  // Font.registerFont from a SWF loaded into a domain of its own: the main
+  // SWF's field, placed on frame 2 once the load is in, names the class,
+  // whose font is Probe, bold.
+  const compile = compiler(out);
+  const inner = w.swf({
+    width: 20,
+    height: 20,
+    frameCount: 1,
+    tags: [
+      w.fileAttributes(true),
+      w.font3({
+        id: 1,
+        name: "Probe",
+        bold: true,
+        ascent: 800,
+        descent: 200,
+        glyphs: [
+          { char: "a", advance: 500, boxes: [[0, -500, 400, 0]] },
+          { char: "b", advance: 500, boxes: [[0, -500, 400, 0]] },
+        ],
+      }),
+      w.doAbc(
+        compile(
+          "FontClassInner",
+          `package {
+            import flash.display.MovieClip;
+            import flash.text.Font;
+            public class ProbeBold extends Font {}
+            public class Inner extends MovieClip {
+              public function Inner() { Font.registerFont(ProbeBold); }
+            }
+          }`,
+        ),
+      ),
+      w.symbolClass([
+        [0, "Inner"],
+        [1, "ProbeBold"],
+      ]),
+      w.showFrame(),
+      w.end(),
+    ],
+  });
+  const source = `package {
+    import flash.display.Loader;
+    import flash.display.MovieClip;
+    import flash.events.Event;
+    import flash.system.ApplicationDomain;
+    import flash.system.LoaderContext;
+    import flash.utils.ByteArray;
+    public class Main extends MovieClip {
+      public function Main() {
+        stop();
+        var swf:ByteArray = new ByteArray();
+        for each (var b:int in [${Array.from(inner).join(",")}]) {
+          swf.writeByte(b);
+        }
+        var context:LoaderContext = new LoaderContext(false, new ApplicationDomain());
+        context.allowCodeImport = true;
+        var loader:Loader = new Loader();
+        loader.contentLoaderInfo.addEventListener(Event.INIT, function(e:Event):void { gotoAndStop(2); });
+        loader.loadBytes(swf, context);
+      }
+    }
+  }`;
+  const swf = w.swf({
+    width: 200,
+    height: 100,
+    frameCount: 2,
+    tags: [
+      w.fileAttributes(true),
+      w.editText(3, "ab", 4000, 1000, 0, {
+        fontClass: "ProbeBold",
+        fontHeight: 400,
+        useOutlines: true,
+      }),
+      w.doAbc(compile("FontClassMain", source)),
+      w.symbolClass([[0, "Main"]]),
+      w.showFrame(),
+      w.place({ depth: 1, character: 3 }),
+      w.showFrame(),
+      w.end(),
+    ],
+  });
+  const scripting = new Scripting(await createCodegen(wasm), { print: () => {} });
+  await scripting.loadLibraries(libraryAbcs(`${out}libraries/`));
+  const player = new Player(swf, scripting);
+  try {
+    await player.start();
+    for (let frame = 0; frame < 10 && !player.root.depths.has(1); frame++) {
+      await scripting.settled();
+      player.tick();
+    }
+
+    const field = player.root.depths.get(1) as TextObject;
+    const format = field.model.defaultFormat;
+    assert.deepEqual([format.font, format.bold, format.size], ["Probe", true, 20]);
+    assert.ok(field.layout.width > 0);
+  } finally {
+    player.destroy();
+  }
+});

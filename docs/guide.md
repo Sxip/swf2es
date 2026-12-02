@@ -25,7 +25,7 @@ that find one another by relative URL (`packages/swf2es`). One tag
 defines the element:
 
 ```html
-<script type="module" src="https://unpkg.com/swf2es@0.1.32"></script>
+<script type="module" src="https://unpkg.com/swf2es@0.1.42"></script>
 
 <swf2es-player src="movie.swf" width="800" height="600"></swf2es-player>
 ```
@@ -37,7 +37,7 @@ page that configures its players adds them from that script. Until
 1.0 a minor release may break a page, so pin a version: on unpkg at least
 the minor one (`swf2es@0.1` redirects to the newest 0.1 release, whose
 files then load together); on jsDelivr the exact one
-(`https://cdn.jsdelivr.net/npm/swf2es@0.1.32`), as it serves a range
+(`https://cdn.jsdelivr.net/npm/swf2es@0.1.42`), as it serves a range
 without redirecting, and the files loaded later would follow the range.
 `swf2es.js` defines the element; `codegen.wasm`, the renderer and the
 workers' host load with the first player, `worker.js` for a SWF that uses
@@ -132,7 +132,52 @@ element, or `configure({ relativeUrls: "movie" })` for all of them, to
 resolve them against each SWF's own URL instead. Like `base`, the
 attribute is read when a movie loads, not watched while it plays; Flash
 tags have no such parameter, so for players `replaceFlash` makes only
-`configure` sets it. It has `load(url | bytes)` and `destroy()`, which
+`configure` sets it.
+
+Flash ran a SWF, and everything it loaded, at its root SWF's API version:
+a class or member of a later Flash Player than the root's version was not
+there for its code, so an old SWF whose class named a getter of its own
+`isPlaying` loaded, where a later root's would refuse it (VerifyError
+#1053). The player runs every SWF at the latest API version by default,
+which shows all of them whatever the SWF's version. `apiversion="root"`
+on an element, or `configure({ apiVersion: "root" })` for all of them,
+runs each at its root's, as Flash did: the root's version from its
+header, and what it loads at the same; its workers run at the latest, as
+they did in AIR. A number names a
+root's SWF version instead, as `apiversion="12"`, for a SWF whose real
+root was another, such as one a wrapper of another version loaded; and
+`"latest"` the default. An AIR application stays at the latest with
+`"root"`. Like `base`, it is read when a movie loads. Modules compiled
+ahead of time are found only at the version they were compiled at
+(`--api`, below).
+
+Content often draws vector art into a BitmapData the stage's size and shows
+it through a Bitmap scaled to fit, as a map flattened for speed. Flash
+stretches those pixels when the stage is shown larger, and so does the
+player, so in a large window or on a dense screen such art looks blocky
+beside vectors drawn directly. `configure({ bitmapResolution: "display" })`
+shows such a bitmap at the screen's resolution instead, up to 4 screen
+pixels a stage pixel, for as long as scripts only draw display objects into
+it and fill it since it was of one colour, and draws it again when the
+scale it is shown at changes: it then looks as the vectors would. It departs
+from Flash only on the screen: the bitmap itself, and every pixel scripts
+read of it, are as with the option off. Anything else that changes the
+bitmap, such as setPixel or copyPixels into it, shows it as Flash would from
+then on. It costs texture memory, the square of the scale times the bitmap's
+(about 33 MB for a stage-sized bitmap shown at 3840 by 2160), at most 256 MB
+for all of them by default (`bitmapResolutionBudget` on the renderer), the GPU
+time of drawing that many more pixels when the SWF draws into a bitmap shown
+so, and the art drawn, which the renderer keeps while the bitmap is shown to
+draw it again. A bitmap is drawn at the screen's resolution once a Bitmap
+shows it, from what was drawn into it before: art changed between draws
+before then, such as one Shape redrawn and drawn several times, leaves the
+bitmap as Flash shows it; so does taking it off the stage for longer than
+1,800 rendered frames (300 for one never shown), after which it shows as
+Flash does until it is filled whole and drawn into again. It is off by
+default,
+`"stage"`; [Bitmaps](architecture/bitmaps.md) has the details.
+
+It has `load(url | bytes)` and `destroy()`, which
 gives back its GL context, audio and sockets. It fires `load`, `error` and
 `fscommand` events, and with Stage3D on, `stagelayout` as the SWF starts
 and whenever it sets its stage's `scaleMode` or `align` (`event.detail`
@@ -312,6 +357,58 @@ import { configure, watchFlash } from "@swf2es/web";
 const stop = watchFlash();
 ```
 
+Many old pages look for Flash before they write a Flash tag, swfobject
+among them, and write "Flash Player required" in its place when they find
+none. So `watchFlash` also lists Flash Player's plug-in in
+`navigator.plugins`, after the browser's own: "Shockwave Flash" with the
+description "Shockwave Flash 32.0 r0", the version `Capabilities.version`
+reports, and its MIME types `application/x-shockwave-flash` and
+`application/futuresplash` in `navigator.mimeTypes`. It does by default,
+as it swaps the tags such a page writes later;
+`watchFlash(document, { plugin: false })` leaves it out. `replaceFlash`
+does not by default, as it swaps only the tags there now, and a page that
+looked later would write tags nothing swaps;
+`replaceFlash(document, { plugin: true })` lists it.
+`installFlashPlugin()` lists it alone. Where a browser will not have
+`navigator.plugins` replaced, the plug-in is named on its own listing
+(`navigator.plugins["Shockwave Flash"]`, `namedItem`), which is what
+detection scripts ask, but not counted in its `length`, as the browser
+will not index it. There is no `ActiveXObject`: old scripts take a page
+that has one for Internet Explorer's, which no page now is, and every
+detection script asks `navigator` first.
+
+A page's script that looks as it loads runs before any module does, so
+before `watchFlash`. On such a page, load the browser build's
+`dist/plugin.js`, a classic script that only lists the plug-in, before
+the page's scripts (`crossorigin` lets it load on a cross-origin isolated
+page whose policy is `require-corp`, too):
+
+```html
+<script src="https://unpkg.com/swf2es@0.1.42/dist/plugin.js" crossorigin></script>
+<script src="swfobject.js"></script>
+<script type="module">
+  import { watchFlash } from "https://unpkg.com/swf2es@0.1.42";
+
+  watchFlash();
+</script>
+```
+
+A bundler's output, where that is a classic script loaded before the
+page's, can call `installFlashPlugin` from `@swf2es/web/plugin`, which
+imports nothing else. Each frame has a `navigator` of its own: detection
+in an `<iframe>` needs `plugin.js` loaded in that frame.
+
+Pass `plugin: false` where a page's scripts would do worse for finding
+Flash:
+
+- libraries that prefer Flash where they detect it pick their SWF over
+  the HTML5 path that works: SoundManager 2 with `preferFlash`, the Flash
+  techs of old JW Player, Flowplayer and video.js, the uploaders
+  SWFUpload, Plupload and Uploadify, ZeroClipboard. swf2es may play those
+  SWFs, but less well than the browser does what they stand in for;
+- a script that checks whether `navigator` was tampered with can tell
+  the plug-in is not the browser's own, and may take the page for a bot's.
+
 ## ExternalInterface
 
 When a SWF calls `ExternalInterface.addCallback`, the callback becomes a
@@ -346,8 +443,12 @@ swf2es movie.swf -o movie.swf2es --emit-libraries
 against the libraries the player loads: builtin.abc and swf2es's
 playerglobal, and AIR's library too with `--air`, all shipped with the
 command. `--lib` names others in their place, in order, such as Flash
-Player's playerglobal for a player given that one. In a checkout,
-`node packages/cli/dist/main.js` is the command.
+Player's playerglobal for a player given that one. `--api` names the API
+version the player plays at (its `apiVersion`): `latest` by default,
+`root` for a player at `apiversion="root"` that plays the SWF as its main
+movie, the version from the SWF's header, or a SWF version, that of the
+root that loads it. A player at another version compiles the modules
+itself. In a checkout, `node packages/cli/dist/main.js` is the command.
 
 The player reads them as a module cache. Chain an IndexedDB cache behind
 it to keep whatever the command did not compile:
@@ -469,6 +570,9 @@ the builtin.abc and playerglobal the player ships.
 | `--ignore-policy-files` | Lets the SWF read every public host's data, send it headers and open sockets to it as if its cross-domain policy files allowed it, for this run. This machine and private networks still need their own policy file. |
 | `--ignore-policy-files=data.example,localhost` | The same for the hosts named alone, exactly (not their subdomains), this machine's and private networks' too. |
 | `--no-http-cache` | Neither reads nor keeps the HTTP cache, for this run. |
+| `--api-version=root` | Plays the SWF and what it loads at its own SWF version's API version (its workers at the latest), as Flash did, which hides the classes and members of later players; an AIR application stays at the latest. `latest`, the default, shows them all; a number plays them at a root of that SWF version's. |
+| `--theme=dark` | The app's look for this run: `system`, `light` or `dark`, over View › Theme's, which stays as it was unless one is chosen from that menu during the run. |
+| `--bitmap-resolution=display` | Keeps vector art the SWF draws into a bitmap at the screen's resolution for this run, over View › Sharp Bitmaps', as `configure({ bitmapResolution })` does; `stage`, Flash's, turns it off. |
 | `--software-gl` | Draws with SwiftShader, on the CPU: where Chromium takes no GPU (a server, Xvfb), or one that gives WebGL but not WebGL 2. Only for SWFs you trust. |
 | `--proxy=socks5://host:1080` | Sends the SWF's requests, sockets and WebSockets through a SOCKS5 proxy, for this run (`socks5h://` is the same). |
 | `--proxy=http://user:pass@host:3128` | The same through an HTTP proxy, by a `CONNECT` tunnel for each connection; either kind takes a username and password. |
@@ -600,6 +704,20 @@ it off, after which a SWF's `requestContext3D` gets Error #3702, "Context3D
 not available", and on again; the app remembers the choice and restarts
 the movie playing.
 
+View › Sharp Bitmaps keeps vector art a SWF draws into a bitmap at the
+screen's resolution, so that a map flattened into a bitmap the stage's
+size stays as sharp as the stage's own art in a maximised window
+(`configure({ bitmapResolution })`, above). Scripts read Flash's pixels
+either way. It is off until chosen; the app remembers the choice and
+restarts the movie playing, and `--bitmap-resolution=display` or `stage`
+sets it for a single run.
+
+View › Theme makes the app light or dark, or follows the system, the
+default: its pages, the element's performance meter and context menu
+follow, and the title bar and menus where the platform allows. A SWF's
+stage keeps its own background colour. The app remembers the choice, and
+`--theme=light` or `--theme=dark` sets one for a single run.
+
 On Linux, a local file a SWF or an AIR application names that is not there
 as named is found as Windows and macOS find it, ignoring case, so content
 made there finds its files whatever case it names them in. Where two names
@@ -716,10 +834,45 @@ they apply only to that Socket. In AIR mode, a self-signed leaf requires the app
 accept AIR 51's cancelable `certificateError` event explicitly; Flash Player mode refuses it. Expired,
 wrong-name and broken-chain certificates are refused.
 
-The browser relay does not provide SecureSocket: TLS to a WebSocket relay
-alone cannot supply the target server's certificate or TLS session. A
-custom `SocketHost` may implement its optional `secure` capability; without
-one, `SecureSocket.isSupported` is false.
+In a browser, SecureSocket goes through a relay of its own that is the TLS
+client: it connects to the server with TLS, validates the server's
+certificate, and carries the plaintext to the page over `wss://`, in binary
+frames as a plain socket's relay does. It is opt-in, apart from
+`socketProxy`, in the same forms:
+
+```js
+configure({
+  secureSocketProxy: [{ host: "server.example", port: 443, proxyUrl: "wss://relay.example/tls" }],
+});
+```
+
+TLS ends at the relay, so the trust is the relay's: the SWF sees
+`serverCertificateStatus` "trusted" once the relay's WebSocket opens, and
+`serverCertificate` is null. Certificates added with
+`addBinaryChainBuildingCertificate` are still checked as DER, but they
+never reach the relay, which validates against its own trust store. A
+relay the page reaches over plain `ws://` is refused, unless it is on
+`localhost`, `127.0.0.1` or `[::1]`, so the plaintext never crosses a
+network. A relative `proxyUrl` resolves against the page's base URL, as
+the WebSocket would resolve it. A refused or failed relay fails the socket
+with IOErrorEvent #2031 and status "unknown".
+
+The relay must validate the server's certificate and host name. The name it
+validates is its own configured target, not the host the SWF asked for, so
+mapping each host and port to the relay for that server is the page's
+responsibility. [websockify](https://github.com/novnc/websockify)
+validates from version 0.13.0 with `--ssl-target` (with Python's default
+context: the system's CAs and the target's host name); older versions do
+not. websockify accepts the WebSocket before it connects, so a server it
+cannot reach or validate shows up as a connect, then a close, not an
+IOErrorEvent: in between, `serverCertificateStatus` reads "trusted", and
+what the SWF writes on connect goes to the relay, which drops it. No
+byte from a server it refused reaches the SWF. A relay that connects
+first and accepts the WebSocket only then fails as Flash does. Without
+`secureSocketProxy`, `SecureSocket.isSupported` is false. A player you set up yourself gives
+`webSocketSecureSocketHost(urlFor)` (`@swf2es/player-hosts/websocket`) as
+its SocketHost's `secure`; any other `SocketHost` may implement that
+capability itself.
 
 An AIR application's `air.net.WebSocket` uses the page's own `WebSocket`.
 An embedder whose page may not connect, as the desktop app's, whose main

@@ -492,7 +492,7 @@ line `\tat Name()` for each compiled method on that stack, named as Flash
 names it ("Test/get x", "Test$cinit", "global$init",
 "Function/<anonymous>"). Codegen spells that name into each function's
 identifier, "$_" and the name with `$` escapes
-(`assembly/avm2/emit/stack-names.ts`), and the runtime reads it back
+(`zig/src/avm2/emit/stack-names.zig`), and the runtime reads it back
 (`stackNames` in `errors.ts`), so release builds run and emit nothing more
 for it. A module minified after it was compiled ahead of time loses those
 names, and its stack traces with them. Flash also lists its native
@@ -679,9 +679,31 @@ SWF's domain from the compiler as soon as its ABCs are compiled, unless
 a link is in progress in it or under it, and keeps their bytes to revive
 it, with its evicted ancestors, when a SWF is loaded into it or under it;
 a domain revived stays, as one loaded into again, and the root's and the
-main SWF's are never evicted. After a drop or an eviction it asks the
+main SWF's are never evicted. A revival after a compaction links every
+live ABC again, 1.2 to 1.4 s on a large application's domain, so `Code`
+asks for it a part at a time (`Codegen.reviveDomain` stepped): the
+compiler revives a large domain by a move, and the link that needs it
+waits, while frames and other loads go on, the compaction's slices then
+asked for every 16 ms rather than every 100 so that a busy page gives
+the move a third of its time; a link asks again, with the chain's bytes
+as they are then, after each slice, even one that threw. A link that has
+waited 3 s, or one in a hidden page, whose timers fire once a second if
+at all, has the rest made at once, blocking as a revival did before; the
+3 s count from when a link first waits, so a revival begun early, while
+no link waits for it, goes on a part at a time unless the page is hidden. A
+revival starts as soon as a load's first kilobyte shows a SWF whose
+FileAttributes mark ActionScript 3 (`Code.reviveEarly`), so that the move
+goes on while the rest arrive and the loads before it link; the domains
+it revives are kept live only once a link needs them, so that a load
+that fails midway keeps none. After a drop or an eviction it asks the
 compiler to compact when the page is next idle (`requestIdleCallback`,
-else a timer), not in a load's frame. The compiler's memory then holds
+else a timer), not in a load's frame, a slice at a time
+(`Codegen.compactStep`): the compiler moves its domain into a new
+instance a part at a time while loads go on, and `Code` asks again while
+it is moving, each idle callback's time, or 6 ms when the callback comes
+on its timeout, the page busy, which is 100 ms while a move is under
+way, so that a busy page gives it a few percent of its time; with no
+idle callbacks, as in Safari and workers, a timer gives one as often. The compiler's memory then holds
 the live domains' ABCs, not every ABC loaded since the last collection.
 Over 8000 loads of a large application's small SWFs, none collected,
 its memory stayed at the 128 MB compiling the main SWF had grown it to,
@@ -689,7 +711,12 @@ with no rebuild for the first 1600 loads and eleven in all, some 75 ms
 each in node; without them it grew to 256 MB some 3000 loads on, and
 to 512 MB by 8000. Each module is given only the hashes of the ABCs it
 names as linked (`domainLinked`): joining every ABC's for each compile
-had grown it to 256 MB by 7500 loads on its own.
+had grown it to 256 MB by 7500 loads on its own. Those rebuilds were of
+small live domains; one whose live ABCs weigh a hundred megabytes takes
+seconds, most of it verifying them again, and `compact` does it in a new
+instance of the compiler that takes the old one's place, so that memory
+comes back down to what the live ABCs need (see [Parsing, linking and
+verifying](compiler.md#parsing-linking-and-verifying)).
 
 A domain loaded into again stays, and so does every ABC in it, for as
 long as the domain lives. An online game that loads each player's gear
@@ -708,8 +735,7 @@ what they did, and `Code.codeDomain` gives the domain for the child, for
 `currentDomain`, `getDefinitionByName` and a load's default domain. The
 child is evicted once linked, as a loaded SWF's domain is, with no copy
 of its ABCs kept to revive it, as nothing loads into it or under it, and
-goes with the SWF's code; with lazy compilation, whose deferred bodies
-need their ABCs, it goes when it is collected. Loaded so five times a
+goes with the SWF's code. Loaded so five times a
 second, 80 small SWFs in turn, the compactions this asks for rebuilt the
 compiler's domain once every 15 seconds or so, about 40 ms each from an
 idle callback, as often as loads into new domains each have it rebuilt,
@@ -726,10 +752,7 @@ only for `newclass` and `newactivation`, so a module with neither keeps
 it only through its domain's globals, its scripts' entries, and not even
 those if every name it defines was defined in the chain before; code of
 such a module may then still run after its Abc went, and codeUrl and
-codeLibrary fall back to the main SWF's. Lazy compilation keeps each
-returned method's originating Abc in a WeakMap keyed by that method, so
-entries built apart from their module retain their code origin even when
-the body itself never reads A. The
+codeLibrary fall back to the main SWF's. The
 symbols bound to names nothing defined (`Symbols.unbound`) are still
 kept for good, their libraries with them.
 

@@ -83,6 +83,24 @@ draws on the machine's GPU (on a machine with two,
   into a ByteArray after a 54-byte header (`--opaque` for an opaque
   bitmap): a fresh bitmap's texture, the readback after a draw and the
   scan;
+- `--timelines N`: N sprites of their own, each 240 frames (`--loop K`)
+  of 12 parts moving and a third of them fading, as tweens laid out frame
+  by frame are; with `--allocs`, what the timelines hold after a full
+  collection;
+- `--drawn-once N`: N distinct shapes, `--per-frame K` (20) of them shown
+  on each frame and taken away on the next, each once in the loop; with
+  `--allocs` and a run longer than a shape's paths stand unread (5 s),
+  what the shapes drawn keep after a full collection; with more frames
+  than the loop, what showing them again costs;
+- `--deck N`: one shape of N wobbly contours stacked almost on top of
+  each other, filled even-odd, whose crossings make libtess2 slow with
+  the square of N (`--paint gradient` or `bitmap`; `--ratio-change`
+  makes it a morph at a new ratio each frame, tessellated anew;
+  `--deck-turn T` turns each contour T from the last rather than 0.004,
+  and at 1e-4 brings 80 to 100 of them within hundredths of a pixel of
+  each other, where lyon's triangles can fail the native check both ways
+  and libtess2 fills them); the `tess` line, for every scene, is the
+  draw's time in the tessellator;
 - and others for one path each: `--rig`, `--pulse`, `--branches`,
   `--toggle`, `--masks`, `--scroll`, `--stamps`, `--pen`, `--triangles`,
   `--redraw`, `--vectors` (the script's header says what each plays).
@@ -631,18 +649,16 @@ points at:
   compare converts both elements to Number each time, where avmplus'
   ArraySort compares the elements' doubles in C++.
 
-## AVM2 eager and lazy compilation
+## AVM2 startup
 
 `pnpm bench:avm2 [--runs 5] [--frames 600] [--json /tmp/avm2.json]`
-compares the default eager loader with the optional lazy compiler, in
-fresh node processes, alternating their order. The generated movie
+times the player's loader in fresh node processes. The generated movie
 exercises captured functions, arrays, properties and frame events across
 three scenes, with nested bodies left unused; the libraries, startup,
 first-use scenes and warmed ticks are measured apart, each scene's value
-is checked, and warmed ticks must compile no further methods.
+is checked, and warmed ticks must compile no further modules.
 `--swf /path/to/movie.swf` measures a local movie's startup and ticks,
-without interaction. `node tests/player/run.ts --lazy` and `pnpm corpus
---lazy avm2/` run the browser cases lazily.
+without interaction.
 
 ## Reference numbers
 
@@ -993,7 +1009,10 @@ memory's, `findDef` in a small method) gained nothing when kept.
 
 ## The AssemblyScript runtime
 
-codegen.wasm uses AssemblyScript's `minimal` runtime: the TLSF allocator
+What follows is history: codegen.wasm is Zig's since the port
+([zig-codegen.md](zig-codegen.md)), its memory arenas given back a call at
+a time, its every access checked in the build that ships. The compiler in
+AssemblyScript used its `minimal` runtime: the TLSF allocator
 and a collector that runs only when the host calls `__collect()`, which
 the wrapper does between calls once memory has grown by 64 MB. The
 `incremental` runtime collects during calls and pays a write barrier on
@@ -1002,8 +1021,8 @@ per instruction on abcdump.abc and as3pb (67.5 → 37.0 and 61.6 → 30.0
 ns) and took loading and verifying every Tamarin ABC from 9.8 to 5.5 s.
 The `stub` runtime, which never frees, was no faster. Neither were the
 optimizer's `converge` and `noAssert`, nor `uncheckedBehavior: "always"`;
-releases use the last anyway, so the code needs no `unchecked()`, and
-`pnpm test:checked` runs the tests with every access checked instead.
+releases used the last anyway, and a checked build ran the tests with
+every access checked instead.
 
 ## Inputs
 

@@ -4,7 +4,7 @@
 // identical sounds, which the libraries alive share.
 import { readSymbolClass, type Sound, type Swf, tags } from "@swf2es/format";
 import type { avm2 } from "@swf2es/runtime";
-import { BitmapStore } from "../bitmap/bitmap.js";
+import { symbolStore } from "../bitmap/bitmap.js";
 import {
   BitmapObject,
   ButtonObject,
@@ -17,14 +17,13 @@ import {
   TextObject,
   VideoObject,
 } from "../display/display.js";
-import {
-  type AnyFontCharacter,
-  type BitmapCharacter,
-  type Character,
-  type DisplayCharacter,
-  INVALID_PIXELS,
-  type Library,
-  type SoundCharacter,
+import type {
+  AnyFontCharacter,
+  BitmapCharacter,
+  Character,
+  DisplayCharacter,
+  Library,
+  SoundCharacter,
 } from "../display/timeline.js";
 import type { DecodedSound } from "../media/audio.js";
 import type { Scripting } from "../scripting.js";
@@ -178,6 +177,27 @@ export class Symbols {
     }
 
     return null;
+  }
+
+  /**
+   * The font a field's font class names: the one the class registered, as
+   * Font.registerFont from another SWF makes it, else the font SymbolClass
+   * bound the class to where `domain` defines it; null for neither.
+   */
+  classFont(name: string, domain: avm2.Domain): AnyFontCharacter | null {
+    const qualified = qualify(name);
+    for (const [cls, font] of this.registeredFonts) {
+      if (cls.$it?.name === qualified) {
+        return font;
+      }
+    }
+
+    if (!this.s.rt.definingAbc(qualified, domain)) {
+      return null;
+    }
+
+    const traits = this.s.rt.classNamed(qualified, domain).$it as SymbolTraits | undefined;
+    return traits ? this.fontSymbol(traits) : null;
   }
 
   /**
@@ -346,7 +366,7 @@ export class Symbols {
       1,
       1,
     ) as AsObject;
-    data.$store = BitmapStore.of(character.pixels ?? INVALID_PIXELS);
+    data.$store = symbolStore(character);
     return data;
   }
 
@@ -380,7 +400,7 @@ export class Symbols {
       ) {
         if (symbol.character.type === "text") {
           // A new linked TextField has its symbol's bounds, but not its timeline's initial text.
-          const text = new TextObject(symbol.character, false);
+          const text = new TextObject(symbol.character, false, symbol.library);
           text.fonts = symbol.library.fonts;
           return text;
         }

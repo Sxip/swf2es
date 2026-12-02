@@ -35,6 +35,7 @@ export {
   type GeometryHandle,
   GLYPH_FLOATS,
   IDLE_FRAMES,
+  RELEASE_FRAMES,
   TARGET_TEXEL,
 } from "./geometry.js";
 export { KEEP_IDLE_FRAMES, type KeepHandle, Keeps } from "./keeps.js";
@@ -86,4 +87,5 @@ export {
   WHOLE_ALIASED,
   WHOLE_SMOOTH,
 } from "./scene.js";
+export { firstDifference, type Span, spanDifference } from "./spans.js";
 export { KEEP_FRAMES, type TextureData, type TextureHandle, Textures } from "./textures.js";

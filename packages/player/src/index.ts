@@ -8,7 +8,7 @@
 export { nativeMemory } from "@swf2es/native/memory";
 export { AIR_DEFINITIONS } from "./air-definitions.js";
 export { Avm1, type Avm1Options } from "./avm1/avm1.js";
-export type { Certificate, CertificateName } from "./certificates.js";
+export { type Certificate, type CertificateName, MAX_CERTIFICATE_BYTES } from "./certificates.js";
 export {
   Container,
   DisplayObject,
@@ -92,5 +92,11 @@ export { type VideoPicture, VideoSource } from "./media/video.js";
 export { Player } from "./player.js";
 export { responseBytes } from "./responses.js";
 export type { FillTessellator } from "./scene/fills.js";
-export { airLibrary, builtinLibrary, playerglobalLibrary, Scripting } from "./scripting.js";
+export {
+  type ApiVersionOption,
+  airLibrary,
+  builtinLibrary,
+  playerglobalLibrary,
+  Scripting,
+} from "./scripting.js";
 export type { FromWorker, ToWorker, WorkerInit } from "./workers/protocol.js";

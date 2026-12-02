@@ -5,15 +5,17 @@
 //   - in an instance of its own (the reference);
 //   - in one instance, after all the chains before it;
 //   - in one instance, in the reverse order, each chain twice in a row;
-//   - in the build that checks every array access;
+//   - in the build that fills freed and rolled-back memory with 0xAA;
+//   - a part at a time, cut at every body, as the wrapper asks for a
+//     large module (ModuleEmitter.step);
 //   - in the release build, codegen.wasm, through the package's API, as the
 //     player and the AOT compiler use it.
 //
 // So nothing the compiler keeps between calls, such as its reused buffers,
 // leaks into what it writes. Then the JIT/AOT invariant of
-// docs/architecture/overview.md: each method compiled alone, as lazy JIT will
-// compile it, byte for byte its entry in its module, in order with a new
-// emitter each and in the reverse order with one for all.
+// docs/architecture/overview.md: each method compiled alone byte for byte
+// its entry in its module, in order with a new emitter each and in the
+// reverse order with one for all.
 //
 // All of it at the API versions a root runs the compiler at: SWF_31, the
 // player's, and SWF_12 and VM_ALLVERSIONS, which old roots will. At those
@@ -106,9 +108,14 @@ let version = SWF_31;
 /**
  * At SWF_31 the corpus is valid, and an ABC that does not link a failure,
  * but for a case run at a version of its own; at an earlier version a
- * rejection is output to compare, ending the chain.
+ * rejection is output to compare, ending the chain. A builtin links at
+ * every version, or the chains after it would pass with nothing compiled.
  */
-function rejected(error: number, abc: Uint8Array): string {
+function rejected(error: number, abc: Uint8Array, builtin: boolean): string {
+  if (builtin) {
+    throw new Error(`a builtin failed to link at API version ${version}: error ${error}`);
+  }
+
   if (version === SWF_31 && !ownVersion.has(abc)) {
     throw new Error(`an ABC of the chain failed to link: error ${error}`);
   }
@@ -120,7 +127,7 @@ function rejected(error: number, abc: Uint8Array): string {
  * Each module of a chain and its source map, as `testing` compiles them;
  * each module's methods' entries into `entries`, if given.
  */
-// biome-ignore lint/suspicious/noExplicitAny: the asc bindings are untyped JS
+// biome-ignore lint/suspicious/noExplicitAny: the test build's exports are typed by their signatures alone
 function compile(testing: any, abc: Uint8Array, entries?: Map<number, string>[]): string[] {
   const results: string[] = [];
   const hashes: string[] = [];
@@ -128,13 +135,52 @@ function compile(testing: any, abc: Uint8Array, entries?: Map<number, string>[])
   for (const [i, bytes] of [...builtins, abc].entries()) {
     const error = testing.domainAdd(bytes, i < builtins.length);
     if (error) {
-      results.push(rejected(error, abc));
+      results.push(rejected(error, abc, i < builtins.length));
       break;
     }
 
     hashes.push(sha(bytes));
     results.push(testing.domainModule(hashes.join("\n")), testing.domainSourceMap());
     entries?.push(parseEntries(testing.domainModuleEntries()));
+  }
+
+  return results;
+}
+
+const utf8 = new TextDecoder();
+
+/**
+ * compile's modules and source maps, each module written a part at a time
+ * and cut at every body (domainPartBudget), not kept and kept: what the
+ * host is handed part by part, the first's text in place of the last.
+ */
+// biome-ignore lint/suspicious/noExplicitAny: the test build's exports are typed by their signatures alone
+function compileInParts(testing: any, abc: Uint8Array): string[] {
+  const parts = (hashes: string, keep: boolean) => {
+    const got = [utf8.decode(testing.domainModuleBytes(hashes, -1, keep, false))];
+    while (!testing.domainModuleDone()) {
+      // Each call gives the last one's arena back: what a part keeps for
+      // the next must be outside it.
+      got.push(utf8.decode(testing.domainModuleMoreBytes()));
+    }
+
+    return got.join("");
+  };
+  const results: string[] = [];
+  const hashes: string[] = [];
+  testing.domainReset(version);
+  testing.domainPartBudget(1);
+  for (const [i, bytes] of [...builtins, abc].entries()) {
+    const error = testing.domainAdd(bytes, i < builtins.length);
+    if (error) {
+      results.push(rejected(error, abc, i < builtins.length));
+      break;
+    }
+
+    hashes.push(sha(bytes));
+    const fresh = parts(hashes.join("\n"), false);
+    const kept = parts(hashes.join("\n"), true);
+    results.push(fresh === kept ? fresh : "(kept, another module)", testing.domainSourceMap());
   }
 
   return results;
@@ -193,7 +239,7 @@ async function checkAt(): Promise<void> {
   referenceEntries.clear();
   for (const chain of chains) {
     const entries: Map<number, string>[] = [];
-    reference.set(chain.name, compile(await loadTesting("dist-test"), chain.abc, entries));
+    reference.set(chain.name, compile(await loadTesting("testing"), chain.abc, entries));
     referenceEntries.set(chain.name, entries);
     if (reference.get(chain.name)?.at(-1)?.startsWith("rejected")) {
       rejections++;
@@ -210,9 +256,16 @@ async function checkAt(): Promise<void> {
     }
   }
 
-  await oneInstance("after the chains before it", "dist-test", chains, 1);
-  await oneInstance("in reverse, twice in a row", "dist-test", [...chains].reverse(), 2);
-  await oneInstance("in the checked build", "dist-test-checked", chains, 1);
+  await oneInstance("after the chains before it", "testing", chains, 1);
+  await oneInstance("in reverse, twice in a row", "testing", [...chains].reverse(), 2);
+  await oneInstance("in the poison build", "testing-poison", chains, 1);
+  {
+    const testing = await loadTesting("testing");
+    for (const chain of chains) {
+      const got = compileInParts(testing, chain.abc);
+      compare("a part at a time", chain.name, got, reference.get(chain.name) ?? []);
+    }
+  }
 
   // The release build has the same source for this behind its own entry; the
   // package's API must give the same bytes.
@@ -226,7 +279,7 @@ async function checkAt(): Promise<void> {
       for (const [i, bytes] of [...builtins, chain.abc].entries()) {
         const error = codegen.add(bytes, i < builtins.length);
         if (error) {
-          results.push(rejected(error, chain.abc));
+          results.push(rejected(error, chain.abc, i < builtins.length));
           break;
         }
 
@@ -239,12 +292,12 @@ async function checkAt(): Promise<void> {
     }
   }
 
-  // The JIT/AOT invariant: each method compiled alone, as lazy JIT will
-  // compile it, byte for byte its entry in the module. In order, a new
-  // emitter for each; then in the reverse order, one emitter for all. The
+  // The JIT/AOT invariant: each method compiled alone byte for byte its
+  // entry in the module. In order, a new emitter for each; then in the
+  // reverse order, one emitter for all. The
   // builtins are the same in every chain, so checked in the first.
   {
-    const testing = await loadTesting("dist-test");
+    const testing = await loadTesting("testing");
     for (const [c, chain] of chains.entries()) {
       const abcs = [...builtins, chain.abc];
       const want = referenceEntries.get(chain.name) ?? [];
@@ -290,5 +343,5 @@ if (differences) {
 }
 
 console.log(
-  `determinism: ${chains.length} chains at API versions ${VERSIONS.join(", ")}, each the same 5 ways (${rejections} rejected alike), and ${methods} methods each alone as in its module, 2 ways (${seconds} s)`,
+  `determinism: ${chains.length} chains at API versions ${VERSIONS.join(", ")}, each the same 6 ways (${rejections} rejected alike), and ${methods} methods each alone as in its module, 2 ways (${seconds} s)`,
 );

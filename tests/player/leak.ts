@@ -29,12 +29,15 @@
 //   class on the stage instead, so that the same SWFs load into it over
 //   and over: its first load's classes are the domain's, as in Flash, and
 //   those after must go once let go of;
-// - lazy: shared, with methods compiled on first use, whose domains the
-//   compiler keeps until they are collected: what its live ABCs hold is
-//   measured after a collection, and its memory's high-water mark, which
-//   follows the collector, is not held to the ceiling;
 // - churn: each gear loaded once into that domain and kept, instances of
 //   its class made and dropped every frame, each a load.
+//
+// And a renderer that shows bitmaps at the display's resolution:
+//
+// - bitmaps: cards, each a Sprite that draws its child art into a
+//   BitmapData of its own and shows it scaled up, put on the stage and
+//   dropped without dispose(); what each card's texture and record hold
+//   must go with it, and the texture held must not grow with the cards.
 //
 // And that what lives on still works once the rest is collected:
 //
@@ -89,17 +92,26 @@ const WARM = 10;
 const BOUND = 64 * 1024;
 /**
  * What codegen's memory may grow to over the loads without failing, if it
- * was smaller after the warm ones. Wasm memory is a high-water mark, and
- * compiling the libraries takes it to 32 MiB, within which the compiler's
- * compactions then keep it. Read from a module cache, the libraries are
- * not compiled, and it starts at 8 MiB: dead domains building up before a
- * compaction, and a compaction making new tables beside the old, then take
- * it to 16 MiB after some 20 loads, and to 32 after some hundreds or not
- * at all, never further in 4,000. A leak would pass it, but only a large
- * one: from a start of 8 or 16 MiB, some 80 KB a load over 300 loads is
- * hidden, which the run without the cache, starting at 32 MiB, does catch.
+ * was smaller after the warm ones. Wasm memory is a high-water mark. On
+ * this page, the libraries compiled a part of each module at a time and
+ * the warm loads after them, it is at 16 MiB; read from a module cache
+ * (--cache), the libraries are not compiled and it starts at 8. Uncached,
+ * it then stays at 16 in every mode but the shared gear's, so 16 MiB is
+ * the ceiling: a leak outside the domain's tables of a few tens of KB a
+ * load crosses it over 300 loads. The live ABCs' weight, held to BOUND a
+ * load, sees one in the tables.
  */
-const CODEGEN_CEILING = 32 * 1024 * 1024;
+// The compiler grows by individual pages and reached 16.4–16.9 MiB on the 300-load workloads.
+const CODEGEN_CEILING = 18 * 1024 * 1024;
+/**
+ * The ceiling where compactions raise the high-water mark: the shared gear
+ * uncached, whose dead domains building up before a compaction take it
+ * from 16 to some 20 MiB within 300 loads, a compaction moving the domain
+ * to a new instance of the size its live ABCs need; and with the cache,
+ * where it starts at 8. A compaction in place, before there was a new
+ * instance to move to, took it to 32.
+ */
+const COMPACTING_CEILING = 32 * 1024 * 1024;
 
 function child(name: string): string {
   const methods = Array.from(
@@ -167,6 +179,7 @@ const abcs = compileScripts([
   ...gearNames.map((name) => ({ name, source: gear(name) })),
   { name: "LeakMain", source: main },
   { name: "LeakKept", source: kept },
+  "LeakBitmaps",
   { name: "LeakKeptChild", source: keptChild },
   {
     name: "LeakProbe",
@@ -193,6 +206,10 @@ const oneFrame = (tags: Uint8Array[]) =>
 const mainSwf = oneFrame([
   w.doAbc(abcs.get("LeakMain") as Uint8Array, "LeakMain"),
   w.symbolClass([[0, "LeakMain"]]),
+]);
+const bitmapsSwf = oneFrame([
+  w.doAbc(abcs.get("LeakBitmaps") as Uint8Array, "LeakBitmaps"),
+  w.symbolClass([[0, "LeakBitmaps"]]),
 ]);
 const keptSwf = oneFrame([
   w.doAbc(abcs.get("LeakKept") as Uint8Array, "LeakKept"),
@@ -365,8 +382,8 @@ await withSteppedPage(
       "avm1movie",
       "dropped",
       "shared",
-      "lazy",
       "churn",
+      "bitmaps",
     ]) {
       if (modes.length && !modes.includes(mode)) {
         continue;
@@ -378,6 +395,7 @@ await withSteppedPage(
       const codegen: number[] = [];
       const live: number[] = [];
       const memories: number[] = [];
+      const display: number[] = [];
       let warmed = 0;
       let error: string | null = null;
       const measure = async (n: number) => {
@@ -412,12 +430,9 @@ await withSteppedPage(
                   : `/leak/main.swf?kinds=${mode === "same" ? 1 : KINDS}`,
                 cached,
               )
-            : await page.open(
-                gearSwf,
-                `/leak/gear.swf?mode=${mode === "lazy" ? "shared" : mode}&kinds=${KINDS}`,
-                cached,
-                mode === "lazy",
-              );
+            : mode === "bitmaps"
+              ? await page.open(bitmapsSwf, "/leak/bitmaps.swf", cached, true)
+              : await page.open(gearSwf, `/leak/gear.swf?mode=${mode}&kinds=${KINDS}`, cached);
         for (const n of [WARM, LOADS]) {
           if (error) {
             break;
@@ -427,9 +442,13 @@ await withSteppedPage(
           error = stepped.error ?? (stepped.lines < n ? `only ${stepped.lines} loads` : null);
           codegen.push(stepped.codegen);
           await measure(n);
-          // After the collection measure made, as what lazy compilation keeps
-          // goes only with its domain.
+          // After the collection measure made, as what codegen keeps of a
+          // domain it has not evicted goes only with the domain.
           live.push((await page.step(0, 0)).live);
+          // The textures of the cards collected let go of as a frame starts.
+          if (mode === "bitmaps") {
+            display.push((await page.step(Number.MAX_SAFE_INTEGER, 2)).display);
+          }
         }
 
         await page.close();
@@ -446,15 +465,13 @@ await withSteppedPage(
       const ms = (performance.now() - warmed) / loads;
       const ok = perLoad <= BOUND;
       const liveOk = live.length < 2 || (live[1] - live[0]) / loads <= BOUND;
-      // Lazy compilation keeps a domain's ABCs until the domain is collected,
-      // so how high codegen's memory goes follows the collector's timing.
+      const ceiling = cached || mode === "shared" ? COMPACTING_CEILING : CODEGEN_CEILING;
       const codegenOk =
-        liveOk &&
-        (mode === "lazy" ||
-          codegen.length < 2 ||
-          codegen[1] <= Math.max(codegen[0], CODEGEN_CEILING));
+        liveOk && (codegen.length < 2 || codegen[1] <= Math.max(codegen[0], ceiling));
       const memoriesOk = memories.length < 2 || memories[1] <= memories[0];
-      failed ||= !ok || !codegenOk || !memoriesOk;
+      // At most the cards on the stage and those just off it: none of those collected.
+      const displayOk = display.length < 2 || display[1] <= display[0];
+      failed ||= !ok || !codegenOk || !memoriesOk || !displayOk;
       console.log(
         `${mode}: heap ${mb(heaps[0])} after ${WARM} loads, ${mb(heaps[1])} after ${LOADS}, ` +
           `${(perLoad / 1024).toFixed(1)} KB a load${ok ? "" : ` (more than ${BOUND / 1024} KB)`}; ` +
@@ -464,6 +481,9 @@ await withSteppedPage(
             : "") +
           (memories.length
             ? `wasm memories ${memories[0]} to ${memories[1]}${memoriesOk ? "" : " (grew)"}; `
+            : "") +
+          (display.length
+            ? `bitmaps at display resolution ${mb(display[0])} to ${mb(display[1])}${displayOk ? "" : " (grew)"}; `
             : "") +
           `${ms.toFixed(1)} ms a load`,
       );

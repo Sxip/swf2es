@@ -13,7 +13,7 @@ dispatches `init`, final `progress`, and then `complete` at the end of its
 first frame, after its scripts and `exitFrame`. A preloader that subscribes
 in frame 1 can advance from that final progress before `complete`, as AIR
 does when a SWF is streamed over HTTP. `MainLoadProgress` checks that order
-in eager and lazy compilation. Content loaded by `loadBytes` keeps its
+in the player. Content loaded by `loadBytes` keeps its
 different sequence: progress precedes its construction, so a listener it
 installs in frame 1 sees only `init` and `complete`.
 
@@ -418,7 +418,10 @@ the script as run, as avmplus does (`Runtime.definitionNamed`, the
 avmplus' public namespace is the caller's: a name of AIR's series or the
 VM's own is not defined to them, as it is not to the code itself, so on
 the web `hasDefinition("flash.desktop.NativeApplication")` is false, as
-in Flash Player's plugin (`air-only.test.ts`).
+in Flash Player's plugin (`air-only.test.ts`). A name in no package is
+looked up at every version, as Flash does: a SWF 9 root's
+`getDefinitionByName("JSON")` finds JSON, of SWF 13, though its code does
+not see it (the corpus's `avm2/appdomain_lookup_edge_cases`).
 
 A SWF the player loads is in the position the oracle's harness puts
 every SWF in, so what the harness could not judge for a main movie, the

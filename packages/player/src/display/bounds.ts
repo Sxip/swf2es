@@ -36,6 +36,7 @@ import {
   pointsOf,
   type ShapeLayer,
 } from "./shapes.js";
+import { TagShape } from "./tag-shapes.js";
 
 const TWIPS = 20;
 const IDENTITY: Matrix = { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
@@ -456,9 +457,24 @@ export function hitsOwnLocal(
   return hit && !clippedAbove(d, probe) && !(clips && clippedByLayers(d, probe));
 }
 
+/**
+ * Whether a mask or a scroll on `d` or above it, or for the pointer's own
+ * pick (`clips`) a timeline's mask layer over it, leaves the probe out:
+ * what clips a button clips its hit test state, tested as its child, which
+ * a state that holds the button does not meet on its own way up.
+ */
+export function clippedAt(d: DisplayObject, probe: Probe, clips = false): boolean {
+  return clippedFrom(d, probe) || (clips && clippedByLayers(d, probe));
+}
+
 /** Whether a mask or a scroll above `d` leaves the probe out. */
 function clippedAbove(d: DisplayObject, probe: Probe): boolean {
-  for (let p = d.parent; p; p = p.parent) {
+  return clippedFrom(d.parent, probe);
+}
+
+/** Whether a mask or a scroll on `first` or above it leaves the probe out. */
+function clippedFrom(first: DisplayObject | null, probe: Probe): boolean {
+  for (let p = first; p; p = p.parent) {
     if (p.mask && !p.maskOf && !p.mask.encloses(p) && !inMask(p.mask, probe)) {
       return true;
     }
@@ -609,6 +625,13 @@ function drawnAt(
     const r = ownBounds(d, true);
     layers =
       r && contains(r, x, y) ? sliceLayers(layers, own.slice, own.m, d.drawing?.version) : [];
+  }
+
+  // A library shape's paths, which it may have let go of (tag-shapes.ts), read only for a point
+  // near them: a script's or AVM1's shape test of a container asks every shape in it.
+  const tag = d instanceof ShapeObject ? d.shape : null;
+  if (!own && tag instanceof TagShape && layers === tag.layers && tag.outside(x, y)) {
+    layers = [];
   }
 
   for (const layer of layers) {

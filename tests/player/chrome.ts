@@ -6,10 +6,10 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { GeometryTally } from "./census.ts";
 import { serve } from "./serve.ts";
 
 export interface PlayerJob {
-  lazyCompilation?: boolean;
   swf: Uint8Array;
   frames: number;
   capture: number[];
@@ -37,10 +37,11 @@ export interface PlayerJob {
   air?: boolean;
   /**
    * The API version it runs at (Scripting's `apiVersion`): the latest by
-   * default, or a root SWF's version's, as Flash runs everything at its
-   * root's (run.ts pins its cases to the oracle's harness's).
+   * default; "root", its own SWF version's, as Flash runs everything at its
+   * root's; or another SWF version's (run.ts pins its cases to the oracle's
+   * harness's).
    */
-  apiVersion?: "latest" | number;
+  apiVersion?: "latest" | "root" | number;
   /**
    * Every frame drawn, as a host draws it, at the stage's size and no
    * larger, and waited for: a benchmark's frames then take their drawing's
@@ -370,7 +371,6 @@ export function runPlayer(jobs: PlayerJob[], options: RunOptions = {}): Promise<
               viewport: job.viewport,
               logFetch: job.logFetch,
               socket: job.socket,
-              lazyCompilation: job.lazyCompilation,
               air: job.air,
               apiVersion: job.apiVersion,
               draw: job.draw,
@@ -451,10 +451,14 @@ export interface BenchResult {
   tick: number[];
   draw: number[];
   gl: number[];
+  /** The draw's part spent tessellating fills. */
+  tessellation: number[];
   idle: number[];
   first: number;
   renderer: string;
   error: string | null;
+  /** The CPU copies of geometries the view held after the frames (census.ts, GeometryTally). */
+  geometry?: GeometryTally;
   morphs?: {
     requests: number[];
     misses: number[];
@@ -675,6 +679,7 @@ export function benchPlayer(
           tick: [],
           draw: [],
           gl: [],
+          tessellation: [],
           idle: [],
           first: 0,
           renderer: "",
@@ -709,6 +714,7 @@ export interface PlayResult {
   gpu: string;
   parallel: boolean;
   census: Record<string, number>[];
+  displayBytes: number;
   error: string | null;
 }
 
@@ -730,6 +736,8 @@ export function playPlayer(
     census?: boolean;
     /** False hides WEBGL_multi_draw, as BenchOptions.multiDraw. */
     multiDraw?: boolean;
+    /** The renderer's bitmapResolution (RenderViewOptions'). */
+    bitmapResolution?: "stage" | "display";
   } = {},
 ): Promise<PlayResult> {
   const {
@@ -739,6 +747,7 @@ export function playPlayer(
     cpuProfilePath,
     census = false,
     multiDraw = true,
+    bitmapResolution = "stage",
   } = options;
   return withPage(
     "playSwf",
@@ -760,7 +769,7 @@ export function playPlayer(
       }
 
       const { value, exception } = await evaluate<PlayResult>(
-        `playSwf(${JSON.stringify(Buffer.from(swf).toString("base64"))}, ${frames}, ${resolution}, ${!!cpuProfilePath}, ${census})`,
+        `playSwf(${JSON.stringify(Buffer.from(swf).toString("base64"))}, ${frames}, ${resolution}, ${!!cpuProfilePath}, ${census}, "${bitmapResolution}")`,
       );
       if (value && !value.error && written) {
         await written;
@@ -779,6 +788,7 @@ export function playPlayer(
           gpu: "",
           parallel: false,
           census: [],
+          displayBytes: 0,
           error: exception ?? "no result",
         }
       );
@@ -858,15 +868,25 @@ export interface SteppedPage {
   /**
    * Start a SWF at `url` on the page, letting go of any opened before;
    * what stopped it, if anything. `cached` gives its player the page's
-   * IndexedDB module cache, which every such player shares; `lazy`
-   * compiles its methods on first use (Scripting's lazyCompilation).
+   * IndexedDB module cache, which every such player shares. `display`
+   * gives it a renderer that draws each frame at twice the stage and shows
+   * bitmaps at that resolution (RenderViewOptions' `bitmapResolution`).
    */
-  open(swf: Uint8Array, url: string, cached?: boolean, lazy?: boolean): Promise<string | null>;
-  /** Play the opened SWF until it has traced `lines` lines or played `frames` frames. */
+  open(swf: Uint8Array, url: string, cached?: boolean, display?: boolean): Promise<string | null>;
+  /**
+   * Play the opened SWF until it has traced `lines` lines or played `frames` frames; `display`,
+   * the texture its bitmaps hold at display resolution then.
+   */
   step(
     lines: number,
     frames: number,
-  ): Promise<{ lines: number; codegen: number; live: number; error: string | null }>;
+  ): Promise<{
+    lines: number;
+    codegen: number;
+    live: number;
+    display: number;
+    error: string | null;
+  }>;
   /** Play a SWF for a frame, as runPlayer does a job; what stopped it, if anything. */
   run(swf: Uint8Array, url: string): Promise<string | null>;
   /** What the opened SWF has traced, a line each. */
@@ -898,8 +918,8 @@ export function withSteppedPage<T>(
       };
       const base64 = (swf: Uint8Array) => JSON.stringify(Buffer.from(swf).toString("base64"));
       return run({
-        open: (swf, url, cached = false, lazy = false) =>
-          answer(`openSwf(${base64(swf)}, ${JSON.stringify(url)}, ${cached}, ${lazy})`),
+        open: (swf, url, cached = false, display = false) =>
+          answer(`openSwf(${base64(swf)}, ${JSON.stringify(url)}, ${cached}, ${display})`),
         step: (lines, frames) => answer(`stepSwf(${lines}, ${frames})`),
         trace: () => answer("traceSwf()"),
         close: async () => {

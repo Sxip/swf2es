@@ -1,10 +1,12 @@
 // A Shape or MorphShape a timeline placed or a script made, and what
 // Flash's bitmap cache of one still shows after its shape is swapped.
-import type { ColorTransform, Place } from "@swf2es/format";
+import type { ColorTransform } from "@swf2es/format";
 import { IDENTITY_COLOR } from "./color.js";
 import { CONTENT, DisplayObject, pickWork, TRANSFORM } from "./displayobject.js";
 import type { Filter } from "./filters.js";
 import { morphAt } from "./morph.js";
+import type { Places } from "./places.js";
+import { pathsFramePassed } from "./tag-shapes.js";
 import type { MorphCharacter, ShapeCharacter } from "./timeline.js";
 
 /**
@@ -17,6 +19,7 @@ export const blendWork = { frames: 0 };
 /** A frame drawn, or played with no draw to follow, which ends what blending its places began. */
 export function framePassed(): void {
   blendWork.frames++;
+  pathsFramePassed();
 }
 
 export class ShapeObject extends DisplayObject {
@@ -71,9 +74,9 @@ export class ShapeObject extends DisplayObject {
    * or moving mouse. What scripts are told of its bounds is its start's
    * (ownBounds).
    */
-  override applyPlace(place: Place): void {
+  override applyPlace(places: Places, i: number): void {
     const ratio = this.ratio;
-    super.applyPlace(place);
+    super.applyPlace(places, i);
 
     const morph = this.morph;
     if (morph && this.unplaced) {
