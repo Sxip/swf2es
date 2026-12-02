@@ -86,6 +86,16 @@ export class Compositor {
   private backFramebuffer: WebGLFramebuffer | null = null;
   private backWidth = 0;
   private backHeight = 0;
+  /** Copies made (copyBoxes), so that a blend sharing one knows it is still the last. */
+  copies = 0;
+  /** The rectangle copyBelow copies, as copyBoxes takes it. */
+  private readonly one = [0, 0, 0, 0];
+  /**
+   * Where the copy copyBoxes made has each box's corner, less where the
+   * target has it, two numbers a box: a blend's `backX` and `backY`.
+   */
+  readonly offsets: number[] = [];
+
   constructor(
     gl: WebGL2RenderingContext,
     state: GlState,
@@ -242,18 +252,6 @@ export class Compositor {
     return true;
   }
 
-  /** Copies made (copyBoxes), so that a blend sharing one knows it is still the last. */
-  copies = 0;
-
-  /** The rectangle copyBelow copies, as copyBoxes takes it. */
-  private readonly one = [0, 0, 0, 0];
-
-  /**
-   * Where the copy copyBoxes made has each box's corner, less where the
-   * target has it, two numbers a box: a blend's `backX` and `backY`.
-   */
-  readonly offsets: number[] = [];
-
   /**
    * Whether copyBoxes copies its boxes where they lie on `under`, so that
    * it may copy more than one (Backdrops' `spread`); else it copies one,
@@ -271,6 +269,12 @@ export class Compositor {
    * copiesWhereLying.
    */
   copyBoxes(under: Open, boxes: readonly number[], count: number): void {
+    // Boxes copied from the corner would all land on it.
+    const lying = this.copiesWhereLying(under);
+    if (count > 1 && !lying) {
+      throw new Error("more than one backdrop box copied other than where they lie");
+    }
+
     const gl = this.gl;
     const state = this.state;
     this.copies++;
@@ -295,7 +299,6 @@ export class Compositor {
 
     // Copied from its corner, or out of a multisampled target to where it lies, as a blit
     // resolving must keep its rectangle: then as large as the boxes' far corner.
-    const lying = under.msaa !== null && !paged;
     const offsets = this.offsets;
     offsets.length = count * 2;
     let right = 0;

@@ -1,7 +1,7 @@
 // Checks bench.ts --census in Chrome (page.ts, installCensus): on masked lists, with and without
 // WEBGL_multi_draw, and on blends drawn direct, what it counted of the runs it read from the
-// renderer must add up to the sub-draws GL was asked for, the backdrop copies to those it counted
-// unshared less those it found could share one, a walk of what changed must visit no more than the
+// renderer must add up to the sub-draws GL was asked for, the backdrop copies, multisampled, to
+// those it counted unshared less those it found could share one, a walk of what changed must visit no more than the
 // walk did, and a still scene's walk must take spans. A renaming in the renderer that the census
 // reads throws here.
 //
@@ -53,27 +53,35 @@ for (const multi of [true, false]) {
   }
 }
 
-// Multisampled, where the backend copies rectangles far apart in boxes of their own, so that
-// every blend drawn direct the census finds could share a copy shares it (Backdrops).
-const blends = census("--blends", "20", "--antialias");
-if (!blends["blend.direct"]) {
-  failures.push("--blends 20: no blend drawn direct");
-}
+// Multisampled, where the backend copies rectangles far apart in boxes of their own, every blend
+// drawn direct the census finds could share a copy shares it (Backdrops). Single-sampled, where
+// the copy is made from its corner, one far from the others takes a copy of its own: the copies
+// lie between those shared as the census counts and none shared.
+for (const antialias of [false, true]) {
+  const name = `--blends 20${antialias ? " --antialias" : ""}`;
+  const blends = census("--blends", "20", ...(antialias ? ["--antialias"] : []));
+  if (!blends["blend.direct"]) {
+    failures.push(`${name}: no blend drawn direct`);
+  }
 
-same(
-  "--blends 20: blend program sub-draws",
-  blends["path.blended"] ?? 0,
-  blends["blend.direct"] ?? 0,
-);
-if (!blends["share.strict.direct"]) {
-  failures.push("--blends 20: no copy shared");
-}
+  same(
+    `${name}: blend program sub-draws`,
+    blends["path.blended"] ?? 0,
+    blends["blend.direct"] ?? 0,
+  );
+  if (!blends["share.strict.direct"]) {
+    failures.push(`${name}: no copy shared`);
+  }
 
-same(
-  "--blends 20: backdrop copies",
-  blends.copies ?? 0,
-  (blends["copies.computed"] ?? 0) - (blends["share.strict.direct"] ?? 0),
-);
+  const copies = blends.copies ?? 0;
+  const unshared = blends["copies.computed"] ?? 0;
+  const least = unshared - (blends["share.strict.direct"] ?? 0);
+  if (antialias) {
+    same(`${name}: backdrop copies`, copies, least);
+  } else if (copies < least || copies >= unshared) {
+    failures.push(`${name}: ${copies} backdrop copies, not from ${least} to under ${unshared}`);
+  }
+}
 
 // A scene that mostly stands still takes most of its objects' spans whole (docs/renderer.md, "Spans").
 const crowd = census("--still-crowd", "64");

@@ -472,9 +472,10 @@ with the context:
   was made (`webgl/backdrops.ts`), as a blend drawn straight draws
   inside its rectangle alone: rectangles near each other are copied as
   one box, at most twice their area. Out of a multisampled stage or
-  layer, which the copy is made where it lies, those far apart are
-  boxes of their own in the same pass; out of a single-sampled one, a
-  copy of their own. In a layer drawn for its blend mode alone the copy
+  layer the copy is made where the rectangles lie, so those far apart
+  are copied as boxes of their own in the same pass; out of a
+  single-sampled one it is made from its corner, so one far from the
+  others takes a copy of its own. In a layer drawn for its blend mode alone the copy
   holds which pixels nothing drew and which were erased as they are, as
   no blend sharing it has drawn where another reads
   (`blend-shared-fresh`). So has a shape's part of several fills

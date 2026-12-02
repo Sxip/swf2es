@@ -865,6 +865,72 @@ function blendSharedFresh(): Uint8Array {
   return w.swf({ width: 300, height: 130, frameRate: 24, frameCount: 2, tags });
 }
 
+/**
+ * Blends drawn direct over bands where one that reads what is below meets
+ * only a blend that does not, drawn since the copy made for the one before
+ * it: a difference, then an add beside it, then an invert over the add
+ * alone, close enough to share the difference's copy were the add not
+ * counted; the same with a screen between a hard light and a lighten.
+ */
+function blendSharedPastAdd(): Uint8Array {
+  const rect = (x: number, y: number, width: number, height: number): w.PathCommand[] => [
+    { move: [x, y] },
+    { line: [x + width, y] },
+    { line: [x + width, y + height] },
+    { line: [x, y + height] },
+    { line: [x, y] },
+  ];
+  const bands = [0x203050, 0xc08040, 0x60a0c0, 0xe0e0d0];
+  const tags: Uint8Array[] = [
+    w.fileAttributes(true),
+    w.backgroundColor(0x808080),
+    w.shape({
+      id: 1,
+      bounds: [0, 3200, 0, 2800],
+      fills: bands,
+      paths: bands.map((_, k) => ({ fill1: k + 1, commands: rect(k * 800, 0, 800, 2800) })),
+    }),
+  ];
+  // Squares of 30 pixels, part clear, and colours of their own.
+  const colours = [0xffe0c040, 0xff6040a0, 0xff2848a0, 0xc0d04060, 0xc040a060, 0xff30d0d0];
+  for (let k = 0; k < colours.length; k++) {
+    tags.push(
+      w.shape({
+        id: 2 + k,
+        version: 3,
+        bounds: [0, 600, 0, 600],
+        fills: [colours[k]],
+        paths: [{ fill1: 1, commands: rect(0, 0, 600, 600) }],
+      }),
+    );
+  }
+
+  const DIFFERENCE = 7;
+  const ADD = 8;
+  const INVERT = 10;
+  const LIGHTEN = 5;
+  const SCREEN = 4;
+  const HARDLIGHT = 14;
+  // Character, x, y in pixels, mode, each in its order.
+  const placed: [number, number, number, number][] = [
+    [2, 20, 20, DIFFERENCE],
+    [3, 52, 20, ADD],
+    [4, 60, 40, INVERT],
+    [5, 90, 76, HARDLIGHT],
+    [6, 122, 76, SCREEN],
+    [7, 130, 96, LIGHTEN],
+  ];
+  for (let k = 0; k < placed.length; k++) {
+    const [character, x, y, mode] = placed[k];
+    tags.push(
+      w.place({ depth: k + 2, character, matrix: { tx: x * 20, ty: y * 20 }, blendMode: mode }),
+    );
+  }
+
+  tags.push(w.place({ depth: 1, character: 1 }), w.showFrame(), w.end());
+  return w.swf({ width: 160, height: 140, frameRate: 24, frameCount: 1, tags });
+}
+
 export const blendCases: PlayerCase[] = [
   {
     // Blends drawn direct one after another share one copy of what is below while their
@@ -889,6 +955,25 @@ export const blendCases: PlayerCase[] = [
     // copy its own. A blend that read a copy gone stale would be off over its whole square.
     tolerance: 8,
     maxOutliers: 480,
+  },
+  {
+    // A blend that reads what is below meets only an add or a screen drawn since the copy the
+    // one before it made, which it must see: it does not share that copy.
+    name: "blend-shared-past-add",
+    swf: blendSharedPastAdd(),
+    frames: 1,
+    capture: [1],
+    tolerance: 3,
+    maxOutliers: 0,
+  },
+  {
+    name: "blend-shared-past-add-antialias",
+    swf: blendSharedPastAdd(),
+    frames: 1,
+    capture: [1],
+    antialias: true,
+    tolerance: 3,
+    maxOutliers: 0,
   },
   {
     // Blends drawn direct in layers drawn for their blend mode alone share a copy over pixels
