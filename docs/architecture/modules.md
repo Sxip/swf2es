@@ -128,19 +128,20 @@ So the key names it by the digests of its blocks of 64 entries, chained,
 last block (`Codegen.keyContext`, `packages/codegen/src/keys.ts`). Only
 the entries made before the last ABC the domain sees was added go in
 blocks: none of a live domain changes once made but in a rebuild, except
-the `LOG_Verify` a verification logs, which may go when it ends, and
-adding an ABC abandons any verification under way. Settling by the ABCs
-the domain sees, not by every ABC added, keeps a key a function of what
-the domain sees alone: an ABC loaded meanwhile into a domain it does not
-see, as another load may between a SWF's ABCs while the player reads its
-cache, changes none of its keys. Each application domain keeps where its
-chain is, so a key reads (`domainKeyLogBytes`) and digests only the
-entries made since; a new domain starts from its parent's chain where
-the two logs part (`domainKeyFork`): at its first ABC, or at the first
-finding it or an ancestor recorded, which it sees one domain further up
-than its parent does. The blocks are the same however they were read, so
-a key is too, and the swf2es command, which keys each module once, takes
-the player's keys. A rebuild or a reset starts every chain again.
+the `LogKind.verify` entry a verification logs, which may go when it
+ends, and adding an ABC abandons any verification under way. Settling by
+the ABCs the domain sees, not by every ABC added, keeps a key a function
+of what the domain sees alone: an ABC loaded meanwhile into a domain it
+does not see, as another load may between a SWF's ABCs while the player
+reads its cache, changes none of its keys. Each application domain keeps
+where its chain is, so a key reads (`domainKeyLogBytes`) and digests
+only the entries made since; a new domain starts from its parent's chain
+where the two logs part (`domainKeyFork`): at its first ABC, or at the
+first finding it or an ancestor recorded, which it sees one domain
+further up than its parent does. The blocks are the same however they
+were read, so a key is too, and the swf2es command, which keys each
+module once, takes the player's keys. A rebuild or a reset starts every
+chain again.
 
 `Code.link` adds a SWF's ABCs, then, with a cache, makes each module ready
 in order, reading it and replaying its log or compiling it, then
