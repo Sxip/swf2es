@@ -46,7 +46,20 @@ together in the normal way, and blends that with what is below, the
 stage's colour included, rather than blending each child on its own.
 An explicit `layer` with children also applies its colour transform to
 their combined pixels, including any graphics on the clip itself. Without
-children, it colours its fills individually.
+children, it colours its fills individually. A clip cached as a bitmap
+(`cacheAsBitmap`) blends a child of a mode other than normal and layer,
+however deep, with its bitmap, not with what is below the clip: an
+inverted child over a part of the clip nothing drew leaves white, an
+erased one clears the clip alone. The view draws such a clip as a layer
+of its own where it holds one (`DisplayObject.blendsWithin`, kept as
+modes change and children come and go), blended by the formulas, its
+clear pixels not taken as a fresh layer's, and coloured still fill by
+fill, as adl applies a cached clip's alpha to each child
+(`blend-cached-children`). The count also takes in blends that blend in
+a layer of their own already, inside a nested cached clip or a blended
+container, and invisible ones and masks, so a clip that holds only those
+is drawn as a layer that changes no pixel: a target switch and a
+composite a frame for each such clip, which a finer count could spare.
 `blend-layer-fade` checks an AVM1 timeline's fading layer, and
 `blend-layer-colors` checks colour and alpha offsets, adding and removing
 children, mode changes and ancestor colours against AIR.

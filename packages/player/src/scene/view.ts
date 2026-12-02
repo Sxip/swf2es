@@ -38,7 +38,7 @@ import { argbOf, type BitmapStore } from "../bitmap/bitmap.js";
 import { BitmapObject } from "../display/bitmapobject.js";
 import { concatColor, concatColorInto, IDENTITY_COLOR, sameColor } from "../display/color.js";
 import { Container } from "../display/container.js";
-import { CLEAN, type DisplayObject } from "../display/displayobject.js";
+import { blendsBelow, CLEAN, type DisplayObject } from "../display/displayobject.js";
 import { concat, invert, shifted } from "../display/geometry.js";
 import { bitmapScale, drawnRect, outsideMaskMap, placeQuad } from "../display/plane.js";
 import { type Slice, sliceDrawn, sliceLayers } from "../display/scale9.js";
@@ -901,7 +901,20 @@ export class RenderView implements Drawer {
       this.scene.layerBegin();
     }
 
-    if (mode !== NORMAL || filtering || alphaMask) {
+    // A clip cached as a bitmap blends what it holds in a mode with its bitmap, not with what is
+    // below it, as Flash draws them into the bitmap: drawn as a layer of its own where it holds
+    // one, as a filtered one is, its colour still on each fill, as adl colours them.
+    const isolated =
+      mode === NORMAL &&
+      !hidden &&
+      !filtering &&
+      !alphaMask &&
+      !root &&
+      !plane &&
+      childful &&
+      o.cachedAsBitmap &&
+      o.blendsWithin > (blendsBelow(o.blendMode) ? 1 : 0);
+    if (mode !== NORMAL || filtering || alphaMask || isolated) {
       if (mode === LAYER || filtering) {
         layerRow = color ? this.rows.add(1, 0, 0, 1, 0, 0, color) : -1;
         color = null;
@@ -1459,7 +1472,7 @@ export class RenderView implements Drawer {
     if (alphaMask) {
       this.drawAlphaMask(alphaMask);
       this.scene.layerEnd(mode, wrapped ? -1 : layerRow);
-    } else if (!filtering && mode !== NORMAL) {
+    } else if (!filtering && (mode !== NORMAL || isolated)) {
       this.scene.layerEnd(mode, layerRow);
     }
 
