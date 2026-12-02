@@ -59,7 +59,9 @@
 // what a blend mode costs an object that is one fill. --blend-fills K cuts
 // the coloured ones into K fills that meet, as a SWF's art in a blend
 // mode often is; --blend-clips puts each shape in a clip of its own, which
-// takes the blend mode, as a SWF usually blends its art. --blend-after F
+// takes the blend mode, as a SWF usually blends its art; --blend-fresh
+// draws under each shape in its clip the other in invert, which the shape
+// reads as its mode left it (SceneList.below). --blend-after F
 // draws the shapes normally till frame F, which gives each its blend mode,
 // as a script sets one on art drawn for a while (a part asked to be looked
 // into after its geometry's arrays were let go of: Parts.markFlat).
@@ -240,7 +242,7 @@
 //     | --pulse N [--loop K] [--line W] [--squash F]
 //     | --branches N | --toggle-branches N | --toggle N
 //     | --toggle-static N | --still-shapes N [--change-every K] | --drawn-once N [--per-frame K] | --masks N [--unmasked] | --blends N [--blend-fills K] [--blend-clips]
-//     [--blend-after F]
+//     [--blend-fresh] [--blend-after F]
 //     | --scripted N [--still] | --town N | --still-crowd N | --timelines N [--loop K] [--apart]
 //     | --scroll N | --readback N [--opaque] | --stamps N | --pen N
 //     | --triangles N [--culled] | --redraw N | --burst N [--every K] | --vectors N | --text N [--normal | --device]
@@ -307,6 +309,7 @@ const blends = option("blends", 0);
 const blendFills = Math.max(1, option("blend-fills", 1));
 const blendClips = args.includes("--blend-clips");
 const blendAfter = option("blend-after", 0);
+const blendFresh = args.includes("--blend-fresh");
 const scripted = option("scripted", 0);
 const pulse = option("pulse", 0);
 const town = option("town", 0);
@@ -805,9 +808,16 @@ function slices(r: number, sides: number, count: number): Pick<w.ShapeSpec, "fil
  * of a colour part clear, cut into `fills` slices of colours of their own
  * that meet at its centre, in add, screen, multiply, lighten, overlay and
  * hard light in turn, every other one gliding; or each in a clip that takes
- * the blend mode, where `clips` (--blends, --blend-fills, --blend-clips).
+ * the blend mode, where `clips`, over the other shape in invert where
+ * `fresh` (--blends, --blend-fills, --blend-clips, --blend-fresh).
  */
-function blendsSwf(count: number, fills: number, clips: boolean, after = 0): Uint8Array {
+function blendsSwf(
+  count: number,
+  fills: number,
+  clips: boolean,
+  after = 0,
+  fresh = false,
+): Uint8Array {
   const pixels: number[] = [];
   for (let y = 0; y < 16; y++) {
     for (let x = 0; x < 16; x++) {
@@ -852,10 +862,18 @@ function blendsSwf(count: number, fills: number, clips: boolean, after = 0): Uin
     }),
     w.shape({ id: 4, bounds: [-r, r, -r, r], ...slices(r, 24, fills) }),
   );
-  if (clips) {
+  if (clips || fresh) {
     for (const id of [3, 4]) {
+      const under = fresh
+        ? [w.place({ depth: 1, character: 7 - id, matrix: { tx: r / 2 }, blendMode: 10 })]
+        : [];
       tags.push(
-        w.sprite(id + 2, 1, [w.place({ depth: 1, character: id }), w.showFrame(), w.end()]),
+        w.sprite(id + 2, 1, [
+          ...under,
+          w.place({ depth: 2, character: id }),
+          w.showFrame(),
+          w.end(),
+        ]),
       );
     }
   }
@@ -876,7 +894,7 @@ function blendsSwf(count: number, fills: number, clips: boolean, after = 0): Uin
     tags.push(
       w.place({
         depth: i + 2,
-        character: (clips ? 5 : 3) + (i % 2),
+        character: (clips || fresh ? 5 : 3) + (i % 2),
         matrix: at(i, 0),
         blendMode: after > 0 ? undefined : modes[Math.floor(i / 2) % modes.length],
       }),
@@ -2565,6 +2583,7 @@ const swf =
                                                     blendFills,
                                                     blendClips,
                                                     blendAfter,
+                                                    blendFresh,
                                                   )
                                                 : branches > 0
                                                   ? branchSwf(branches)
@@ -2674,7 +2693,7 @@ const summary = {
                                             : masks > 0
                                               ? `${masks} masked lists${args.includes("--unmasked") ? ", unmasked" : ""}`
                                               : blends > 0
-                                                ? `${blends} blended shapes${blendFills > 1 ? `, ${blendFills} fills to a coloured one` : ""}${blendClips ? ", each in a blended clip" : ""}`
+                                                ? `${blends} blended shapes${blendFills > 1 ? `, ${blendFills} fills to a coloured one` : ""}${blendClips || blendFresh ? ", each in a blended clip" : ""}${blendFresh ? " over the other in invert" : ""}`
                                                 : branches > 0
                                                   ? `${branches} branches`
                                                   : rig > 0
