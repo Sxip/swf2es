@@ -498,6 +498,12 @@ export class DisplayObject {
    */
   blendsWithin = 0;
   /**
+   * Whether it is in its parent's list of children, as a button's states
+   * and the parts it makes of them, which have it as their parent, are not
+   * (countBlends).
+   */
+  listed = false;
+  /**
    * Its blend shader's kernel as it was when set, with its parameters and
    * images then, which "shader" blends it with; kept through other modes.
    */
@@ -1005,22 +1011,23 @@ export class DisplayObject {
 
 /**
  * `by` blends (blendsWithin) come into `o`, or go, and into each above it
- * as far as each is in its parent's list: a button's states and the parts
- * it makes of them have it as their parent though they are not.
+ * as far as each is in its parent's list (listed): a button's states and
+ * the parts it makes of them have it as their parent though they are not.
  */
 export function countBlends(o: DisplayObject, by: number): void {
   if (by === 0) {
     return;
   }
 
-  for (let d: DisplayObject | null = o; d; ) {
+  for (let d: DisplayObject | null = o; d; d = d.listed ? d.parent : null) {
     d.blendsWithin += by;
-    const p: Container | null = d.parent;
-    d = p?.children.includes(d) ? p : null;
   }
 }
 
-/** Whether blend mode `mode` (BLEND_MODES) blends with what is below, as normal and layer do not. */
+/**
+ * Whether blend mode `mode` (BLEND_MODES) blends with what is below, as
+ * normal and layer do not.
+ */
 export function blendsBelow(mode: string): boolean {
   return mode !== "normal" && mode !== "layer";
 }

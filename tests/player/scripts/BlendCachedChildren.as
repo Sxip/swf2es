@@ -1,13 +1,18 @@
 package
 {
 	import flash.display.*;
+	import flash.events.Event;
 
 	// Blends inside clips cached as bitmaps: Flash blends a child onto the
 	// clip's bitmap, not onto what is below the clip. Each cell over black,
 	// white and a colour: a sibling on the left, a child square in a mode over
-	// the middle.
+	// the middle. The last row changes on the second frame: a child already in
+	// a cached clip takes a blend mode or gives it up, a blended child is
+	// removed or added, a clip is cached or no longer.
 	public class BlendCachedChildren extends Sprite
 	{
+		private var changes:Array = [];
+
 		private function rect(g:Graphics, color:uint, alpha:Number, x:Number, y:Number, w:Number, h:Number):void
 		{
 			g.beginFill(color, alpha);
@@ -50,8 +55,48 @@ package
 					["invert", 0.5, 1, "normal", true, "faded"],
 					["subtract", 1, 0.5, "normal", true, "faded"],
 				];
+			// Each changed on the second frame: the child's mode before and after ("" removes it,
+			// "+" leaves it and adds an erased child), and whether the clip is cached before and
+			// after; deep puts the child in a sprite within the clip.
+			var changing:Array = [
+					["normal", "invert", true, true, false],
+					["invert", "", true, true, false],
+					["invert", "normal", true, true, false],
+					["normal", "subtract", true, true, true],
+					["invert", "invert", false, true, false],
+					["invert", "invert", true, false, false],
+					["normal", "+", true, true, false],
+				];
 			var grounds:Array = [0x000000, 0xffffff, 0xe05030];
-			var rows:int = int((probes.length + 6) / 7);
+			var top:Number = int((probes.length + 6) / 7) * grounds.length * 40;
+			for (var c:int = 0; c < changing.length; c++)
+			{
+				var change:Array = changing[c];
+				for (var cg:int = 0; cg < grounds.length; cg++)
+				{
+					var cx:Number = c * 40;
+					var cy:Number = top + cg * 40;
+					rect(graphics, grounds[cg], 1, cx, cy, 40, 40);
+					var cached:Sprite = new Sprite();
+					cached.cacheAsBitmap = change[2];
+					cached.x = cx;
+					cached.y = cy;
+					addChild(cached);
+					rect(cached.graphics, 0x336699, 1, 4, 4, 16, 32);
+					var within:Sprite = cached;
+					if (change[4])
+					{
+						within = new Sprite();
+						cached.addChild(within);
+					}
+					var child:Shape = new Shape();
+					rect(child.graphics, 0x2848a0, 1, 10, 8, 24, 24);
+					child.blendMode = change[0];
+					within.addChild(child);
+					changes.push([change, cached, within, child]);
+				}
+			}
+			addEventListener(Event.ENTER_FRAME, changeOnce);
 			for (var g:int = 0; g < grounds.length; g++)
 			{
 				for (var p:int = 0; p < probes.length; p++)
@@ -95,6 +140,35 @@ package
 				}
 			}
 			trace("drawn");
+		}
+
+		private function changeOnce(e:Event):void
+		{
+			removeEventListener(Event.ENTER_FRAME, changeOnce);
+			for (var i:int = 0; i < changes.length; i++)
+			{
+				var change:Array = changes[i][0];
+				var cached:Sprite = changes[i][1];
+				var within:Sprite = changes[i][2];
+				var child:Shape = changes[i][3];
+				if (change[1] == "")
+				{
+					within.removeChild(child);
+				}
+				else if (change[1] == "+")
+				{
+					var added:Shape = new Shape();
+					rect(added.graphics, 0, 1, 2, 20, 36, 8);
+					added.blendMode = "erase";
+					within.addChild(added);
+				}
+				else
+				{
+					child.blendMode = change[1];
+				}
+				cached.cacheAsBitmap = change[3];
+			}
+			trace("changed");
 		}
 	}
 }

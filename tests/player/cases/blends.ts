@@ -1253,9 +1253,11 @@ export const blendCases: PlayerCase[] = [
   {
     // Blends in clips cached as bitmaps, which adl blends with the clip's bitmap by the modes'
     // formulas, not with the stage: plain, deeper in the clip, in clips of a mode of their own,
-    // in a clip in layer mode, and faded, which colours each child; and clips not cached.
+    // in a clip in layer mode, and faded, which colours each child; and clips not cached. On the
+    // second frame children in cached clips take blend modes and give them up, a blended child
+    // goes and another comes, and clips are cached and no longer.
     name: "blend-cached-children",
-    swf: (abc) => bare(abc, 1, "BlendCachedChildren", 280, 480),
+    swf: (abc) => bare(abc, 1, "BlendCachedChildren", 280, 600),
     script: "BlendCachedChildren",
     frames: 2,
     capture: [1, 2],
@@ -1264,7 +1266,7 @@ export const blendCases: PlayerCase[] = [
   },
   {
     name: "blend-cached-children-antialias",
-    swf: (abc) => bare(abc, 1, "BlendCachedChildren", 280, 480),
+    swf: (abc) => bare(abc, 1, "BlendCachedChildren", 280, 600),
     script: "BlendCachedChildren",
     frames: 2,
     capture: [1, 2],
