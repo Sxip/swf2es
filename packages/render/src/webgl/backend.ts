@@ -9,6 +9,8 @@ import {
   HOLD_PUSH,
   LAYER_POP,
   LAYER_PUSH,
+  operandBelow,
+  operandMode,
   RUN,
   STENCIL_POP,
   STENCIL_PUSH,
@@ -568,12 +570,13 @@ export class WebGLBackend {
               y: p[from + 1],
               width: p[from + 2],
               height: p[from + 3],
+              below: operandBelow(ops[at + 2]),
             };
             this.draws.maskBy(masks);
             this.compositor.compositeLayer(
               kept,
               this.layers.at(-1) ?? canvas,
-              ops[at + 2],
+              operandMode(ops[at + 2]),
               ops[at + 3],
             );
           }

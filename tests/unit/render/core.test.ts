@@ -34,10 +34,13 @@ import {
   MULTIPLY,
   measureLayers,
   NORMAL,
+  operandBelow,
+  operandMode,
   plan,
   ROW_FLOATS,
   Rows,
   RUN,
+  SCREEN,
   SceneList,
   STENCIL_POP,
   STENCIL_PUSH,
@@ -366,6 +369,75 @@ test("a layer of no size is left out, all in it, layers inside it too", () => {
   const commands = new Commands();
   plan(scene, 0xffffffff, commands);
   assert.deepEqual(ops(commands).slice(1), [[RUN, 6, 1, 0]]);
+});
+
+test("a kept output composited again in a fresh layer carries the hint of what is under it", () => {
+  const geometries = new Geometries();
+  const rows = new Rows();
+  const at = rows.add(1, 0, 0, 1, 0, 0, null);
+  const left = spanning(geometries, 4, 4, 24, 36);
+  const target = { width: 200, height: 200, scale: 1, resolution: 1 };
+  /** The COMPOSITE's mode operand and the kept layer's below, the output at `x` in `mode`. */
+  const composited = (mode: number, x: number): [number, number] => {
+    const scene = new SceneList();
+    scene.layerBegin(-1, -1, undefined, false, true);
+    scene.layerBegin();
+    scene.draw(left, at, 0);
+    scene.marker(LAYER_END, INVERT, -1);
+    const kept = scene.layerCount;
+    scene.keptLayer(0, mode, -1, x, 4, 20, 32);
+    scene.marker(LAYER_END, NORMAL, -1);
+    measureLayers(scene, rows, geometries, target);
+    const commands = new Commands();
+    plan(scene, 0xffffffff, commands);
+    const composite = ops(commands).find(([op]) => op === COMPOSITE);
+    assert.ok(composite);
+    return [composite[2], scene.below[kept]];
+  };
+
+  const [over, overBelow] = composited(NORMAL, 14);
+  assert.equal(overBelow, BELOW_INVERTED);
+  assert.equal(operandMode(over), NORMAL);
+  assert.equal(operandBelow(over), BELOW_INVERTED);
+  const [screen] = composited(SCREEN, 14);
+  assert.equal(operandMode(screen), SCREEN);
+  assert.equal(operandBelow(screen), BELOW_INVERTED);
+  // Apart from the invert, the operand is the mode alone.
+  assert.deepEqual(composited(MULTIPLY, 40), [MULTIPLY, 0]);
+});
+
+test("a held layer composited in a fresh layer carries the hint of what is under it", () => {
+  const geometries = new Geometries();
+  const rows = new Rows();
+  const at = rows.add(1, 0, 0, 1, 0, 0, null);
+  const left = spanning(geometries, 4, 4, 24, 36);
+  const right = spanning(geometries, 14, 4, 34, 36);
+  const far = spanning(geometries, 60, 4, 80, 36);
+  const target = { width: 200, height: 200, scale: 1, resolution: 1 };
+  /** The HELD's mode operand and the held layer's below, its draw `geometry` in `mode`. */
+  const composited = (mode: number, geometry: number): [number, number] => {
+    const scene = new SceneList();
+    scene.layerBegin(-1, -1, undefined, false, true);
+    scene.layerBegin();
+    scene.draw(left, at, 0);
+    scene.marker(LAYER_END, INVERT, -1);
+    const held = scene.layerBegin(2);
+    scene.draw(geometry, at, 0);
+    scene.layerEnd(mode, 2, 0);
+    scene.marker(LAYER_END, NORMAL, -1);
+    measureLayers(scene, rows, geometries, target);
+    const commands = new Commands();
+    plan(scene, 0xffffffff, commands);
+    const composite = ops(commands).find(([op]) => op === HELD);
+    assert.ok(composite);
+    return [composite[2], scene.below[held]];
+  };
+
+  const [over, overBelow] = composited(NORMAL, right);
+  assert.equal(overBelow, BELOW_INVERTED);
+  assert.equal(operandMode(over), NORMAL);
+  assert.equal(operandBelow(over), BELOW_INVERTED);
+  assert.deepEqual(composited(SCREEN, far), [SCREEN, 0]);
 });
 
 test("an erase or alpha layer composited onto the target itself clears it, one inside another not", () => {

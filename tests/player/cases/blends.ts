@@ -1274,6 +1274,37 @@ export const blendCases: PlayerCase[] = [
     maxOutliers: 0,
   },
   {
+    name: "blend-fresh-kept",
+    swf: (abc) => bare(abc, 4, "BlendFreshKept", 280, 240),
+    script: "BlendFreshKept",
+    frames: 4,
+    capture: [1, 4],
+    tolerance: 3,
+    maxOutliers: 0,
+  },
+  {
+    name: "blend-fresh-kept-antialias",
+    swf: (abc) => bare(abc, 4, "BlendFreshKept", 280, 240),
+    script: "BlendFreshKept",
+    frames: 4,
+    capture: [1, 4],
+    antialias: true,
+    tolerance: 3,
+    maxOutliers: 0,
+  },
+  {
+    name: "blend-fresh-kept-gap",
+    swf: (abc) => bare(abc, 4, "BlendFreshKeptGap", 280, 160),
+    script: "BlendFreshKeptGap",
+    frames: 4,
+    capture: [1, 4],
+    tolerance: 3,
+    maxOutliers: 0,
+    gap:
+      "a glow's clear edge and the gap between a cached clip's fills read as the invert left " +
+      "them, and edges between pixels or turned, which adl draws otherwise even in a normal clip",
+  },
+  {
     name: "blend-fresh-stack-gap",
     swf: (abc) => bare(abc, 1, "BlendFreshStackGap", 280, 160),
     script: "BlendFreshStackGap",

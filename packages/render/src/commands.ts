@@ -25,7 +25,7 @@ export const LAYER_POP = 6;
 export const FILTER = 7;
 /**
  * A kept output (Keeps) composited again onto the target drawn into, in
- * blend mode `b`, coloured by row `c` (or -1): its rectangle's x, y, width
+ * blend mode `b` (modeWithBelow), coloured by row `c` (or -1): its rectangle's x, y, width
  * and height, then its id, are params from `a`.
  */
 export const COMPOSITE = 8;
@@ -40,8 +40,33 @@ export const COMPOSITE = 8;
  */
 export const HOLD_PUSH = 9;
 export const HOLD_POP = 10;
-/** Held output `a` composited onto the target drawn into, in blend mode `b`, coloured by row `c` (or -1). */
+/**
+ * Held output `a` composited onto the target drawn into, in blend mode `b`
+ * (modeWithBelow), coloured by row `c` (or -1).
+ */
 export const HELD = 11;
+
+/**
+ * A kept or held output's blend mode (COMPOSITE's `b`, HELD's `b`) carries
+ * how it reads what is below it in a layer drawn for its blend mode alone
+ * (SceneList.below) from this bit up, where it reads otherwise than stored.
+ */
+const BELOW_BIT = 24;
+
+/** Blend mode `mode` with `below` (SceneList.below) above it, as COMPOSITE and HELD carry them. */
+export function modeWithBelow(mode: number, below: number): number {
+  return below > 0 ? mode | (below << BELOW_BIT) : mode;
+}
+
+/** The blend mode of an operand modeWithBelow made. */
+export function operandMode(operand: number): number {
+  return operand >= 1 << BELOW_BIT ? operand & ((1 << BELOW_BIT) - 1) : operand;
+}
+
+/** The below (SceneList.below) of an operand modeWithBelow made. */
+export function operandBelow(operand: number): number {
+  return operand >= 1 << BELOW_BIT ? operand >> BELOW_BIT : 0;
+}
 
 /**
  * What a frame asks of the backend, in order: each operation an opcode and

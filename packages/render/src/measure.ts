@@ -245,7 +245,7 @@ export function measureLayers(
             const y0 = Math.floor(a[n - 3]);
             belowOf(
               scene,
-              i,
+              scene.geometry[i],
               layer,
               parent,
               x0,
@@ -309,7 +309,7 @@ export function measureLayers(
         }
 
         if (parent >= 0) {
-          belowOf(scene, i, layer, parent, r[at], r[at + 1], r[at + 2], r[at + 3]);
+          belowOf(scene, scene.geometry[i], layer, parent, r[at], r[at + 1], r[at + 2], r[at + 3]);
         }
 
         break;
@@ -321,14 +321,17 @@ export function measureLayers(
         const at = scene.geometry[i] * 4;
         if (r[at + 2] > 0 && r[at + 3] > 0) {
           unionTop(r[at], r[at + 1], r[at] + r[at + 2], r[at + 1] + r[at + 3]);
-          if (openTop > 0 && scene.fresh[open[openTop - 1]] === 1) {
-            addItem(
-              itemFrom[openTop - 1],
+          if (openTop > 0) {
+            const layer = scene.geometry[i];
+            belowOf(
+              scene,
+              scene.blend[i],
+              layer,
+              open[openTop - 1],
               r[at],
               r[at + 1],
-              r[at] + r[at + 2],
-              r[at + 1] + r[at + 3],
-              itemReads(scene.blend[i]),
+              r[at + 2],
+              r[at + 3],
             );
           }
         }
@@ -575,7 +578,6 @@ function addItem(
   const y0 = Math.floor(top) - ITEM_SLACK;
   const x1 = Math.ceil(right) + ITEM_SLACK;
   const y1 = Math.ceil(bottom) + ITEM_SLACK;
-
   const last = itemTop - 5;
   if (reads === 0 && last >= from && items[last + 4] === 0) {
     items[last] = Math.min(items[last], x0);
@@ -614,21 +616,21 @@ function addItem(
 }
 
 /**
- * The layer `layer` ending at entry `i`, in layer `parent`, over the whole
- * pixels from `x`, `y`, `width` by `height` that it may touch: where `parent` is
- * fresh, how what lies under it there reads (SceneList.below), and it an
- * item of `parent`'s. adl shows a pixel one object alone drew in a fresh
- * layer as the object is, but blends what is drawn over it later with what
- * the object's mode would have left over nothing. A pixel's own colour
- * cannot tell which, so a blend is told from what was drawn before it: where
- * all under it are of one mode that reads otherwise than it is stored, and
- * none of them meets another there, each pixel under it that was drawn was
- * drawn by one of them alone. Anything else under it, and it reads them as
- * they are stored.
+ * The layer `layer`, of blend mode `mode`, ended or a kept output's, in
+ * layer `parent`, over the whole pixels from `x`, `y`, `width` by `height`
+ * that it may touch: where `parent` is fresh, how what lies under it there
+ * reads (SceneList.below), and it an item of `parent`'s. adl shows a pixel
+ * one object alone drew in a fresh layer as the object is, but blends what
+ * is drawn over it later with what the object's mode would have left over
+ * nothing. A pixel's own colour cannot tell which, so a blend is told from
+ * what was drawn before it: where all under it are of one mode that reads
+ * otherwise than it is stored, and none of them meets another there, each
+ * pixel under it that was drawn was drawn by one of them alone. Anything
+ * else under it, and it reads them as they are stored.
  */
 function belowOf(
   scene: SceneList,
-  i: number,
+  mode: number,
   layer: number,
   parent: number,
   x0: number,
@@ -636,7 +638,6 @@ function belowOf(
   width: number,
   height: number,
 ): void {
-  const mode = scene.geometry[i];
   if (scene.fresh[parent] !== 1 || mode === ALPHA_MASK || !(width > 0 && height > 0)) {
     return;
   }

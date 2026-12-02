@@ -100,11 +100,20 @@ them alone, and the program reads it so (`BELOW_STEP` in uMode; normal,
 add and screen then read it too, through a copy). Under anything else,
 a plain draw or objects that meet, it reads the pixel as it is stored, as
 does a normal shape drawn over it, which GL's blending draws: those adl
-draws otherwise are the known gap `blend-fresh-stack-gap`. An `erase` or
-`alpha` blend outside any layer clears what it covers of the stage, as adl does, which
-the blends after it read: an opaque canvas keeps no alpha, so without
-multisampling such a frame is drawn into a layer the canvas's size and
-copied onto it (`stage-erase`, `blend-direct-clear`). The `blend-modes`
+draws otherwise are the known gap `blend-fresh-stack-gap`. A filtered
+child's output, drawn anew, held or kept and composited again on later
+frames, carries the hint in its composite's mode (`modeWithBelow`), and a
+cached child of fills blended as a group takes it as a layer does
+(`blend-fresh-kept`, its filtered children redrawn each frame to be held).
+Where its front is clear a layer keeps what is under it, but adl reads the
+pixels under all of a bitmap so: a glow's clear edge, which adl's bitmap
+has a pixel wider than the glow reaches, and the gap between a cached
+clip's fills, as the gap `blend-fresh-kept-gap` shows, beside edges placed
+between pixels or turned that adl draws otherwise in any clip. An `erase`
+or `alpha` blend outside any layer clears what it covers of the stage, as
+adl does, which the blends after it read: an opaque canvas keeps no alpha,
+so without multisampling such a frame is drawn into a layer the canvas's
+size and copied onto it (`stage-erase`, `blend-direct-clear`). The `blend-modes`
 case draws each over two grounds against adl, and `blend-formulas` puts
 each mode's formula against adl, at five alphas over five grounds,
 unfiltered and through a filter. `blend-drift` moves a blend a quarter
