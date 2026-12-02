@@ -618,6 +618,95 @@ test "a verification replayed a part a call leaves the domain as replayEntry doe
     try testing.expectEqual(whole, parted);
 }
 
+/// replayVerified's verifications a body a part, the domain made first in
+/// pages of its own, which then stop growing with all their free chunks
+/// held but `room`, given back once it is done: so the replay runs out of
+/// memory where it next takes a run, in replayEntryStepped (its Replaying,
+/// then its start, which takes the verifier's arena) or in a later part,
+/// as `room` grows. Running out anywhere must leave none under way and
+/// nothing of it held: whether it ran out, and where.
+fn steppedWithRoom(room: u32) !enum { done, started, stepped } {
+    const t = try memory.TestPages.init(64 << 20);
+    defer t.deinit();
+    memory.arenas();
+    compile.release();
+    memory.call.reset();
+    const saved = memory.swapPages(t.pages);
+    defer {
+        compile.release();
+        memory.call.reset();
+        compile.domainRebuildBudget(0);
+        t.pages = memory.swapPages(saved);
+    }
+
+    try compile.domainReset(50);
+    try testing.expectEqual(0, try compile.domainAdd(&link_builtin, true, 0));
+    try testing.expectEqual(0, try compile.domainAdd(&link_contested, false, 0));
+    compile.domainRebuildBudget(1);
+    memory.call.reset();
+    const p = memory.pages();
+    const limit = p.limit;
+    p.limit = p.chunks;
+    var held: std.ArrayList(u32) = .empty;
+    defer held.deinit(testing.allocator);
+    while (p.take(1, false)) |chunk| {
+        try held.append(testing.allocator, chunk);
+    }
+
+    // Room for all it needs past the free chunks, the last of the sweep.
+    if (room > held.items.len) {
+        p.limit = limit;
+    }
+
+    for (0..@min(room, held.items.len)) |_| {
+        p.release(held.pop().?, 1);
+    }
+
+    defer for (held.items) |chunk| {
+        p.release(chunk, 1);
+    };
+
+    const verify = @backingInt(domain_.LogKind.verify);
+    for (0..2) |_| {
+        var first = true;
+        var step: i32 = 0;
+        while (first or step == 0) {
+            const started = first;
+            const made = if (first) compile.replayEntryStepped(verify, 1, 0, 0) else compile.replayEntryStep();
+            first = false;
+            memory.call.reset();
+            step = made catch |err| {
+                try testing.expectEqual(error.OutOfMemory, err);
+                try testing.expectEqual(-1, try compile.replayEntryStep());
+                // Not held: what it took is given back, its arena included.
+                compile.release();
+                memory.call.reset();
+                try testing.expectEqual(held.items.len, p.used);
+                return if (started) .started else .stepped;
+            };
+        }
+
+        try testing.expectEqual(1, step);
+    }
+
+    return .done;
+}
+
+test "a verification replayed a part a call that runs out of memory anywhere leaves none under way" {
+    var started: u32 = 0;
+    var room: u32 = 0;
+    while (true) : (room += 1) {
+        switch (try steppedWithRoom(room)) {
+            .started => started += 1,
+            .stepped => {},
+            .done => break,
+        }
+    }
+
+    // Its Replaying, then its start, at least.
+    try testing.expect(started >= 2);
+}
+
 test "a call that changes the domain leaves the verification replayed a part at a time" {
     memory.arenas();
     compile.release();

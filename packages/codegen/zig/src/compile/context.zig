@@ -442,12 +442,13 @@ fn startReplaying(dom: *Domain, r: *Replaying) Allocator.Error!void {
 
 /// The next part of the verification replayEntryStepped started: 1 once
 /// done, 0 while some is left, -1 if none is under way. Running out of
-/// memory gives back the part and leaves the rest.
+/// memory gives back the part and leaves the rest, the parts before it
+/// weighed as dropReplaying weighs them.
 pub fn replayEntryStep() Allocator.Error!i32 {
     const r = replaying orelse return -1;
     const budget = @max(rebuilds.steppedBudget(compile.part_budget) / code.VERIFY_COST, 1);
     const done = changed(stepReplaying, .{ r, budget }) catch |err| {
-        freeReplaying();
+        dropReplaying();
         return err;
     };
     if (!done) {
