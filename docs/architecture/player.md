@@ -685,9 +685,15 @@ asks for it a part at a time (`Codegen.reviveDomain` stepped): the
 compiler revives a large domain by a move, and the link that needs it
 waits, while frames and other loads go on, the compaction's slices then
 asked for every 16 ms rather than every 100 so that a busy page gives
-the move a third of its time. It starts as soon as a load's first bytes
-show a SWF of version 9 or later (`Code.reviveEarly`), so that the move
-goes on while the rest arrive and the loads before it link. After a drop or an eviction it asks the
+the move a third of its time; a link asks again, with the chain's bytes
+as they are then, after each slice, even one that threw. A link that has
+waited 3 s, or one in a hidden page, whose timers fire once a second if
+at all, has the rest made at once, blocking as a revival did before. A
+revival starts as soon as a load's first kilobyte shows a SWF whose
+FileAttributes mark ActionScript 3 (`Code.reviveEarly`), so that the move
+goes on while the rest arrive and the loads before it link; the domains
+it revives are kept live only once a link needs them, so that a load
+that fails midway keeps none. After a drop or an eviction it asks the
 compiler to compact when the page is next idle (`requestIdleCallback`,
 else a timer), not in a load's frame, a slice at a time
 (`Codegen.compactStep`): the compiler moves its domain into a new

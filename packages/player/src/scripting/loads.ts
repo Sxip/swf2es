@@ -4,7 +4,7 @@
 // a URLStream's or a Sound's bytes, and the host's other callbacks, held
 // for the next frame; navigateToURL's and sendToURL's requests; and the
 // LoaderInfo of each, the main SWF's too.
-import { isAs3, readSwf, type Swf } from "@swf2es/format";
+import { fileAttributes, isAs3, readSwf, type Swf } from "@swf2es/format";
 import { avm2 } from "@swf2es/runtime";
 import { Avm1, getUrlNavigate } from "../avm1/avm1.js";
 import type { StageHost } from "../avm1/globals/Stage.js";
@@ -65,8 +65,13 @@ interface Load {
   /** Whether all its bytes have come, and whether its LoaderInfo has been told what they are. */
   whole: boolean;
   known: boolean;
-  /** Whether its first bytes were looked at for a SWF, whose domain's revival starts then (Code.reviveEarly). */
+  /**
+   * Whether its first bytes were looked at for an ActionScript 3 SWF, whose
+   * domain's revival starts then (Code.reviveEarly), and those that came
+   * before there were enough to.
+   */
   looked: boolean;
+  head: Uint8Array | null;
   /** Tells piecesOf the response has come or failed, for its last word. */
   end: ((whole: boolean) => void) | null;
   /** The instance name the call took, which a SWF's root gets as it is made (begin). */
@@ -734,7 +739,7 @@ export class Loads {
         this.readyBytes.push(() => this.opened(load, total));
       },
       data: (chunk, loaded, total, last) => {
-        this.lookAt(load, chunk);
+        this.lookAt(load, chunk, last);
         this.readyBytes.push(() => this.arriving(load, loaded, total, last));
       },
     };
@@ -1043,6 +1048,7 @@ export class Loads {
       whole: false,
       known: false,
       looked: false,
+      head: null,
       end: null,
     };
   }
@@ -1062,7 +1068,7 @@ export class Loads {
         load.status = result.status;
         load.redirected = result.url !== undefined;
         if (result.bytes) {
-          this.lookAt(load, result.bytes);
+          this.lookAt(load, result.bytes, true);
         }
 
         if (!result.bytes || url === null) {
@@ -1111,24 +1117,40 @@ export class Loads {
   }
 
   /**
-   * A load's first bytes: if they begin a SWF that may have AS3, a domain
+   * A load's first bytes, a kilobyte gathered from its chunks or all of
+   * them if fewer: if they begin a SWF of ActionScript 3, a domain
    * evicted from the compiler that its code will link against starts
    * reviving now, which can take a second or two, rather than when the
    * load links, behind the loads before it (Code.reviveEarly).
    */
-  private lookAt(load: Load, bytes: Uint8Array): void {
-    if (load.looked || bytes.length < 4) {
+  private lookAt(load: Load, bytes: Uint8Array, last: boolean): void {
+    if (load.looked || (!bytes.length && !last)) {
+      return;
+    }
+
+    let head = bytes;
+    if (load.head) {
+      head = new Uint8Array(Math.min(load.head.length + bytes.length, LOOK_Bytes));
+      head.set(load.head);
+      head.set(bytes.subarray(0, head.length - load.head.length), load.head.length);
+    }
+
+    const signature = head[0];
+    const swf =
+      (signature === 0x46 || signature === 0x43 || signature === 0x5a) &&
+      (head.length < 2 || head[1] === 0x57) &&
+      (head.length < 3 || head[2] === 0x53) &&
+      (head.length < 4 || head[3] >= 9);
+    if (swf && head.length < LOOK_Bytes && !last) {
+      // A chunk is copied, as the host may reuse its buffer.
+      load.head = head === bytes ? bytes.slice() : head;
       return;
     }
 
     load.looked = true;
-    const signature = bytes[0];
-    if (
-      (signature === 0x46 || signature === 0x43 || signature === 0x5a) &&
-      bytes[1] === 0x57 &&
-      bytes[2] === 0x53 &&
-      bytes[3] >= 9
-    ) {
+    load.head = null;
+    // A SWF with no ActionScript 3, as one of only art, never needs the compiler's domain.
+    if (swf && head.length >= 8 && (fileAttributes(head) & 0x08) !== 0) {
       this.s.code.reviveEarly(load.domain);
     }
   }
@@ -1672,3 +1694,10 @@ function withoutDots(path: string): string {
 
   return kept.join("/") + (at < 0 ? "" : path.slice(at));
 }
+
+/**
+ * The bytes of a load looked at for FileAttributes, the first tag: past the
+ * header and its tag header even compressed, as a kilobyte inflates to far
+ * more than the 64 bytes those take at most.
+ */
+const LOOK_Bytes = 1024;

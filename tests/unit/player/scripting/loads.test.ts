@@ -12,7 +12,11 @@ import { avm2 } from "@swf2es/runtime";
 import { containerEngine, runOracle } from "../../../../oracle/oracle.ts";
 import type { DecodedImage } from "../../../../packages/player/dist/bitmap/images.js";
 import type { Container, MovieClip } from "../../../../packages/player/dist/display/display.js";
-import type { FetchRequest } from "../../../../packages/player/dist/hosts.js";
+import type {
+  FetchProgress,
+  FetchRequest,
+  FetchResult,
+} from "../../../../packages/player/dist/hosts.js";
 import { pointerTarget } from "../../../../packages/player/dist/input/hit-test.js";
 import { Player } from "../../../../packages/player/dist/player.js";
 import { Scripting } from "../../../../packages/player/dist/scripting.js";
@@ -1147,13 +1151,14 @@ function heavyFiller(compile: ReturnType<typeof compiler>): Uint8Array {
  */
 async function playNested(
   [main, name]: [Uint8Array, string],
-  swfs: Record<string, Uint8Array>,
+  swfs: Record<string, Uint8Array | ((progress?: FetchProgress) => Promise<FetchResult>)>,
 ): Promise<{
   lines: string[];
   compacted: number;
   revived: number;
   stepped: number;
   usage: ReturnType<Codegen["usage"]>;
+  scripting: Scripting;
 }> {
   const lines: string[] = [];
   const codegen = await createCodegen(wasm);
@@ -1178,10 +1183,14 @@ async function playNested(
   const scripting = new Scripting(codegen, {
     print: (line) => lines.push(line),
     url: "http://example.test/main.swf",
-    fetch: async ({ url }) => {
+    fetch: async ({ url }, _signal, progress) => {
       const bytes = swfs[url.slice(url.lastIndexOf("/") + 1)];
       if (!bytes) {
         throw new Error("404");
+      }
+
+      if (typeof bytes === "function") {
+        return bytes(progress);
       }
 
       return { bytes, status: 200, headers: [] };
@@ -1196,7 +1205,7 @@ async function playNested(
     player.tick();
   }
 
-  return { lines, ...counts, usage: codegen.usage() };
+  return { lines, ...counts, usage: codegen.usage(), scripting };
 }
 
 /** The main SWF: loads parent.swf, then `between` if any into its own domain, then FILLERS fillers, then has the parent load its child. */
@@ -1441,6 +1450,112 @@ test("a SWF loaded under a loaded SWF waits for the revival a large domain moves
 
 /** The methods of the class that makes the compiler's domain large enough for a revival to move. */
 const HEAVY_Methods = 3000;
+
+test("links into a large evicted domain and into a child of it wait for one revival, a load failed midway beside them", {
+  skip,
+}, async () => {
+  // As the case above, but the parent loads three SWFs at once: one into
+  // its own domain, one into a child of it, and one whose response breaks
+  // off after its first bytes, the first two of them only. Each begins a
+  // revival of the parent's domain as its bytes come; the two links wait
+  // for the one revival, and the broken load fails as it would anyway.
+  const compile = compiler(out);
+  const abcs = compileWith([
+    [
+      "NestTwoParent.as",
+      `package {
+  import flash.display.Loader;
+  import flash.display.Sprite;
+  import flash.events.Event;
+  import flash.events.IOErrorEvent;
+  import flash.net.URLRequest;
+  import flash.system.ApplicationDomain;
+  import flash.system.LoaderContext;
+  public class NestTwoParent extends Sprite {
+    private var done:int = 0;
+    public function NestTwoParent() { trace("parent"); }
+    public function greet():String { return "hello from the parent"; }
+    public function loadChild():void {
+      var broken:Loader = new Loader();
+      broken.contentLoaderInfo.addEventListener(IOErrorEvent.IO_ERROR, function (e:Event):void { trace("broken failed"); loaded(); });
+      broken.load(new URLRequest("broken.swf"), new LoaderContext(false, ApplicationDomain.currentDomain));
+      var sibling:Loader = new Loader();
+      sibling.contentLoaderInfo.addEventListener(Event.COMPLETE, function (e:Event):void { loaded(); });
+      sibling.load(new URLRequest("sibling.swf"), new LoaderContext(false, ApplicationDomain.currentDomain));
+      var child:Loader = new Loader();
+      child.contentLoaderInfo.addEventListener(Event.COMPLETE, function (e:Event):void { loaded(); });
+      child.load(new URLRequest("child.swf"));
+    }
+    private function loaded():void { if (++done == 3) { trace("child loaded"); } }
+  }
+}`,
+      [],
+    ],
+    [
+      "NestTwoSibling.as",
+      `package {
+  public class NestTwoSibling extends NestTwoParent {
+    public function NestTwoSibling() { trace("sibling: " + greet()); }
+  }
+}`,
+      ["-import", "../scripts/NestTwoParent.abc"],
+    ],
+    [
+      "NestTwoChild.as",
+      `package {
+  public class NestTwoChild extends NestTwoParent {
+    public function NestTwoChild() { trace("child: " + greet()); }
+  }
+}`,
+      ["-import", "../scripts/NestTwoParent.abc"],
+    ],
+  ]);
+  const methods = Array.from(
+    { length: HEAVY_Methods },
+    (_, i) =>
+      `public function h${i}(x:Number, s:String):String { return x > ${i} ? s + "${i}" : String(x * ${i}); }`,
+  ).join("\n    ");
+  const heavy = compile(
+    "NestTwoHeavy",
+    `package { import flash.display.Sprite; public class NestTwoHeavy extends Sprite {
+    public function NestTwoHeavy() { trace("between " + h1(2, "a")); }
+    ${methods}
+  } }`,
+  );
+  const sibling = bare(abcs.get("NestTwoSibling") as Uint8Array, 1, "NestTwoSibling");
+  const { lines, revived, stepped, usage, scripting } = await playNested(nestMain(compile, true), {
+    "parent.swf": bare(abcs.get("NestTwoParent") as Uint8Array, 1, "NestTwoParent"),
+    "between.swf": bare(heavy, 1, "NestTwoHeavy"),
+    "sibling.swf": sibling,
+    "child.swf": bare(abcs.get("NestTwoChild") as Uint8Array, 1, "NestTwoChild"),
+    "filler.swf": heavyFiller(compile),
+    // Its first bytes in pieces of two and the rest, a SWF of AS3 as far as they go.
+    "broken.swf": async (progress) => {
+      progress?.open({ status: 200, headers: [] }, sibling.length);
+      progress?.data(sibling.subarray(0, 2));
+      progress?.data(sibling.subarray(2, 3));
+      progress?.data(sibling.subarray(3, sibling.length >> 1));
+      throw new Error("connection reset");
+    },
+  });
+
+  assert.deepEqual(lines.slice(0, 3), ["parent", "between a1", "filled"]);
+  assert.equal(lines.at(-1), "child loaded");
+  assert.deepEqual(lines.slice(3, -1).sort(), [
+    "broken failed",
+    "child: hello from the parent",
+    "parent",
+    "parent",
+    "sibling: hello from the parent",
+  ]);
+  assert.ok(usage.live > 4 << 20, `live ${usage.live}`);
+  assert.equal(revived, 1);
+  assert.ok(stepped >= 1, "the revival was left to a move");
+  assert.equal(usage.moves.revived, 1);
+  // The links that needed the domain keep it live; none was left to the early revivals alone.
+  const code = (scripting as unknown as { code: { revivedEarly: Set<number> } }).code;
+  assert.equal(code.revivedEarly.size, 0);
+});
 
 test("the main SWF's code keeps its domain after a load where frames name no Function's script", {
   skip,
