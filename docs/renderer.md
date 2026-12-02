@@ -474,7 +474,10 @@ with the context:
   one box, at most twice their area. Out of a multisampled stage or
   layer, which the copy is made where it lies, those far apart are
   boxes of their own in the same pass; out of a single-sampled one, a
-  copy of their own. So has a shape's part of several fills
+  copy of their own. In a layer drawn for its blend mode alone the copy
+  holds which pixels nothing drew and which were erased as they are, as
+  no blend sharing it has drawn where another reads
+  (`blend-shared-fresh`). So has a shape's part of several fills
   that meet without overlapping, as a SWF's shape writes them: where two
   meet inside a pixel, adl blends each by what it covers, not the pixel
   they make together, which only drawing them straight onto what is
