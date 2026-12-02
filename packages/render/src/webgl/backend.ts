@@ -497,7 +497,8 @@ export class WebGLBackend {
             width,
             height,
             object: objectOf(p, from + 4),
-            fresh: ops[at + 3] === 1,
+            fresh: (ops[at + 3] & 1) === 1,
+            below: ops[at + 3] >> 1,
           };
           this.layers.push(open);
           this.draws.drawInto(open, target);
@@ -1146,6 +1147,7 @@ export class WebGLBackend {
     const pop = k * 4 + 8;
     const under = this.layers.at(-1) ?? canvas;
     const mode = ops[pop + 1];
+    const below = ops[k * 4 + 3] >> 1;
     const compositor = this.compositor;
     if (!compositor.cover(this.rectAt(commands, k), under)) {
       return true;
@@ -1153,7 +1155,7 @@ export class WebGLBackend {
 
     // Drawn into already, as a kept output is composited (COMPOSITE); a copy of what is below
     // binds its framebuffer back.
-    const reads = readsBelow(mode, under.opaque);
+    const reads = readsBelow(mode, under.opaque, below);
     let box = -1;
     if (reads) {
       // Shared only while the copy is the last made, which nothing but blends sharing it come
@@ -1177,6 +1179,7 @@ export class WebGLBackend {
       mode,
       reads,
       under.fresh,
+      below,
       ops[pop + 2],
       reads ? compositor.offsets[box * 2] : 0,
       reads ? compositor.offsets[box * 2 + 1] : 0,
@@ -1245,7 +1248,7 @@ export class WebGLBackend {
           place.fy,
           place.width,
           place.height,
-          readsBelow(commands.ops[j * 4 + 9], under.opaque),
+          readsBelow(commands.ops[j * 4 + 9], under.opaque, commands.ops[j * 4 + 3] >> 1),
         )
       ) {
         break;

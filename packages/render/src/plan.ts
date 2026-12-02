@@ -157,7 +157,7 @@ function emit(scene: SceneList, from: number, to: number, out: Commands, stage: 
           LAYER_PUSH,
           layerParams(out, scene, scene.geometry[i]),
           scene.pads[scene.geometry[i]] >= 0 ? 1 : scene.groups[scene.geometry[i]] ? 2 : 0,
-          scene.fresh[scene.geometry[i]],
+          scene.fresh[scene.geometry[i]] | (scene.below[scene.geometry[i]] << 1),
         );
         break;
       }
