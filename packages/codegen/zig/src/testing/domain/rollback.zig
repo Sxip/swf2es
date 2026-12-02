@@ -567,6 +567,83 @@ test "a module written a part a call, that ran out of memory anywhere, is writte
     }
 }
 
+/// The contested ABC verified twice, as a move's catch-up replays a
+/// compile's verification, by replayEntry or a body a part by
+/// replayEntryStepped and replayEntryStep, each part a call of its own:
+/// the domain's digest after each, and the parts. The second
+/// verification, not the first, drops its log entry as it ends.
+fn replayVerified(stepped: bool, prints: *[2]u64) !u32 {
+    memory.arenas();
+    compile.release();
+    memory.call.reset();
+    defer {
+        compile.release();
+        memory.call.reset();
+        compile.domainRebuildBudget(0);
+    }
+
+    try compile.domainReset(50);
+    try testing.expectEqual(0, try compile.domainAdd(&link_builtin, true, 0));
+    try testing.expectEqual(0, try compile.domainAdd(&link_contested, false, 0));
+    compile.domainRebuildBudget(1);
+    const verify = @backingInt(domain_.LogKind.verify);
+    var parts: u32 = 0;
+    for (prints) |*print| {
+        memory.call.reset();
+        if (stepped) {
+            var step = try compile.replayEntryStepped(verify, 1, 0, 0);
+            parts += 1;
+            while (step == 0) {
+                memory.call.reset();
+                step = try compile.replayEntryStep();
+                parts += 1;
+            }
+
+            try testing.expectEqual(1, step);
+        } else {
+            try testing.expect(try compile.replayEntry(verify, 1, 0, 0));
+        }
+
+        print.* = fingerprint(try compile.domain());
+    }
+
+    return parts;
+}
+
+test "a verification replayed a part a call leaves the domain as replayEntry does" {
+    var whole: [2]u64 = undefined;
+    var parted: [2]u64 = undefined;
+    try testing.expectEqual(0, try replayVerified(false, &whole));
+    try testing.expect(try replayVerified(true, &parted) > 4);
+    try testing.expectEqual(whole, parted);
+}
+
+test "a call that changes the domain leaves the verification replayed a part at a time" {
+    memory.arenas();
+    compile.release();
+    memory.call.reset();
+    defer {
+        compile.release();
+        memory.call.reset();
+        compile.domainRebuildBudget(0);
+    }
+
+    try compile.domainReset(50);
+    try testing.expectEqual(0, try compile.domainAdd(&link_builtin, true, 0));
+    try testing.expectEqual(0, try compile.domainAdd(&link_contested, false, 0));
+    compile.domainRebuildBudget(1);
+    const verify = @backingInt(domain_.LogKind.verify);
+    try testing.expectEqual(0, try compile.replayEntryStepped(verify, 1, 0, 0));
+    try testing.expectEqual(1, try compile.domainChild(0));
+    try testing.expectEqual(-1, try compile.replayEntryStep());
+    // Not a verification, nor an ABC of the domain: as replayEntry.
+    try testing.expectEqual(-1, try compile.replayEntryStepped(verify, 9, 0, 0));
+    try testing.expectEqual(-1, try compile.replayEntryStepped(9, 1, 0, 0));
+    try testing.expectEqual(0, try compile.replayEntryStepped(verify, 1, 0, 0));
+    try testing.expectEqual(0, try compile.domainAdd(&link_user, false, 0));
+    try testing.expectEqual(-1, try compile.replayEntryStep());
+}
+
 test "bytes restore does not adopt stay out of the domain's arena" {
     var arena: memory.Arena = .init(testing.allocator);
     defer arena.deinit();

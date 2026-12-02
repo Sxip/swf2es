@@ -11,6 +11,7 @@ const rebuild_ = @import("../avm2/link/rebuild.zig");
 const saved = @import("../avm2/link/saved.zig");
 const compile = @import("../compile.zig");
 const modules = @import("modules.zig");
+const context = @import("context.zig");
 const Box = compile.Box;
 const abandon = modules.abandon;
 const domain = compile.domain;
@@ -159,6 +160,8 @@ fn rebuilt(r: *Rebuilding) bool {
     // does once for its first method: the new domain has none found yet.
     forgetVerified();
     forgetModules();
+    // A verification replayed a part at a time holds the old domain.
+    context.dropReplaying();
     const old = compile.current;
     compile.current = r.box;
     compile.current.?.dom.decoder = null;

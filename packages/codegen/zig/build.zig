@@ -67,6 +67,8 @@ const exports = [_][]const u8{
     "lastAddLinked",
     "journalBytes",
     "replayEntry",
+    "replayEntryStepped",
+    "replayEntryStep",
     "abandonRebuild",
     "loadCheckpointState",
     "domainCompact",
