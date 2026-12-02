@@ -12,6 +12,7 @@ import {
   advancing,
   BUTTON,
   CHILDREN,
+  countBlends,
   type DisplayObject,
   markAdvanceDue,
   markScriptsDue,
@@ -298,6 +299,8 @@ export class ButtonObject extends Container {
 
       this.children.splice(0, 0, current);
       advancing.watch?.children(this, 0, current, null);
+      current.listed = true;
+      countBlends(this, current.blendsWithin);
       this.puts++;
       advancing.watch?.parent(current, current.parent);
       current.parent = this;
