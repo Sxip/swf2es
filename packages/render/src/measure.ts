@@ -117,6 +117,9 @@ let itemTop = 0;
 let itemFrom = new Int32Array(16);
 // The most items a layer keeps apart, past which they are taken as one drawn as it is stored.
 const MOST_ITEMS = 32;
+// Pixels an item is taken to reach past its box each way, as layers are: a snapped vertex may lie
+// a part of a pixel past it, and a sample there may make two items share the pixel.
+const ITEM_SLACK = 1;
 // How deep in a mask's own draws, which draw nothing, the walk is.
 let maskDraws = 0;
 
@@ -564,13 +567,14 @@ function addItem(
   bottom: number,
   reads: number,
 ): void {
-  const x0 = Math.floor(left);
-  const y0 = Math.floor(top);
-  const x1 = Math.ceil(right);
-  const y1 = Math.ceil(bottom);
-  if (!(x1 > x0 && y1 > y0)) {
+  if (!(right > left && bottom > top)) {
     return;
   }
+
+  const x0 = Math.floor(left) - ITEM_SLACK;
+  const y0 = Math.floor(top) - ITEM_SLACK;
+  const x1 = Math.ceil(right) + ITEM_SLACK;
+  const y1 = Math.ceil(bottom) + ITEM_SLACK;
 
   const last = itemTop - 5;
   if (reads === 0 && last >= from && items[last + 4] === 0) {
