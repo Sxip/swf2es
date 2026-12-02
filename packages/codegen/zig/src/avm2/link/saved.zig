@@ -15,6 +15,9 @@ const rebuild = @import("rebuild.zig");
 const SAVED_Version: u32 = 1;
 const SAVED_Live: u32 = 1;
 const SAVED_Builtin: u32 = 2;
+/// Not a save's: an ABC of a domain reviveLoaded made live, whose bytes
+/// loadAbc takes though the save named it not live.
+const SAVED_Revived: u8 = 4;
 
 /// What a rebuild reads of `dom`, but the ABCs' bytes, as little-endian
 /// words, for another instance to rebuild it in a memory of its own
@@ -205,7 +208,8 @@ fn read(loaded: *Loaded, reader: *SaveReader) LoadError!void {
         try dom.abcs.push(gpa, &lifetime.no_abc);
         try dom.abcDomain.push(gpa, try reader.word());
         try dom.abcWeight.push(gpa, try reader.word());
-        try loaded.flags.append(gpa, @truncate(try reader.word()));
+        // Only a save's flags: SAVED_Revived is reviveLoaded's to set.
+        try loaded.flags.append(gpa, @truncate(try reader.word() & (SAVED_Live | SAVED_Builtin)));
         try loaded.lengths.append(gpa, try reader.word());
         try dom.abcBuffer.push(gpa, &rebuild.no_bytes);
         try dom.abcBase.push(gpa, &rebuild.no_bytes);
@@ -307,15 +311,58 @@ fn consistent(dom: *const Domain) bool {
     return true;
 }
 
+/// Mark evicted application domain `domain` of a Domain loadDomain made
+/// live, with its evicted ancestors, the first of them a child of a live
+/// one, as lifetime.revive does, so that the rebuild links their ABCs again
+/// in their places and does their log again, as a revival's rebuild in the
+/// saving instance would: loadAbc then takes those ABCs' bytes, and
+/// loadedAll wants them. 0, or -1, changing nothing, if `domain` is not
+/// evicted or the first evicted ancestor's parent is not live.
+pub fn reviveLoaded(loaded: *Loaded, domain: u32) i32 {
+    const dom = loaded.dom;
+    if (domain == 0 or domain >= dom.domainState.len or dom.domainState.get(domain) != .evicted) {
+        return -1;
+    }
+
+    const top = lifetime.evictedTop(dom, domain);
+    if (dom.domainState.get(@intCast(dom.domainParent.get(top))) != .live) {
+        return -1;
+    }
+
+    var it = dom.ancestors(domain);
+    while (it.next()) |d| {
+        dom.domainState.set(d, .live);
+        if (d == top) {
+            break;
+        }
+    }
+
+    // A live domain's ABCs were all saved live (livesGiven): those not are the revived ones.
+    for (0..dom.abcs.len) |i_| {
+        const i: u32 = @intCast(i_);
+        if (loaded.flags.items[i] & SAVED_Live == 0 and dom.isLive(i)) {
+            loaded.flags.items[i] |= SAVED_Revived;
+        }
+    }
+
+    return 0;
+}
+
 /// Give ABC `index` of a Domain loadDomain made its bytes, as added: 0, -1
-/// if it is not one saveDomain named live or is not the length it named,
-/// or the VerifyError the bytes were rejected with.
+/// if it is not one saveDomain named live, nor one reviveLoaded made live,
+/// or is not the length the save named, or the VerifyError the bytes were
+/// rejected with.
 pub fn loadAbc(loaded: *Loaded, arena: *memory.Arena, index: u32, bytes: []const u8) Allocator.Error!i32 {
     const dom = loaded.dom;
-    if (index >= dom.abcs.len or
-        loaded.flags.items[index] & SAVED_Live == 0 or
+    if (index >= dom.abcs.len) {
+        return -1;
+    }
+
+    const flags = loaded.flags.items[index];
+    const revived = flags & SAVED_Revived != 0;
+    if ((flags & SAVED_Live == 0 and !revived) or
         dom.abcs.get(index) != &lifetime.no_abc or
-        bytes.len != loaded.lengths.items[index])
+        (!revived and bytes.len != loaded.lengths.items[index]))
     {
         return -1;
     }
@@ -332,6 +379,11 @@ pub fn loadAbc(loaded: *Loaded, arena: *memory.Arena, index: u32, bytes: []const
     dom.abcs.set(index, abc);
     dom.abcBase.set(index, buffer.ptr);
     dom.abcBuffer.set(index, buffer);
+    // Weighed as lifetime.restore weighs one given back, which a rebuild let go of.
+    if (revived) {
+        dom.abcWeight.set(index, @intCast(@min(domain_.ABC_Weight * bytes.len, 0xffffffff)));
+    }
+
     return 0;
 }
 
@@ -351,11 +403,11 @@ pub fn loadedSize(loaded: *const Loaded, part: u64) u64 {
     return lifetime.rebuiltSize(live, largest, part);
 }
 
-/// Whether every ABC saveDomain named live has been given its bytes (loadAbc).
+/// Whether every ABC saveDomain named live, or reviveLoaded made live, has been given its bytes (loadAbc).
 pub fn loadedAll(loaded: *const Loaded) bool {
     const dom = loaded.dom;
     for (0..dom.abcs.len) |i| {
-        if (loaded.flags.items[i] & SAVED_Live != 0 and dom.abcs.get(@intCast(i)) == &lifetime.no_abc) {
+        if (loaded.flags.items[i] & (SAVED_Live | SAVED_Revived) != 0 and dom.abcs.get(@intCast(i)) == &lifetime.no_abc) {
             return false;
         }
     }

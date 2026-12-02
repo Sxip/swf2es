@@ -316,6 +316,21 @@ pub fn domainLoadAbc(index: i32, bytes: []const u8) Allocator.Error!i32 {
     return saved.loadAbc(&l.loaded, &l.target.arena, @intCast(index), bytes);
 }
 
+/// Make evicted application domain `appDomain` of the domain domainLoad
+/// started live, with its evicted ancestors, as domainRevive would in the
+/// instance that saved it (saved.reviveLoaded), before domainLoadRebuild:
+/// their ABCs, given by domainLoadAbc as the live ones are, are linked in
+/// their places by its one rebuild, which then revives and compacts at
+/// once. 0, or -1 if no load was started or they cannot be.
+pub fn domainLoadRevive(appDomain: i32) i32 {
+    const l = loading orelse return -1;
+    if (appDomain <= 0) {
+        return -1;
+    }
+
+    return saved.reviveLoaded(&l.loaded, @intCast(appDomain));
+}
+
 /// Start rebuilding the domain domainLoad started, given all its live ABCs,
 /// as the domain this instance compiles once domainRebuildStep is done:
 /// whether it was started.
