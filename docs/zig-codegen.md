@@ -1229,7 +1229,10 @@ ms from its start, a busy page's 6 ms slices catching up as an idle
 page's do, and never longer: replaying a compile costs no more than the
 compile did, so a host can outrun catch-up only while it spends more of
 its time compiling than that, and the swap waits until its loads pause.
-BUSY_REMEASURE
+Busy slices again with that bound, one run each: the largest call 59 ms
+before against 38 after (a rebuild part), slices' p99.9 59 against 36
+ms and none over 50 ms where there were 5, 17.3 s of background work
+against 17.5, 12 rebuilds and 106 MB at the end on both.
 
 **Release mode, decided.** The user's decision after stage 5: the
 release ships in ReleaseSafe. About 180 KB gzipped is fine, so section
