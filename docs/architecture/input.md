@@ -339,8 +339,12 @@ what it draws: a sprite whose `hitArea` is its parent is hit wherever
 the parent draws, and of two that are each other's, each where the
 other draws. A button's hit test state that holds the button is tested
 where the button puts it, as any, but left in its container, since made
-the button's child it would be its own ancestor. adl picks so with the
-pointer moved over its window by Wine's `SendInput` (#998); scripts set
+the button's child it would be its own ancestor: what clips the button,
+its scroll and masks and those above it, which the walk up from the state
+would have met, is asked of the button instead. adl picks so with the
+pointer moved over its window by Wine's `SendInput` (#998): a button at
+(50, 50) whose state is its grandparent, a 200 square at the origin, is
+hit from 50 to 250, and the grandparent alone at (20, 20); scripts set
 all of these without an error (`hit-area-cycle`), and a button that is
 its own hit test state stops adl playing, where the player picks it as
 its own child. A drag (`input/drag.ts`) keeps, as it

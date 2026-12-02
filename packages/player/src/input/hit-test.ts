@@ -2,6 +2,7 @@
 // list, Sprite.hitArea, and the bounds a pick passes over what misses by.
 import type { Matrix } from "@swf2es/format";
 import {
+  clippedAt,
   hidden3D,
   hitsOwnLocal,
   hitsPoint,
@@ -179,9 +180,10 @@ export function pointerTarget(
       // One that holds the button, or is it, is tested where the button puts
       // it all the same, as adl hits it, but keeps its parent: made the
       // button's child, it would be its own ancestor, and the walks up from
-      // what it draws would go round without end.
+      // what it draws would go round without end. What clips the button,
+      // which those walks would have met, is asked of it here instead.
       if (holdsButton(area, d, stage)) {
-        return mouseEnabled(d) && drawn(area, lx, ly) ? d : null;
+        return mouseEnabled(d) && drawn(area, lx, ly) && !clippedAt(d, probe, true) ? d : null;
       }
 
       const parent = area.parent;
@@ -271,9 +273,10 @@ export function pointerTarget(
 /**
  * Whether the hit test state `area` is the button `d`, which is under
  * `stage`, or holds it. A state the timeline made has the button as its
- * parent, one a script set has none unless it holds the button, and only
- * the stage holds anything with none, so the walk up is made only for a
- * container that may.
+ * parent; one a script set is taken out of its container unless it holds
+ * the button, though another button showing it may be its parent; and
+ * only the stage holds anything with none. So the walk up is made only
+ * for a container with children that is somewhere else on the list.
  */
 function holdsButton(area: DisplayObject, d: ButtonObject, stage: Container): boolean {
   const parent = area.parent;

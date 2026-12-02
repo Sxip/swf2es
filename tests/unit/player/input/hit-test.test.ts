@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BitmapStore } from "../../../../packages/player/dist/bitmap/bitmap.js";
 import {
@@ -105,19 +106,25 @@ test("a button whose hit test state holds it is hit where the state draws as its
   inner.addChildAt(button, 1);
   button.show();
 
-  // adl: the button, over inner and over outer alone.
+  // adl: the button wherever outer draws placed through the button, which is
+  // at (50, 50) on the stage, from 50 to 250, and outer where it alone is.
   button.hitTestState = outer;
   equal(at(stage, 60, 60), button);
   equal(at(stage, 150, 150), button);
+  equal(at(stage, 220, 220), button);
+  equal(at(stage, 240, 240), button);
+  equal(at(stage, 20, 20), outer);
   equal(at(stage, 300, 250), stage);
   equal(outer.parent?.parent, stage);
 
-  // adl: inner over the button's up state. Its parent, the state, is placed
-  // through the button, which is at (50, 50) on the stage: at (100, 100).
+  // adl: inner over the button's up state, and the button where inner,
+  // the state, is placed through it: from 100 to 150.
   button.hitTestState = inner;
   equal(at(stage, 60, 60), inner);
   equal(at(stage, 120, 120), button);
+  equal(at(stage, 140, 140), button);
   equal(at(stage, 160, 160), outer);
+  equal(at(stage, 20, 20), outer);
   equal(inner.parent, outer);
 
   // adl froze on this one before any pointer came; the button is its own child here.
@@ -126,4 +133,61 @@ test("a button whose hit test state holds it is hit where the state draws as its
   equal(at(stage, 75, 75), button);
   equal(at(stage, 62, 62), inner);
   equal(button.parent, inner);
+});
+
+test("a hit test state that holds its button is clipped by what clips the button, as one elsewhere", () => {
+  // A state elsewhere, made the button's child for the test, meets the
+  // button's scroll and masks, and those above it, on its way up; one that
+  // holds the button is asked them of the button. Neither is measured in adl.
+  const points: [number, number][] = [
+    [60, 60],
+    [85, 85],
+    [150, 150],
+    [220, 220],
+    [20, 20],
+  ];
+  const picks = (holding: boolean, clip: (inner: Container, button: ButtonObject) => void) => {
+    const { stage, outer, inner } = nested();
+    const button = new ButtonObject();
+    button.object = { $display: button } as never;
+    button.upState = square(0, 0, 30);
+    inner.addChildAt(button, 1);
+    button.show();
+    button.hitTestState = holding ? outer : sprite(0, 0, 200);
+    clip(inner, button);
+    const names = new Map<unknown, string>([
+      [button, "button"],
+      [inner, "inner"],
+      [outer, "outer"],
+      [stage, "stage"],
+    ]);
+    return points.map(([x, y]) => {
+      const found = at(stage, x, y);
+      // Again, from the bounds the first pick kept.
+      equal(at(stage, x, y), found);
+      return names.get(found);
+    });
+  };
+  const scrolledInner = (inner: Container) => {
+    inner.scroll = { xMin: 0, yMin: 0, xMax: 40, yMax: 40 };
+  };
+  const scrolledButton = (_: Container, button: ButtonObject) => {
+    button.scroll = { xMin: 0, yMin: 0, xMax: 40, yMax: 40 };
+  };
+  const maskedInner = (inner: Container) => {
+    const mask = sprite(0, 0, 40);
+    inner.addChildAt(mask, 2);
+    inner.setMask(mask);
+  };
+  const maskedButton = (inner: Container, button: ButtonObject) => {
+    const mask = sprite(0, 0, 40);
+    inner.addChildAt(mask, 2);
+    button.setMask(mask);
+  };
+
+  for (const clip of [scrolledInner, scrolledButton, maskedInner, maskedButton]) {
+    const holding = picks(true, clip);
+    assert.deepEqual(holding, picks(false, clip), clip.name);
+    equal(holding[2], "outer");
+  }
 });

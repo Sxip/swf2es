@@ -457,9 +457,24 @@ export function hitsOwnLocal(
   return hit && !clippedAbove(d, probe) && !(clips && clippedByLayers(d, probe));
 }
 
+/**
+ * Whether a mask or a scroll on `d` or above it, or for the pointer's own
+ * pick (`clips`) a timeline's mask layer over it, leaves the probe out:
+ * what clips a button clips its hit test state, tested as its child, which
+ * a state that holds the button does not meet on its own way up.
+ */
+export function clippedAt(d: DisplayObject, probe: Probe, clips = false): boolean {
+  return clippedFrom(d, probe) || (clips && clippedByLayers(d, probe));
+}
+
 /** Whether a mask or a scroll above `d` leaves the probe out. */
 function clippedAbove(d: DisplayObject, probe: Probe): boolean {
-  for (let p = d.parent; p; p = p.parent) {
+  return clippedFrom(d.parent, probe);
+}
+
+/** Whether a mask or a scroll on `first` or above it leaves the probe out. */
+function clippedFrom(first: DisplayObject | null, probe: Probe): boolean {
+  for (let p = first; p; p = p.parent) {
     if (p.mask && !p.maskOf && !p.mask.encloses(p) && !inMask(p.mask, probe)) {
       return true;
     }
