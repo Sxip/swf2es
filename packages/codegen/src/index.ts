@@ -217,18 +217,24 @@ export type MoveAbort =
   | "refused"
   /** A call meanwhile could not be journaled, so the spare could not catch up. */
   | "unjournaled"
-  /** The domain was reset, recovered from a panic, or rebuilt in place meanwhile. */
+  /**
+   * The domain was reset, recovered from a panic, or rebuilt in place
+   * meanwhile; or a revival took the place of a move that only compacted
+   * (see reviveDomain).
+   */
   | "superseded";
 
 /**
- * compactStep's moves: started, completed, and given up by why; and of the
- * last one completed, the calls replayed into its spare after its rebuild,
- * and the bytes of its snapshot, which recovery keeps as its checkpoint.
+ * compactStep's moves: started, completed, and given up by why; the
+ * domains revived by those completed (see reviveDomain); and of the last
+ * one completed, the calls replayed into its spare after its rebuild, and
+ * the bytes of its snapshot, which recovery keeps as its checkpoint.
  */
 export interface MoveCounts {
   started: number;
   completed: number;
   aborted: Record<MoveAbort, number>;
+  revived: number;
   lastCaughtUp: number;
   lastSavedBytes: number;
 }
@@ -336,9 +342,19 @@ export interface Codegen {
    * ancestors, the first of them a child of a live domain: given all their
    * ABCs again by their indices, as they were added, their ABCs link as
    * they did, by one rebuild at most, and what they found holds. Throws if
-   * they cannot be.
+   * they cannot be. True once live.
+   *
+   * A rebuild of a large domain takes seconds, so `stepped`, a revival that
+   * needs one is made by a move into the spare instance instead, a part at
+   * a time as compactStep moves a domain to compact it, the domain staying
+   * evicted here until the spare takes this instance's place: then false,
+   * and compactStep carries the move on ("moving" until it is done), while
+   * the host goes on compiling elsewhere; isLive tells when it is live, and
+   * calling this again meanwhile returns false. A revival that needs no
+   * rebuild, or only a small one, is done at once, and so is one whose move
+   * was given up as failed, in place as without `stepped`.
    */
-  reviveDomain(appDomain: number, abcs: Map<number, Uint8Array>): void;
+  reviveDomain(appDomain: number, abcs: Map<number, Uint8Array>, stepped?: boolean): boolean;
   /** Record a definition an application domain has found; it holds for the ABCs added after. */
   found(definition: FoundDefinition): void;
   /**
@@ -579,6 +595,12 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
   interface Checkpoint {
     state: Uint8Array;
     abcs: Map<number, Uint8Array>;
+    /**
+     * Evicted domains the load revives before it rebuilds, a move's
+     * revivals (see Revival), and their ABCs' bytes: the rebuild then
+     * links them in their places, as a revival's rebuild here would.
+     */
+    revive?: { domains: number[]; abcs: Map<number, Uint8Array> };
   }
   let checkpoint: Checkpoint | null = null;
   const saveCheckpoint = (): Checkpoint => {
@@ -598,9 +620,16 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
     if (!loaded) {
       return false;
     }
-    for (const [index, abc] of saved.abcs) {
-      if (into.domainLoadAbc(index, abc) !== 0) {
+    for (const domain of saved.revive?.domains ?? []) {
+      if (into.domainLoadRevive(domain) !== 0) {
         return false;
+      }
+    }
+    for (const abcs of [saved.abcs, saved.revive?.abcs ?? []]) {
+      for (const [index, abc] of abcs) {
+        if (into.domainLoadAbc(index, abc) !== 0) {
+          return false;
+        }
       }
     }
     return into.domainLoadRebuild();
@@ -667,6 +696,7 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
     started: 0,
     completed: 0,
     aborted: { spare: 0, refused: 0, unjournaled: 0, superseded: 0 },
+    revived: 0,
     lastCaughtUp: 0,
     lastSavedBytes: 0,
   };
@@ -677,8 +707,25 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
   // same domain would likely fail the same way.
   let lettings = 0;
   let retryAt = 0;
+  // The revivals reviveDomain left to a move, in the order asked for, until
+  // a move made them, or the domain is no longer evicted here; one whose
+  // move was given up as failed is done in place when asked for again.
+  interface Revival {
+    appDomain: number;
+    abcs: Map<number, Uint8Array>;
+    failed: boolean;
+  }
+  const revivals: Revival[] = [];
+  // Whether the last spare could not be instantiated, so that a revival waiting for one is done in place.
+  let spareFailed = false;
   const abortMove = (why: MoveAbort) => {
     if (move !== null) {
+      if (why === "spare" || why === "refused") {
+        for (const r of move.revivals) {
+          r.failed = true;
+        }
+      }
+
       move = null;
       moves.aborted[why]++;
       if (why !== "superseded") {
@@ -697,9 +744,11 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
         (made) => {
           spare = made;
           making = false;
+          spareFailed = false;
         },
         () => {
           making = false;
+          spareFailed = true;
         },
       );
     }
@@ -769,8 +818,10 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
   // A move compactStep makes a part at a time: the spare it rebuilds in,
   // the snapshot it rebuilds, the calls journaled since, how many of those
   // the spare has replayed and where in one it is; the bytes of the ABCs
-  // revivals since restored in it, copied once; the saved ABCs not yet
-  // given to it; its phase; and the slices it has spent catching up.
+  // revivals since restored in it, copied once; the ABCs to give it, saved
+  // and revived, and how many it has been given; the revivals it makes,
+  // which its snapshot carries; its phase; and the slices it has spent
+  // catching up.
   interface Move {
     into: Bound;
     saved: Checkpoint;
@@ -779,7 +830,9 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
     /** Where in the log entry being replayed, a compile's, the spare is. */
     word: number;
     restored: Map<number, Uint8Array>;
-    abcs: IterableIterator<[number, Uint8Array]> | null;
+    abcs: [number, Uint8Array][];
+    given: number;
+    revivals: Revival[];
     phase: "load" | "abcs" | "rebuild" | "catch up";
     catchUp: number;
   }
@@ -790,8 +843,10 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
     let bytes = 0;
     if (checkpoint) {
       bytes += checkpoint.state.byteLength;
-      for (const abc of checkpoint.abcs.values()) {
-        bytes += abc.byteLength;
+      for (const abcs of [checkpoint.abcs, checkpoint.revive?.abcs ?? new Map()]) {
+        for (const abc of abcs.values()) {
+          bytes += abc.byteLength;
+        }
       }
     }
 
@@ -1039,10 +1094,10 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
   // snapshot of this instance, as a move by compact is, and never reading
   // this instance again, while the host goes on with it, each call it
   // makes journaled and replayed into the spare once the spare has rebuilt.
-  const startMove = (into: Bound): boolean => {
+  const startMove = (into: Bound, carried: Revival[] = []): boolean => {
     let saved: Checkpoint;
     try {
-      saved = saveCheckpoint();
+      saved = withRevivals(saveCheckpoint(), carried);
     } catch (error) {
       if (error instanceof CodegenOutOfMemory) {
         spare = into;
@@ -1061,12 +1116,33 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
       replayed: 0,
       word: 0,
       restored: new Map(),
-      abcs: null,
+      abcs: [],
+      given: 0,
+      revivals: carried,
       phase: "load",
       catchUp: 0,
     };
     moves.started++;
     return true;
+  };
+  // `saved` with `carried` revived by its load, their ABCs' bytes joined, each once.
+  const withRevivals = (saved: Checkpoint, carried: Revival[]): Checkpoint => {
+    if (!carried.length) {
+      return saved;
+    }
+
+    const domains = [...(saved.revive?.domains ?? [])];
+    const abcs = new Map(saved.revive?.abcs ?? []);
+    for (const r of carried) {
+      domains.push(r.appDomain);
+      for (const [index, bytes] of r.abcs) {
+        if (!abcs.has(index)) {
+          abcs.set(index, bytes);
+        }
+      }
+    }
+
+    return { state: saved.state, abcs: saved.abcs, revive: { domains, abcs } };
   };
   // The spare, rebuilt and caught up, takes this instance's place, as a
   // recovery's does, and the snapshot it rebuilt is the checkpoint, the
@@ -1074,11 +1150,21 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
   const swapMove = (m: Move) => {
     move = null;
     moves.completed++;
+    moves.revived += m.revivals.length;
+    for (const r of m.revivals) {
+      const at = revivals.indexOf(r);
+      if (at >= 0) {
+        revivals.splice(at, 1);
+      }
+    }
+
     const kept = m.entries.filter((entry) => journal.has(entry));
     moves.lastCaughtUp = kept.length;
     moves.lastSavedBytes = m.saved.state.length;
-    for (const abc of m.saved.abcs.values()) {
-      moves.lastSavedBytes += abc.length;
+    for (const abcs of [m.saved.abcs, m.saved.revive?.abcs ?? new Map()]) {
+      for (const abc of abcs.values()) {
+        moves.lastSavedBytes += abc.length;
+      }
     }
 
     journal.clear();
@@ -1121,13 +1207,20 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
             return "none";
           }
 
-          m.abcs = m.saved.abcs.entries();
+          for (const domain of m.saved.revive?.domains ?? []) {
+            if (into.domainLoadRevive(domain) !== 0) {
+              abortMove("refused");
+              return "none";
+            }
+          }
+
+          m.abcs = [...m.saved.abcs, ...(m.saved.revive?.abcs ?? [])];
           m.phase = "abcs";
           return "moving";
         case "abcs": {
-          const next = m.abcs?.next();
-          if (next && !next.done) {
-            if (into.domainLoadAbc(next.value[0], next.value[1]) !== 0) {
+          if (m.given < m.abcs.length) {
+            const [index, bytes] = m.abcs[m.given++];
+            if (into.domainLoadAbc(index, bytes) !== 0) {
               abortMove("refused");
               return "none";
             }
@@ -1135,7 +1228,7 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
             return "moving";
           }
 
-          m.abcs = null;
+          m.abcs = [];
           if (!into.domainLoadRebuild()) {
             abortMove("refused");
             return "none";
@@ -1262,6 +1355,129 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
     spare = null;
     return startMove(into) ? "moving" : "none";
   };
+  // The revivals left to a move whose domains are still evicted here, those
+  // revived otherwise or dropped since let go of; and the revivals waiting
+  // for a move, failed ones apart.
+  const waitingRevivals = (): Revival[] => {
+    for (let i = revivals.length - 1; i >= 0; i--) {
+      if (wasm.domainState(revivals[i].appDomain) !== 1) {
+        revivals.splice(i, 1);
+      }
+    }
+
+    return revivals.filter((r) => !r.failed && !move?.revivals.includes(r));
+  };
+  // Revivals waiting, given to the move under way while its spare has not
+  // begun to rebuild, as its load revives them; else, if it only compacts,
+  // the move is given up for one that revives as it compacts, as going on
+  // would cost its rest and then a rebuild; a revival meeting another past
+  // its load waits for the next move.
+  const scheduleRevivals = (waiting: Revival[]) => {
+    const m = move;
+    if (m === null || !waiting.length) {
+      return;
+    }
+
+    if (m.phase !== "load" && m.phase !== "abcs") {
+      if (!m.revivals.length) {
+        abortMove("superseded");
+      }
+
+      return;
+    }
+
+    const loaded = m.phase === "abcs";
+    const before = m.saved.revive?.abcs;
+    try {
+      for (const r of waiting) {
+        if (loaded && m.into.domainLoadRevive(r.appDomain) !== 0) {
+          r.failed = true;
+          abortMove("refused");
+          return;
+        }
+
+        m.revivals.push(r);
+      }
+    } catch (error) {
+      abortMove(
+        error instanceof CodegenPanic || error instanceof CodegenOutOfMemory ? "spare" : "refused",
+      );
+      return;
+    }
+
+    m.saved = withRevivals(m.saved, waiting);
+    if (loaded) {
+      for (const entry of m.saved.revive?.abcs ?? []) {
+        if (!before?.has(entry[0])) {
+          m.abcs.push(entry);
+        }
+      }
+    }
+  };
+  // A move that revives the domains waiting, and compacts as it does, once
+  // there is a spare to make it in; where none can be made, or the journal
+  // cannot catch one up, they are done in place when asked for again.
+  const beginRevival = (waiting: Revival[]): CompactProgress => {
+    const fail = (): CompactProgress => {
+      for (const r of waiting) {
+        r.failed = true;
+      }
+
+      return "none";
+    };
+    if (!replayable) {
+      return fail();
+    }
+
+    const into = spare;
+    if (into === null) {
+      if (spareFailed && !making) {
+        spareFailed = false;
+        return fail();
+      }
+
+      prepare();
+      return "moving";
+    }
+
+    spare = null;
+    return startMove(into, waiting) ? "moving" : fail();
+  };
+  // The ABCs of evicted domain `appDomain` and its evicted ancestors, the
+  // first a child of a live one, among `abcs`, copied: each must be there,
+  // else the revival throws, as reviveDomain does when it cannot revive.
+  const revivalAbcs = (appDomain: number, abcs: Map<number, Uint8Array>) => {
+    const chain = new Set<number>();
+    let top = appDomain;
+    for (let d = appDomain; d > 0 && wasm.domainState(d) === 1; d = wasm.domainParent(d)) {
+      chain.add(d);
+      top = d;
+    }
+
+    let missing = false;
+    const owned = new Map<number, Uint8Array>();
+    for (let index = 0; index < abcDomains.length; index++) {
+      if (chain.has(abcDomains[index])) {
+        const bytes = abcs.get(index);
+        if (bytes === undefined) {
+          missing = true;
+        } else {
+          owned.set(index, new Uint8Array(bytes));
+        }
+      }
+    }
+
+    if (missing || wasm.domainState(wasm.domainParent(top)) !== 0) {
+      throw new Error(
+        `application domain ${appDomain}: not evicted, its parent not live, or an ABC of it not given`,
+      );
+    }
+
+    return owned;
+  };
+  // Whether the domain is large enough that a revival's rebuild goes to a move rather than block.
+  const revivalSteps = () =>
+    replayable && !moveRefused && Number(wasm.domainUsage().split(" ")[0]) >= IN_PLACE_Live;
   // Whether the domain was lost to a panic recovery could not undo (see fresh).
   let lost = false;
   const api: Codegen = {
@@ -1276,6 +1492,7 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
     reset(version = API_VERSION) {
       checkApiVersion(version);
       abortMove("superseded");
+      revivals.length = 0;
       moveRefused = false;
       retryAt = 0;
       wasm.domainReset(version);
@@ -1408,9 +1625,11 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
       return wasm.domainCompact(true) && rebuild(wasm, null, true);
     },
     compactStep(deadline) {
+      const waiting = waitingRevivals();
+      scheduleRevivals(waiting);
       let m = move;
       if (m === null) {
-        const begun = beginCompaction();
+        const begun = waiting.length ? beginRevival(waiting) : beginCompaction();
         if (begun !== "moving" || move === null) {
           return begun;
         }
@@ -1454,7 +1673,42 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
     isLive(appDomain) {
       return wasm.domainState(appDomain) === 0;
     },
-    reviveDomain(appDomain, abcs) {
+    reviveDomain(appDomain, abcs, stepped = false) {
+      // A revival left to a move already, of this domain or a descendant,
+      // which revives it too.
+      const queued = revivals.find((r) => inChain(appDomain, r.appDomain));
+      if (stepped && queued !== undefined && !queued.failed && replayable) {
+        return false;
+      }
+
+      // One the move under way makes, finished here, as compact finishes it;
+      // a revival given up is done in place below.
+      const m = move;
+      if (queued !== undefined && m?.revivals.includes(queued)) {
+        let progress = moveUnit(m);
+        while (progress === "moving") {
+          progress = moveUnit(m);
+        }
+
+        if (wasm.domainState(appDomain) === 0) {
+          return true;
+        }
+      }
+
+      if (queued !== undefined && revivals.includes(queued)) {
+        revivals.splice(revivals.indexOf(queued), 1);
+      }
+
+      if (
+        stepped &&
+        queued === undefined &&
+        wasm.domainReviveNeeds(appDomain) === 1 &&
+        revivalSteps()
+      ) {
+        revivals.push({ appDomain, abcs: revivalAbcs(appDomain, abcs), failed: false });
+        return false;
+      }
+
       // A move's spare lets go of the ABCs of the domains evicted before its
       // snapshot, and before any rebuild a replayed revival makes in it,
       // which this instance may still hold: restores journaled before the
@@ -1519,6 +1773,8 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
           `application domain ${appDomain}: not evicted, its parent not live, or an ABC of it not given`,
         );
       }
+
+      return true;
     },
     found({ domain, nsKind, uri, name, abc, asType }) {
       wasm.domainFound(domain, nsKind, uri, name, abc, asType);

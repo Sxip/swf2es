@@ -562,3 +562,263 @@ test("compact finishes a move compactStep has under way", async (t) => {
   assert.ok(c.memoryBytes() < memory, "the domain moved to a smaller instance");
   assert.deepEqual(outcome(c, d.added), await twin(5));
 });
+
+// Codegen.reviveDomain stepped: a revival that needs a rebuild of a large
+// domain is made by a move, as compactStep compacts, rather than block.
+
+/** setUp's domain with playerglobal kept live three times, so that its live weight is over IN_PLACE_Live. */
+function setUpLarge(c: Codegen) {
+  const d = setUp(c);
+  for (let i = 0; i < 3; i++) {
+    assert.equal(c.add(playerglobalLibrary, true, d.kept), 0);
+    d.added++;
+  }
+
+  return { ...d, made: [] as number[] };
+}
+
+/** The evicted child's ABC, as the host gives it back. */
+const evictedAbcs = () => new Map([[3, script([0x24, 7, 0x48])]]);
+
+/** call's calls but those that evict or revive setUp's evicted child. */
+function elsewhere(c: Codegen, d: Domain & { made: number[] }, i: number): void {
+  if (i % 7 !== 2) {
+    call(c, d, i);
+  }
+}
+
+/**
+ * A compaction, moved in one call by compact, that lets go of the evicted
+ * domains' ABCs, so that reviving them needs a rebuild; then a spare made
+ * for the next move, with no compaction wanted.
+ */
+async function letGo(state: ReturnType<typeof instrument>, c: Codegen): Promise<void> {
+  state.want = "move";
+  c.compact();
+  await spareMade();
+  assert.equal(c.compact(), true);
+  state.want = "no";
+  assert.equal(c.compactStep(NO_TIME), "none");
+  await spareMade();
+}
+
+/**
+ * A large domain whose evicted child a compaction let go of; and a
+ * compiler that never compacted, given the same calls.
+ */
+async function staleChild(t: Parameters<typeof instrument>[0]) {
+  const state = instrument(t);
+  const c = await createCodegen(module);
+  const twinned = await createCodegen(module);
+  const d = setUpLarge(c);
+  const e = setUpLarge(twinned);
+  assert.ok(c.usage().live > 4 << 20, `live ${c.usage().live}`);
+  await letGo(state, c);
+  return { state, c, twinned, d, e };
+}
+
+test("a stepped revival that needs a rebuild moves, the domain evicted until the swap", async (t) => {
+  const { c, twinned, d, e } = await staleChild(t);
+  assert.equal(c.reviveDomain(d.evicted, evictedAbcs(), true), false);
+  assert.equal(c.isLive(d.evicted), false);
+  // Asked again while it moves: still under way.
+  assert.equal(c.reviveDomain(d.evicted, evictedAbcs(), true), false);
+  assert.equal(twinned.reviveDomain(e.evicted, evictedAbcs()), true);
+  let calls = 0;
+  let parts = 0;
+  let progress = "moving";
+  while (progress === "moving") {
+    progress = c.compactStep(NO_TIME);
+    if (++parts % 3 === 0 && calls < 40) {
+      elsewhere(c, d, calls);
+      elsewhere(twinned, e, calls++);
+    }
+  }
+
+  assert.equal(progress, "done");
+  assert.ok(parts > 10, `${parts} parts`);
+  assert.equal(c.isLive(d.evicted), true);
+  const usage = c.usage();
+  assert.equal(usage.moves.completed, 1);
+  assert.equal(usage.moves.revived, 1);
+  assert.deepEqual(usage.moves.aborted, NO_ABORTS);
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+  // Recovery from the move's checkpoint, which revives as its load did.
+  assert.equal(c.add(PANIC), 1107);
+  assert.equal(twinned.add(PANIC), 1107);
+  assert.equal(c.isLive(d.evicted), true);
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+});
+
+test("a stepped revival of a small domain, or of one with no rebuild since, is done at once", async (t) => {
+  const state = instrument(t);
+  const c = await createCodegen(module);
+  const d = setUp(c);
+  assert.equal(c.reviveDomain(d.evicted, evictedAbcs(), true), true);
+  c.evictDomain(d.evicted);
+  await letGo(state, c);
+  assert.ok(c.usage().live < 4 << 20, `live ${c.usage().live}`);
+  assert.equal(c.reviveDomain(d.evicted, evictedAbcs(), true), true);
+  assert.equal(c.usage().moves.started, 0);
+});
+
+test("a stepped revival without its ABCs, or of a domain not evicted, throws as reviveDomain does", async (t) => {
+  const { c, d } = await staleChild(t);
+  assert.throws(() => c.reviveDomain(d.evicted, new Map(), true), /not given/);
+  assert.throws(() => c.reviveDomain(d.kept, new Map(), true), /not evicted/);
+  assert.equal(c.reviveDomain(d.evicted, evictedAbcs(), true), false);
+});
+
+test("a stepped revival joins a compaction move whose spare has not begun to rebuild", async (t) => {
+  const { state, c, twinned, d, e } = await staleChild(t);
+  state.want = "move";
+  await startMove(c);
+  assert.equal(c.reviveDomain(d.evicted, evictedAbcs(), true), false);
+  twinned.reviveDomain(e.evicted, evictedAbcs());
+  assert.equal(finish(c), "done");
+  const usage = c.usage();
+  assert.equal(usage.moves.started, 1);
+  assert.equal(usage.moves.revived, 1);
+  assert.deepEqual(usage.moves.aborted, NO_ABORTS);
+  assert.equal(c.isLive(d.evicted), true);
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+});
+
+test("a stepped revival takes the place of a compaction move already rebuilding", async (t) => {
+  const { state, c, twinned, d, e } = await staleChild(t);
+  state.want = "move";
+  await startMove(c);
+  for (let i = 0; i < 40; i++) {
+    c.compactStep(NO_TIME);
+  }
+
+  assert.equal(c.reviveDomain(d.evicted, evictedAbcs(), true), false);
+  twinned.reviveDomain(e.evicted, evictedAbcs());
+  let progress = c.compactStep(NO_TIME);
+  assert.equal(c.usage().moves.aborted.superseded, 1);
+  for (let tries = 0; progress === "moving" && c.usage().moves.started < 2; tries++) {
+    assert.ok(tries < 10, "no revival move started");
+    await spareMade();
+    progress = c.compactStep(NO_TIME);
+  }
+
+  assert.equal(finish(c), "done");
+  assert.equal(c.usage().moves.revived, 1);
+  assert.equal(c.isLive(d.evicted), true);
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+});
+
+test("a stepped revival of a domain's ancestor is under way with the domain's", async (t) => {
+  const state = instrument(t);
+  const c = await createCodegen(module);
+  const twinned = await createCodegen(module);
+  const runs = [c, twinned].map((g) => {
+    const d = setUpLarge(g);
+    // A child of the evicted domain, evicted with it.
+    assert.equal(g.reviveDomain(d.evicted, evictedAbcs()), true);
+    const child = g.childDomain(d.evicted);
+    assert.equal(g.add(script([0x24, 5, 0x48]), false, child), 0);
+    g.compileModule([], d.added);
+    g.evictDomain(d.evicted);
+    return { ...d, child, index: d.added++ };
+  });
+  const [d, e] = runs;
+  await letGo(state, c);
+  const both = new Map([...evictedAbcs(), [d.index, script([0x24, 5, 0x48])]]);
+  assert.equal(c.reviveDomain(d.child, both, true), false);
+  assert.equal(c.reviveDomain(d.evicted, evictedAbcs(), true), false);
+  assert.equal(twinned.reviveDomain(e.child, both), true);
+  assert.equal(finish(c), "done");
+  assert.equal(c.isLive(d.child) && c.isLive(d.evicted), true);
+  assert.equal(c.usage().moves.revived, 1);
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+});
+
+test("a stepped revival whose move fails is done in place when asked again", async (t) => {
+  const { state, c, twinned, d, e } = await staleChild(t);
+  // The spare after the one compact's move made the compiling instance (0 and 1 the compilers).
+  state.fault = { instance: 3, name: "domainRebuildStep", kind: "panic", skip: 5 };
+  assert.equal(c.reviveDomain(d.evicted, evictedAbcs(), true), false);
+  twinned.reviveDomain(e.evicted, evictedAbcs());
+  assert.equal(finish(c), "none");
+  assert.equal(state.fault, null, "the fault was injected");
+  assert.equal(c.usage().moves.aborted.spare, 1);
+  assert.equal(c.isLive(d.evicted), false);
+  assert.equal(c.reviveDomain(d.evicted, evictedAbcs(), true), true);
+  assert.equal(c.isLive(d.evicted), true);
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+});
+
+test("a revival without stepped finishes the move a stepped one started", async (t) => {
+  const { c, twinned, d, e } = await staleChild(t);
+  assert.equal(c.reviveDomain(d.evicted, evictedAbcs(), true), false);
+  await startMove(c);
+  c.compactStep(NO_TIME);
+  assert.equal(c.reviveDomain(d.evicted, evictedAbcs()), true);
+  assert.equal(c.usage().moves.completed, 1);
+  assert.equal(c.usage().moves.revived, 1);
+  twinned.reviveDomain(e.evicted, evictedAbcs());
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+});
+
+test("a reset forgets the revivals under way", async (t) => {
+  const { c, d } = await staleChild(t);
+  assert.equal(c.reviveDomain(d.evicted, evictedAbcs(), true), false);
+  c.reset();
+  assert.equal(c.compactStep(NO_TIME), "none");
+});
+
+test("a recovery from a panic during a revival's move keeps the revival, which moves again", async (t) => {
+  const { c, twinned, d, e } = await staleChild(t);
+  assert.equal(c.reviveDomain(d.evicted, evictedAbcs(), true), false);
+  await startMove(c);
+  for (let i = 0; i < 5; i++) {
+    c.compactStep(NO_TIME);
+  }
+
+  assert.equal(c.add(PANIC), 1107);
+  assert.equal(twinned.add(PANIC), 1107);
+  assert.equal(c.usage().moves.aborted.superseded, 1);
+  assert.equal(c.isLive(d.evicted), false);
+  await startMove(c);
+  assert.equal(finish(c), "done");
+  assert.equal(c.isLive(d.evicted), true);
+  assert.equal(c.usage().moves.revived, 1);
+  twinned.reviveDomain(e.evicted, evictedAbcs());
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+});
+
+test("a revival meeting a revival's move past its load moves next", async (t) => {
+  const state = instrument(t);
+  const c = await createCodegen(module);
+  const twinned = await createCodegen(module);
+  const runs = [c, twinned].map((g) => {
+    const d = setUpLarge(g);
+    const other = g.childDomain(0);
+    assert.equal(g.add(script([0x24, 6, 0x48]), false, other), 0);
+    g.compileModule([], d.added);
+    g.evictDomain(other);
+    return { ...d, other, index: d.added++ };
+  });
+  const [d, e] = runs;
+  await letGo(state, c);
+  const otherAbcs = () => new Map([[d.index, script([0x24, 6, 0x48])]]);
+  assert.equal(c.reviveDomain(d.evicted, evictedAbcs(), true), false);
+  await startMove(c);
+  for (let i = 0; i < 20; i++) {
+    c.compactStep(NO_TIME);
+  }
+
+  assert.equal(c.reviveDomain(d.other, otherAbcs(), true), false);
+  assert.equal(finish(c), "done");
+  assert.equal(c.isLive(d.evicted), true);
+  assert.equal(c.isLive(d.other), false);
+  await startMove(c);
+  assert.equal(finish(c), "done");
+  assert.equal(c.isLive(d.other), true);
+  assert.equal(c.usage().moves.revived, 2);
+  assert.deepEqual(c.usage().moves.aborted, NO_ABORTS);
+  twinned.reviveDomain(e.evicted, evictedAbcs());
+  twinned.reviveDomain(e.other, otherAbcs());
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+});

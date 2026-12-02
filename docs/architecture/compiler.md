@@ -100,7 +100,20 @@ three, with the same VerifyError numbers:
    revived (`reviveDomain`) with its evicted ancestors, the first a child
    of a live domain, given their ABCs again if a rebuild let go of them:
    one rebuild links them in their places, their log done again with
-   them. `reset` counts an epoch, which `dropDomain` checks, so that a
+   them. That rebuild, needed once any rebuild has been since they were
+   evicted, links every live ABC again, as long as a compaction's, so a
+   host that goes on meanwhile asks for it `stepped`: a large domain is
+   then revived by a move, as `compactStep` compacts, whose spare loads
+   the snapshot with the evicted domains made live and their ABCs given
+   (`domainLoadRevive`), so that its one rebuild revives and compacts at
+   once; the domain stays evicted in the old instance until the swap,
+   `isLive` telling when it is live, and the snapshot carries the
+   revival, so recovery's checkpoint revives it too. A move that only
+   compacts takes the revival into its load if its spare has not begun
+   to rebuild, and is given up for one that revives otherwise; a revival
+   whose move fails is done in place when asked for again, as is one of
+   a small domain (under 4 MB of live weight) or one that needs no
+   rebuild. `reset` counts an epoch, which `dropDomain` checks, so that a
    drop meant for a domain of before a reset does nothing.
 3. **Verifying a method**, when it is first compiled: its signature's types
    and its bytecode.
