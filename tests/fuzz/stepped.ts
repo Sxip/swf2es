@@ -8,6 +8,8 @@
 // a revival finished at once; B, the reference, never compacts and
 // revives in place the moment A's revival lands. Every domain's liveness,
 // and every live ABC's module, must be B's, and no move may be refused.
+// Each seed gives a move's spare parts of its own size, down to a body a
+// part, so that the verifications its catch-up replays are cut anywhere.
 //
 //   node tests/fuzz/stepped.ts [seeds, 3] [first seed, 1] [steps, 200]
 //   (VERBOSE=1)
@@ -47,6 +49,11 @@ let r = rng(1);
 // A compaction is wanted, a move, at random while A's compactStep asks;
 // never in place, nor by B, which compactStep never asks.
 let compacting = false;
+// The garbage a part of a move makes, the seed's (0 for the host's own), and
+// the parts of verifications catch-up replayed after their first.
+const BUDGETS = [0, 1, 64, 4096];
+let budget = 0;
+let verifyParts = 0;
 const module = await testingModule(TESTED);
 const instantiate = WebAssembly.instantiate;
 WebAssembly.instantiate = (async (source: WebAssembly.Module, imports: object) => {
@@ -56,6 +63,11 @@ WebAssembly.instantiate = (async (source: WebAssembly.Module, imports: object) =
   const exports: Record<string, unknown> = { ...instance.exports };
   exports.domainWantsCompact = (want: number) =>
     want === 3 || (want === 2 && compacting && r() < 0.5) ? 1 : 0;
+  exports.domainRebuildBudget = (bytes: number) => raw.domainRebuildBudget(budget || bytes);
+  exports.replayEntryStep = () => {
+    verifyParts++;
+    return raw.replayEntryStep();
+  };
   return { exports };
 }) as typeof WebAssembly.instantiate;
 
@@ -88,6 +100,7 @@ const outcome = <T>(call: () => T): { value?: T; error?: string } => {
 
 async function run(seed: number): Promise<{ moves: number; revived: number; stepped: number }> {
   r = rng(seed);
+  budget = BUDGETS[seed % BUDGETS.length];
   const below = (n: number) => Math.floor(r() * n);
   const pick = <T>(list: T[]) => list[below(list.length)];
   const a: Codegen = await createCodegen(module);
@@ -319,8 +332,9 @@ for (let seed = first; seed < first + seeds; seed++) {
 
 console.log(
   `stepped: ${seeds} seeds from ${first}, ${steps} steps each: ${total.revived} revivals, ` +
-    `${total.stepped} left to a move, ${total.moves} made by one, ${failures} failures`,
+    `${total.stepped} left to a move, ${total.moves} made by one, ` +
+    `${verifyParts} parts of verifications replayed, ${failures} failures`,
 );
-if (failures > 0 || total.moves === 0) {
+if (failures > 0 || total.moves === 0 || (seeds >= BUDGETS.length && verifyParts === 0)) {
   process.exitCode = 1;
 }

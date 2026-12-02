@@ -40,6 +40,8 @@ pub const domainLogMark = context.domainLogMark;
 pub const domainLogSince = context.domainLogSince;
 pub const journalBytes = context.journalBytes;
 pub const replayEntry = context.replayEntry;
+pub const replayEntryStepped = context.replayEntryStepped;
+pub const replayEntryStep = context.replayEntryStep;
 pub const domainReplay = context.domainReplay;
 pub const leaveRebuild = rebuilds.leaveRebuild;
 pub const domainCompact = rebuilds.domainCompact;
@@ -120,6 +122,7 @@ pub fn callStarts() void {
 
 /// The domain given back, as when the module starts, for the tests.
 pub fn release() void {
+    context.dropReplaying();
     forgetModules();
     forgetVerified();
     dropRebuild();
@@ -184,6 +187,7 @@ pub fn domainAdd(bytes: []const u8, builtin: bool, appDomain: i32) Allocator.Err
 pub fn domainChild(parent: i32) Allocator.Error!i32 {
     // A rebuild under way shares the domain tree this grows.
     leaveRebuild();
+    context.dropReplaying();
     if (!isLive(try domain(), parent)) {
         return -1;
     }

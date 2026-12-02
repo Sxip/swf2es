@@ -299,9 +299,10 @@ export interface Codegen {
   /**
    * compact a part at a time, for a host that goes on compiling meanwhile:
    * a move into the spare instance is snapshotted, loaded and rebuilt there
-   * while `deadline.timeRemaining()` is above 0 (one part at least), the
-   * calls made meanwhile replayed into it, and it takes this instance's
-   * place once it has caught up. "moving" while some is left, to be called
+   * while `deadline.timeRemaining()` is above 0 (one part at least, and
+   * 50 ms of a catch-up the host keeps outrunning), the calls made
+   * meanwhile replayed into it, and it takes this instance's place once
+   * it has caught up. "moving" while some is left, to be called
    * again; "done" once a rebuild finished in this call; "none" if none was
    * due, or the move was given up, the domain left as it was. Only a small
    * domain is rebuilt in place, in one call; a larger one moves.
@@ -820,7 +821,8 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
   }
   // A move compactStep makes a part at a time: the spare it rebuilds in,
   // the snapshot it rebuilds, the calls journaled since, how many of those
-  // the spare has replayed and where in one it is; the bytes of the ABCs
+  // the spare has replayed, where in one it is and whether a verification
+  // there is under way, a part at a time; the bytes of the ABCs
   // revivals since restored in it, copied once; the ABCs to give it, saved
   // and revived, and how many it has been given; the revivals it makes,
   // which its snapshot carries; its phase; and the slices it has spent
@@ -832,6 +834,8 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
     replayed: number;
     /** Where in the log entry being replayed, a compile's, the spare is. */
     word: number;
+    /** Whether the spare is verifying the ABC of the entry at `word` a part at a time (replayEntryStep). */
+    verifying: boolean;
     restored: Map<number, Uint8Array>;
     abcs: [number, Uint8Array][];
     given: number;
@@ -876,8 +880,6 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
   };
   const restores = new Map<number, Entry>();
   const abcDomains: number[] = [];
-  // Each ABC's length, by its index, which a replay of its verification takes time in proportion to.
-  const abcLengths: number[] = [];
   let replayable = true;
   const journaled = (entry: Entry, owner = 0) => {
     const id = owner | 0;
@@ -1119,7 +1121,8 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
       throw error;
     }
 
-    // Parts that block the host for little: a part's time is its garbage's, but for one large method's verification.
+    // Parts that block the host for little, the rebuild's and catch-up's verifications alike: a
+    // part's time is its garbage's, but for one large method's verification.
     into.domainRebuildBudget(MOVE_PartBudget);
     move = {
       into,
@@ -1127,6 +1130,7 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
       entries: [],
       replayed: 0,
       word: 0,
+      verifying: false,
       restored: new Map(),
       abcs: [],
       given: 0,
@@ -1327,6 +1331,7 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
           // forgetDropped), but one half replayed is finished.
           while (
             m.word === 0 &&
+            !m.verifying &&
             m.replayed < m.entries.length &&
             !journal.has(m.entries[m.replayed])
           ) {
@@ -1349,14 +1354,24 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
             return "done";
           }
 
-          // A compile's log a log entry a part, a run of them taking long.
+          // A compile's log a log entry a part, a run of them taking long,
+          // and a verification, as long as the compile's, a part of about a
+          // rebuild's part at a time, the entries after it waiting.
           const entry = m.entries[m.replayed];
           if (entry.kind === "log") {
             const w = entry.words;
             const i = m.word;
-            if (!into.replayEntry(w[i], w[i + 1], w[i + 2], w[i + 3])) {
+            const step = m.verifying
+              ? into.replayEntryStep()
+              : into.replayEntryStepped(w[i], w[i + 1], w[i + 2], w[i + 3]);
+            if (step < 0) {
               abortMove("refused");
               return "none";
+            }
+
+            m.verifying = step === 0;
+            if (m.verifying) {
+              return "moving";
             }
 
             m.word = i + 4 < w.length ? i + 4 : 0;
@@ -1385,19 +1400,11 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
     }
   };
   // Whether the move's next part replays a call that takes long in one:
-  // a compile's verification of a large ABC, as long as the compile
-  // verified it for, or the add of a large ABC, which parses and links it.
+  // the add of a large ABC, which parses and links it. A compile's
+  // verification is replayed a part at a time.
   const longNext = (m: Move) => {
     const entry = m.phase === "catch up" ? m.entries[m.replayed] : undefined;
-    if (entry?.kind === "add") {
-      return entry.abc.length > LARGE_Add;
-    }
-
-    return (
-      entry?.kind === "log" &&
-      entry.words[m.word] === LOG_Verify &&
-      (abcLengths[entry.words[m.word + 1]] ?? 0) > LARGE_Verify
-    );
+    return entry?.kind === "add" && entry.abc.length > LARGE_Add;
   };
   // What compactStep starts, as compact decides, but that a large domain
   // moves rather than rebuild in place, which would take one call.
@@ -1642,7 +1649,6 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
       journal.clear();
       restores.clear();
       abcDomains.length = 0;
-      abcLengths.length = 0;
       replayable = true;
       checkpoint = null;
     },
@@ -1659,7 +1665,6 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
       if (error === 0 || wasm.lastAddLinked()) {
         if (error === 0) {
           abcDomains.push(appDomain);
-          abcLengths.push(bytes.length);
         }
         journaled(
           {
@@ -1775,24 +1780,23 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
       }
 
       // Catch-up chases what the host goes on doing. Past CATCH_UP_Slices
-      // slices it goes on CATCH_UP_Overrun past the deadline, a long part
-      // still starting a slice of its own; past twice as many, it finishes
-      // in this slice, which has only what came in since the last to
-      // replay (a revival's rebuild still a part at a time).
+      // slices, a slice whose deadline is sooner goes on until
+      // CATCH_UP_Overrun from its start, so a busy page's short slices
+      // catch up as an idle page's do, a long part still starting a slice
+      // of its own. Never longer: replaying a compile costs no more than
+      // the compile did, so catch-up falls behind only while the host
+      // spends more of its time compiling than that, and catches up once
+      // its loads pause, rather than block for all it is behind by.
       let slices = 0;
       if (m.phase === "catch up") {
         slices = ++m.catchUp;
       }
 
+      const start = deadline.timeRemaining();
       for (;;) {
         const progress = moveUnit(m);
         if (progress !== "moving") {
           return progress;
-        }
-
-        const catchingUp = m.phase === "catch up";
-        if (catchingUp && slices > CATCH_UP_Slices * 2) {
-          continue;
         }
 
         // A part that takes long in one call starts a slice of its own,
@@ -1801,8 +1805,9 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
           return "moving";
         }
 
-        const overrun = catchingUp && slices > CATCH_UP_Slices ? CATCH_UP_Overrun : 0;
-        if (deadline.timeRemaining() <= -overrun) {
+        const left = deadline.timeRemaining();
+        const overrun = m.phase === "catch up" && slices > CATCH_UP_Slices;
+        if (left <= 0 && (!overrun || left <= start - CATCH_UP_Overrun)) {
           return "moving";
         }
       }
@@ -2179,18 +2184,11 @@ const IN_PLACE_Live = 4 << 20;
 // The weight of an ABC's byte a revival links again, before its compiles:
 // the compiler's own ABC_Weight (zig/src/avm2/link/domain.zig).
 const REVIVED_Weight = 3;
-/** A compile's log entry that verified an ABC: LogKind.verify (avm2/link/domain.zig). */
-const LOG_Verify = 4;
-/**
- * The length of an ABC whose verification, replayed, starts a slice of its
- * own: some 20 ms of it on real content, 750 ms for 2.3 MB.
- */
-const LARGE_Verify = 64 << 10;
-/** The garbage a part of a move's rebuild makes at most (domainRebuildBudget). */
+/** The garbage a part of a move's rebuild, and of a verification its catch-up replays, makes at most (domainRebuildBudget). */
 const MOVE_PartBudget = 256 << 10;
 /** The slices compactStep catches a move up in before it goes on past their deadlines (see compactStep). */
 const CATCH_UP_Slices = 32;
-/** How far past its deadline a slice catches up after CATCH_UP_Slices, in milliseconds. */
+/** How long a slice catches up for at least after CATCH_UP_Slices, from its start, in milliseconds. */
 const CATCH_UP_Overrun = 50;
 /** The length of an ABC whose add, replayed, starts a slice of its own: some 4 ms of parsing and linking. */
 const LARGE_Add = 256 << 10;

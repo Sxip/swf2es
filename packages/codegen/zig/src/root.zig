@@ -323,6 +323,20 @@ pub export fn replayEntry(kind: u32, index: u32, a: u32, b: u32) bool {
     return orFailed(bool, avm2.replayEntry(kind, index, a, b));
 }
 
+pub export fn replayEntryStepped(kind: u32, index: u32, a: u32, b: u32) i32 {
+    return avm2.replayEntryStepped(kind, index, a, b) catch |err| {
+        _ = fail(err);
+        return -1;
+    };
+}
+
+pub export fn replayEntryStep() i32 {
+    return avm2.replayEntryStep() catch |err| {
+        _ = fail(err);
+        return -1;
+    };
+}
+
 pub export fn abandonRebuild() void {
     avm2.leaveRebuild();
 }

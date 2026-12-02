@@ -16,6 +16,7 @@ const Output = output.Output;
 const ModuleEmitter = @import("../avm2/emit/module.zig").ModuleEmitter;
 const compile = @import("../compile.zig");
 const rebuilds = @import("rebuild.zig");
+const context = @import("context.zig");
 const PART_BUDGET = compile.PART_BUDGET;
 const abcIndex = compile.abcIndex;
 const arena = compile.arena;
@@ -39,9 +40,10 @@ var verified: ?[]i32 = null;
 var verified_index: u32 = 0;
 var verified_domain: ?*const Domain = null;
 
-/// Leave the module being written a part at a time, as the domain changes
-/// under it; its rows are weighed to its ABC as a finished module's are
-/// (compile.ts tells what it leaves fixed in the domain).
+/// Leave the module being written a part at a time, and a verification
+/// replayed a part at a time, as the domain changes under them; their rows
+/// are weighed to their ABCs as finished ones' are (compile.ts tells what
+/// a module leaves fixed in the domain).
 pub fn abandon() void {
     if (pending != null) {
         if (compile.current) |box| {
@@ -51,6 +53,7 @@ pub fn abandon() void {
         pending = null;
     }
 
+    context.dropReplaying();
     leaveRebuild();
 }
 

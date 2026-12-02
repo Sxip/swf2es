@@ -4,6 +4,7 @@
 // replay without compiling.
 const std = @import("std");
 const Allocator = std.mem.Allocator;
+const memory = @import("../memory.zig");
 const parseI32 = @import("../parse.zig").parseI32;
 const domain_ = @import("../avm2/link/domain.zig");
 const Domain = domain_.Domain;
@@ -14,6 +15,7 @@ const Output = output.Output;
 const traits_ = @import("../avm2/link/traits.zig");
 const compile = @import("../compile.zig");
 const modules = @import("modules.zig");
+const rebuilds = @import("rebuild.zig");
 const abandon = modules.abandon;
 const abcIndex = compile.abcIndex;
 const changed = compile.changed;
@@ -373,6 +375,7 @@ pub fn journalBytes(gpa: Allocator, mark: u32) Allocator.Error!?[]const u8 {
 }
 
 pub fn replayEntry(kind: u32, index: u32, a: u32, b: u32) Allocator.Error!bool {
+    dropReplaying();
     const dom = try domain();
     if (kind > @backingInt(domain_.LogKind.verify) or index >= dom.abcs.len or !dom.isLive(index)) {
         return false;
@@ -386,6 +389,99 @@ fn replayOne(dom: *Domain, kind: domain_.LogKind, index: u32, a: u32, b: u32) Al
     const ok = try replayed(dom, kind, index, a, b);
     lifetime.weigh(dom, index, rows);
     return ok;
+}
+
+/// A verification replayEntryStepped replays a part at a time, as the
+/// rebuild and a module written in parts run theirs: the verifier, its
+/// results and queue in an arena that outlasts the call, its ABC, and the
+/// domain's rows before it, weighed to the ABC once it is done, as
+/// replayOne weighs them.
+const Replaying = struct {
+    verifier: code.Verifier,
+    arena: memory.Arena,
+    index: u32,
+    rows: u64,
+};
+var replaying: ?*Replaying = null;
+
+/// Entry `kind` of ABC `index` done again as replayEntry does it, but a
+/// verification, which takes as long as the compile that logged it did,
+/// a part at a time, each part a Change of its own and about as much
+/// code as a stepped rebuild's part verifies (domainRebuildBudget): 1 if
+/// done, 0 if replayEntryStep is to go on with it, -1 where replayEntry
+/// would return false. The parts verify what one call would, in its
+/// order, however they are cut, so the domain ends as replayEntry leaves
+/// it; nothing else may change the domain in between, and whatever does
+/// leaves the verification where it got to (see dropReplaying).
+pub fn replayEntryStepped(kind: u32, index: u32, a: u32, b: u32) Allocator.Error!i32 {
+    if (kind != @backingInt(domain_.LogKind.verify)) {
+        return if (try replayEntry(kind, index, a, b)) 1 else -1;
+    }
+
+    dropReplaying();
+    const dom = try domain();
+    if (index >= dom.abcs.len or !dom.isLive(index)) {
+        return -1;
+    }
+
+    const pages = memory.pages().allocator();
+    const r = try pages.create(Replaying);
+    r.* = .{ .verifier = undefined, .arena = .init(pages), .index = index, .rows = dom.rows() };
+    changed(startReplaying, .{r}) catch |err| {
+        r.arena.deinit();
+        pages.destroy(r);
+        return err;
+    };
+    replaying = r;
+    return replayEntryStep();
+}
+
+fn startReplaying(dom: *Domain, r: *Replaying) Allocator.Error!void {
+    r.verifier = try code.Verifier.init(dom, r.arena.allocator(), r.index);
+}
+
+/// The next part of the verification replayEntryStepped started: 1 once
+/// done, 0 while some is left, -1 if none is under way. Running out of
+/// memory gives back the part and leaves the rest, the parts before it
+/// weighed as dropReplaying weighs them.
+pub fn replayEntryStep() Allocator.Error!i32 {
+    const r = replaying orelse return -1;
+    const budget = @max(rebuilds.steppedBudget(compile.part_budget) / code.VERIFY_COST, 1);
+    const done = changed(stepReplaying, .{ r, budget }) catch |err| {
+        dropReplaying();
+        return err;
+    };
+    if (!done) {
+        return 0;
+    }
+
+    dropReplaying();
+    return 1;
+}
+
+fn stepReplaying(_: *Domain, r: *Replaying, budget: u64) Allocator.Error!bool {
+    return r.verifier.run(budget);
+}
+
+/// Leave the verification replayEntryStepped has under way, its rows
+/// weighed to its ABC, as a finished one's and an abandoned module's are,
+/// before anything else changes the domain or takes its place.
+pub fn dropReplaying() void {
+    if (replaying) |r| {
+        if (compile.current) |box| {
+            lifetime.weigh(&box.dom, r.index, r.rows);
+        }
+
+        freeReplaying();
+    }
+}
+
+fn freeReplaying() void {
+    if (replaying) |r| {
+        r.arena.deinit();
+        memory.pages().allocator().destroy(r);
+        replaying = null;
+    }
 }
 
 /// Do again for ABC `index` what a compile of it added to the log, as
