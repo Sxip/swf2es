@@ -592,7 +592,9 @@ export const LAYER_COLOR = layerColor("uRow");
  * would leave black or nothing: an inverted shape in an inverted clip
  * shows. A pixel drawn and then cleared, by erase or alpha, blends by the
  * formulas, so they mark it DRAWN_CLEAR, clear but for a red no
- * premultiplied colour has, which compositeFragment drops.
+ * premultiplied colour has, which the formulas read as clear and
+ * compositeFragment drops, as Flash's premultiplied pixels of no alpha
+ * have no colour.
  */
 const BLEND_FRONT = `  int mode = uMode & ${FRESH - 1};
   bool fresh = uMode >= ${FRESH};
@@ -605,6 +607,10 @@ const BLEND_FRONT = `  int mode = uMode & ${FRESH - 1};
   if (fresh && back == vec4(0.0)) {
     finalColor = front;
     return;
+  }
+
+  if (back.a == 0.0) {
+    back = vec4(0.0);
   }
 
   vec3 cb = straight(back);

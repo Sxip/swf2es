@@ -567,7 +567,7 @@ export class Draws {
     i: number,
     mode: number,
     reads: boolean,
-    fresh: boolean,
+    fresh: boolean | undefined,
     layerRow: number,
     backX: number,
     backY: number,

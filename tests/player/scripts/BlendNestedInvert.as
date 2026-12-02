@@ -2,16 +2,18 @@ package
 {
 	import flash.display.*;
 	import flash.filters.DropShadowFilter;
+	import flash.geom.Rectangle;
 
 	// Blends inside clips drawn as layers, whose pixels are clear but for
 	// what the clip draws: adl draws a square blended over a layer's pixel
 	// nothing drew as it is, in any mode, but blends it over one drawn and
-	// erased, and over a filter's clear pixels, by its mode's formula. The
-	// top six rows hold each layer over black and over white, which shows
-	// each layer pixel's colour and alpha: a square in a mode half over a
-	// sibling, half over nothing; or over a sibling half erased; or in a
-	// filtered clip. The rows below nest an inverted square in clips of other
-	// modes, and in inverted clips, over coloured bands.
+	// erased, and over a filter's or a cached bitmap's clear pixels, by its
+	// mode's formula. The top eight rows hold each layer over black and over
+	// white, which shows each layer pixel's colour and alpha: a square in a
+	// mode half over a sibling, half over nothing; or over a sibling half
+	// erased; or in a filtered, cached, scrolled or masked clip, or one
+	// drawn into a clear bitmap. The rows below nest an inverted square in
+	// clips of other modes, and in inverted clips, over coloured bands.
 	public class BlendNestedInvert extends Sprite
 	{
 		private function rect(g:Graphics, color:uint, alpha:Number, x:Number, y:Number, w:Number, h:Number):void
@@ -42,7 +44,8 @@ package
 		public function BlendNestedInvert()
 		{
 			// Mode, square's colour and alpha, sibling's alpha (0 for none), and the clip: in layer
-			// mode (the default), erased, filtered, or both in layer mode and filtered.
+			// mode (the default), erased, filtered, both in layer mode and filtered, cached, scrolled,
+			// masked, or drawn into a bitmap.
 			var probes:Array = [
 					["invert", 0x2848a0, 1, 1],
 					["invert", 0xffffff, 1, 0.5],
@@ -65,6 +68,12 @@ package
 					["erase", 0x2848a0, 1, 1, "erased"],
 					["alpha", 0x2848a0, 0.5, 1, "erased"],
 					["invert", 0x2848a0, 1, 1, "layer filtered"],
+					["invert", 0x2848a0, 1, 1, "cached"],
+					["erase", 0x2848a0, 1, 1, "cached"],
+					["invert", 0x2848a0, 1, 1, "scrolled"],
+					["invert", 0x2848a0, 1, 1, "masked"],
+					["invert", 0x2848a0, 1, 1, "drawn"],
+					["erase", 0x2848a0, 1, 1, "drawn"],
 				];
 			for (var g:int = 0; g < 2; g++)
 			{
@@ -74,7 +83,20 @@ package
 					var y:Number = (int(p / 7) * 2 + g) * 40;
 					rect(graphics, g ? 0xffffff : 0x000000, 1, x, y, 40, 40);
 					var kind:String = probes[p].length > 4 ? probes[p][4] : "layer";
-					var layer:Sprite = clip(this, kind == "filtered" ? "normal" : "layer", x, y);
+					var holder:Sprite = kind == "drawn" ? new Sprite() : this;
+					var layer:Sprite = clip(holder, kind == "filtered" ? "normal" : "layer", x, y);
+					layer.cacheAsBitmap = kind == "cached";
+					if (kind == "scrolled")
+					{
+						layer.scrollRect = new Rectangle(0, 0, 40, 40);
+					}
+					if (kind == "masked")
+					{
+						var mask:Shape = new Shape();
+						rect(mask.graphics, 0, 1, x, y, 40, 40);
+						addChild(mask);
+						layer.mask = mask;
+					}
 					if (kind == "filtered" || kind == "layer filtered")
 					{
 						layer.filters = [new DropShadowFilter(100, 45, 0, 0, 2, 2)];
@@ -92,6 +114,17 @@ package
 						rect(layer.graphics, 0x336699, probes[p][3], 4, 4, 16, 32);
 					}
 					layer.addChild(square(probes[p][0], probes[p][1], probes[p][2]));
+					if (kind == "drawn")
+					{
+						// Drawn into a clear bitmap, shown over the ground.
+						layer.x = layer.y = 0;
+						var pixels:BitmapData = new BitmapData(40, 40, true, 0);
+						pixels.draw(holder);
+						var shown:Bitmap = new Bitmap(pixels);
+						shown.x = x;
+						shown.y = y;
+						addChild(shown);
+					}
 				}
 			}
 

@@ -1178,7 +1178,7 @@ export class WebGLBackend {
       ops[run + 1],
       mode,
       reads,
-      under.fresh === true,
+      under.fresh,
       ops[pop + 2],
       back ? place.backX : 0,
       back ? place.backY : 0,
