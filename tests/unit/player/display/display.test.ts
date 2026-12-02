@@ -1090,3 +1090,35 @@ test("a kept list holds none of what leaves its container after the walks no lon
   walkList(stage as Container);
   assert.ok(!shrinking.walk?.items.some((o) => clips.slice(1).includes(o as DisplayObject)));
 });
+
+test("each object counts the blends at and under it that read what is below, as they come and go", () => {
+  const outer = new Container();
+  const middle = new Container();
+  const shape = new Shape();
+  outer.addChildAt(middle, 0);
+  shape.setBlendMode("invert");
+  assert.equal(shape.blendsWithin, 1);
+  middle.addChildAt(shape, 0);
+  assert.deepEqual([outer.blendsWithin, middle.blendsWithin], [1, 1]);
+  // Normal and layer read nothing below, a shader does.
+  shape.setBlendMode("layer");
+  assert.deepEqual([outer.blendsWithin, middle.blendsWithin, shape.blendsWithin], [0, 0, 0]);
+  shape.setBlendMode("subtract");
+  middle.setBlendMode("multiply");
+  assert.deepEqual([outer.blendsWithin, middle.blendsWithin], [2, 2]);
+  // Taken out, swapped to another parent, placed at a depth.
+  middle.removeChild(shape);
+  assert.deepEqual([outer.blendsWithin, middle.blendsWithin], [1, 1]);
+  outer.placeAtDepth(shape, 3);
+  assert.equal(outer.blendsWithin, 2);
+  middle.addChildAt(shape, 0);
+  assert.deepEqual([outer.blendsWithin, middle.blendsWithin], [2, 2]);
+  outer.removeAtDepth(3);
+  outer.removeChild(middle);
+  assert.equal(outer.blendsWithin, 0);
+  // A parent whose list it is not in, as a button's states have, counts none of it.
+  const state = new Shape();
+  state.parent = middle;
+  state.setBlendMode("difference");
+  assert.deepEqual([middle.blendsWithin, state.blendsWithin], [2, 1]);
+});

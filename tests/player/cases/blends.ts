@@ -1251,6 +1251,28 @@ export const blendCases: PlayerCase[] = [
     maxOutliers: 0,
   },
   {
+    // Blends in clips cached as bitmaps, which adl blends with the clip's bitmap by the modes'
+    // formulas, not with the stage: plain, deeper in the clip, in clips of a mode of their own,
+    // in a clip in layer mode, and faded, which colours each child; and clips not cached.
+    name: "blend-cached-children",
+    swf: (abc) => bare(abc, 1, "BlendCachedChildren", 280, 480),
+    script: "BlendCachedChildren",
+    frames: 2,
+    capture: [1, 2],
+    tolerance: 3,
+    maxOutliers: 0,
+  },
+  {
+    name: "blend-cached-children-antialias",
+    swf: (abc) => bare(abc, 1, "BlendCachedChildren", 280, 480),
+    script: "BlendCachedChildren",
+    frames: 2,
+    capture: [1, 2],
+    antialias: true,
+    tolerance: 3,
+    maxOutliers: 0,
+  },
+  {
     name: "blend-layers",
     swf: (abc) => bare(abc, 1, "BlendLayers", 240, 100),
     script: "BlendLayers",

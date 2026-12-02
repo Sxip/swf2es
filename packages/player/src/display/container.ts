@@ -5,6 +5,7 @@
 import {
   advancing,
   CHILDREN,
+  countBlends,
   DisplayObject,
   markAdvanceDue,
   markScriptsDue,
@@ -78,6 +79,7 @@ export class Container extends DisplayObject {
     child.parent = this;
     parentage.changes++;
     this.children.splice(index, 0, child);
+    countBlends(this, child.blendsWithin);
     advancing.watch?.children(this, index, child, null);
     this.puts++;
     this.depths.set(depth, child);
@@ -159,6 +161,7 @@ export class Container extends DisplayObject {
 
     this.children.splice(index, 1);
     advancing.watch?.children(this, index, null, child);
+    countBlends(this, -child.blendsWithin);
     this.relist(child);
     this.invalidate(CHILDREN);
     scriptWork.changes++;
@@ -178,6 +181,7 @@ export class Container extends DisplayObject {
     const at = same ? Math.min(index, this.children.length) : index;
     this.children.splice(at, 0, child);
     advancing.watch?.children(this, at, child, null);
+    countBlends(this, child.blendsWithin);
     this.puts++;
     this.relist(child);
     this.invalidate(CHILDREN);

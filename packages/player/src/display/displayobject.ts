@@ -490,6 +490,14 @@ export class DisplayObject {
   /** Its blend mode, as BlendMode names it. */
   blendMode = "normal";
   /**
+   * How many objects at and under it blend with what is below them in a
+   * mode other than normal and layer (blendsBelow), kept as modes change
+   * and children come and go: a clip cached as a bitmap that holds one is
+   * drawn as a layer, which they blend with as Flash blends them with its
+   * bitmap (scene/view.ts).
+   */
+  blendsWithin = 0;
+  /**
    * Its blend shader's kernel as it was when set, with its parameters and
    * images then, which "shader" blends it with; kept through other modes.
    */
@@ -972,17 +980,49 @@ export class DisplayObject {
   /** Its blend shader set: blended by it from now on, in the "shader" mode. */
   setBlendShader(use: ShaderUse): void {
     this.blendShader = use;
-    this.blendMode = "shader";
+    this.changeBlendMode("shader");
     this.invalidate(TRANSFORM);
   }
 
   /** How it is composited with what is below it (BLEND_MODES). */
   setBlendMode(mode: string): void {
     if (mode !== this.blendMode) {
-      this.blendMode = mode;
+      this.changeBlendMode(mode);
       this.invalidate(TRANSFORM);
     }
   }
+
+  /** Its blend mode set, and its and its ancestors' blendsWithin with it. */
+  private changeBlendMode(mode: string): void {
+    const was = blendsBelow(this.blendMode);
+    this.blendMode = mode;
+    const now = blendsBelow(mode);
+    if (was !== now) {
+      countBlends(this, now ? 1 : -1);
+    }
+  }
+}
+
+/**
+ * `by` blends (blendsWithin) come into `o`, or go, and into each above it
+ * as far as each is in its parent's list: a button's states and the parts
+ * it makes of them have it as their parent though they are not.
+ */
+export function countBlends(o: DisplayObject, by: number): void {
+  if (by === 0) {
+    return;
+  }
+
+  for (let d: DisplayObject | null = o; d; ) {
+    d.blendsWithin += by;
+    const p: Container | null = d.parent;
+    d = p?.children.includes(d) ? p : null;
+  }
+}
+
+/** Whether blend mode `mode` (BLEND_MODES) blends with what is below, as normal and layer do not. */
+export function blendsBelow(mode: string): boolean {
+  return mode !== "normal" && mode !== "layer";
 }
 
 /** The root `d` is under, or is: the nearest display object up from it that carries a LoaderInfo; null under none, as for one a script made and did not add. */
