@@ -59,6 +59,8 @@ const SPARE_CALLS = [
   "domainRevive",
   "domainRestore",
   "replayEntry",
+  "replayEntryStepped",
+  "replayEntryStep",
 ];
 let compacting: "no" | "move" | "in place" = "no";
 let refusals = 0;

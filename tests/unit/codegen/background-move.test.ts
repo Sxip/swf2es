@@ -31,7 +31,9 @@ type Fault = {
 /**
  * Instances of the test build with a small part budget, so that a rebuild
  * takes many steps; compaction wanted as `want` says, a move (with a spare
- * made ahead), in place, or neither; and `fault` injected once.
+ * made ahead), in place, or neither; a move's parts made `budget` bytes of
+ * garbage where it is set, 1 for a body a part when catch-up replays a
+ * compile's verification; and `fault` injected once.
  */
 function instrument(t: { mock: { method: typeof import("node:test").mock.method } }) {
   const state = {
@@ -42,6 +44,11 @@ function instrument(t: { mock: { method: typeof import("node:test").mock.method 
     inPlace: 0,
     /** Calls of domainLoadAbc, a move's ABCs given to its spare. */
     loadedAbcs: 0,
+    budget: null as number | null,
+    /** Parts of verifications catch-up replayed after their first (replayEntryStep). */
+    verifyParts: 0,
+    /** Whether the spare has a verification under way. */
+    verifying: false,
   };
   t.mock.method(WebAssembly, "instantiate", async (module: WebAssembly.Module, imports: object) => {
     const instance = new WebAssembly.Instance(module, imports);
@@ -68,6 +75,7 @@ function instrument(t: { mock: { method: typeof import("node:test").mock.method 
       state.inPlace++;
       return raw.domainCompact(...args);
     };
+    exports.domainRebuildBudget = (bytes: number) => raw.domainRebuildBudget(state.budget ?? bytes);
     for (const name of [
       "domainLoad",
       "domainLoadAbc",
@@ -77,6 +85,8 @@ function instrument(t: { mock: { method: typeof import("node:test").mock.method 
       "domainRevive",
       "domainRestore",
       "replayEntry",
+      "replayEntryStepped",
+      "replayEntryStep",
       "journalBytes",
     ]) {
       exports[name] = (...args: number[]) => {
@@ -92,11 +102,17 @@ function instrument(t: { mock: { method: typeof import("node:test").mock.method 
               oom = true;
               break;
             case "refuse":
-              return name === "domainRebuildStep" ? -1 : 0;
+              return name === "domainRebuildStep" || name.startsWith("replayEntryStep") ? -1 : 0;
           }
         }
 
-        return raw[name](...args);
+        const result = raw[name](...args);
+        if (name.startsWith("replayEntryStep")) {
+          state.verifyParts += name === "replayEntryStep" ? 1 : 0;
+          state.verifying = result === 0;
+        }
+
+        return result;
       };
     }
 
@@ -193,10 +209,14 @@ function outcome(c: Codegen, added: number): string[] {
   return out;
 }
 
-/** The same calls on a compiler that never compacts. */
-async function twin(calls: number) {
+/** The same calls on a compiler that never compacts, after heavy's first if `heavied`. */
+async function twin(calls: number, heavied = false) {
   const c = await createCodegen(module);
   const d = { ...setUp(c), made: [] as number[] };
+  if (heavied) {
+    heavy(c, d);
+  }
+
   for (let i = 0; i < calls; i++) {
     call(c, d, i);
   }
@@ -328,6 +348,111 @@ test("a move whose catch-up keeps being outrun finishes catching up in one slice
   assert.deepEqual(outcome(c, d.added), await twin(calls));
 });
 
+/**
+ * A large ABC, builtin, loaded into a new child of the kept domain and
+ * compiled: a verification of hundreds of bodies. The child, which call
+ * never drops.
+ */
+function heavy(c: Codegen, d: Domain): number {
+  const child = c.childDomain(d.kept);
+  assert.equal(c.add(builtinLibrary, true, child), 0);
+  c.compileModule([], d.added++);
+  return child;
+}
+
+/** compactStep with no time, a part a call, until the spare has a verification under way. */
+function untilVerifying(c: Codegen, state: ReturnType<typeof instrument>): void {
+  for (let parts = 0; !state.verifying; parts++) {
+    assert.ok(parts < 100_000, "catch-up verified nothing a part at a time");
+    assert.equal(c.compactStep(NO_TIME), "moving");
+  }
+}
+
+test("a compile's verification, replayed in catch-up a body a part, ends as a compiler that never compacted", async (t) => {
+  const state = instrument(t);
+  state.budget = 1;
+  const c = await createCodegen(module);
+  const twinned = await createCodegen(module);
+  const d = { ...setUp(c), made: [] as number[] };
+  const e = { ...setUp(twinned), made: [] as number[] };
+  let progress = await startMove(c);
+  heavy(c, d);
+  heavy(twinned, e);
+  // Calls while the spare is between two parts of a verification, each
+  // compiling more for it to verify in parts after the one under way.
+  let calls = 0;
+  while (progress === "moving") {
+    progress = c.compactStep(NO_TIME);
+    if (state.verifying && calls < 20) {
+      call(c, d, calls);
+      call(twinned, e, calls++);
+    }
+  }
+
+  assert.equal(progress, "done");
+  assert.equal(c.usage().moves.completed, 1);
+  assert.deepEqual(c.usage().moves.aborted, NO_ABORTS);
+  assert.equal(calls, 20);
+  assert.ok(state.verifyParts > 300, `${state.verifyParts} parts`);
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+  // The move's checkpoint and journal recover the domain.
+  assert.equal(c.add(PANIC), 1107);
+  assert.equal(twinned.add(PANIC), 1107);
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+});
+
+test("a domain dropped while catch-up verifies its compile a part at a time is dropped after it", async (t) => {
+  const state = instrument(t);
+  state.budget = 1;
+  const c = await createCodegen(module);
+  const twinned = await createCodegen(module);
+  const d = { ...setUp(c), made: [] as number[] };
+  const e = { ...setUp(twinned), made: [] as number[] };
+  await startMove(c);
+  const child = heavy(c, d);
+  const twinChild = heavy(twinned, e);
+  untilVerifying(c, state);
+  c.dropDomain(child);
+  twinned.dropDomain(twinChild);
+  assert.equal(finish(c), "done");
+  assert.deepEqual(c.usage().moves.aborted, NO_ABORTS);
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+  assert.equal(c.add(PANIC), 1107);
+  assert.equal(twinned.add(PANIC), 1107);
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+});
+
+test("a reset, or a recovery, while catch-up verifies a compile a part at a time supersedes the move", async (t) => {
+  const state = instrument(t);
+  state.budget = 1;
+  const c = await createCodegen(module);
+  const d = { ...setUp(c), made: [] as number[] };
+  await startMove(c);
+  heavy(c, d);
+  untilVerifying(c, state);
+  c.reset();
+  assert.equal(c.usage().moves.aborted.superseded, 1);
+  const fresh = await createCodegen(module);
+  fresh.reset();
+  for (const g of [c, fresh]) {
+    assert.equal(g.add(builtinLibrary, true), 0);
+  }
+
+  assert.equal(c.compileModule([], 0), fresh.compileModule([], 0));
+
+  const r = await createCodegen(module);
+  const twinned = await createCodegen(module);
+  const f = { ...setUp(r), made: [] as number[] };
+  const e = { ...setUp(twinned), made: [] as number[] };
+  await startMove(r);
+  heavy(r, f);
+  heavy(twinned, e);
+  untilVerifying(r, state);
+  assert.equal(r.add(PANIC), 1107);
+  assert.equal(r.usage().moves.aborted.superseded, 1);
+  assert.deepEqual(outcome(r, f.added), outcome(twinned, e.added));
+});
+
 for (const [name, kind, skip] of [
   ["domainLoad", "refuse", 0],
   ["domainLoad", "panic", 0],
@@ -337,16 +462,26 @@ for (const [name, kind, skip] of [
   ["domainRebuildStep", "oom", 20],
   ["domainRebuildStep", "refuse", 20],
   ["domainAdd", "panic", 0],
-  ["replayEntry", "panic", 0],
+  ["replayEntryStepped", "panic", 0],
+  ["replayEntryStep", "panic", 0],
+  ["replayEntryStep", "oom", 0],
+  ["replayEntryStep", "refuse", 0],
   ["domainRestore", "oom", 0],
   ["domainRevive", "panic", 0],
 ] as const) {
   test(`a spare's ${name} that ${kind === "refuse" ? "refuses" : kind === "oom" ? "runs out of memory" : "panics"} gives the move up`, async (t) => {
     const state = instrument(t);
+    // A large compile, its verification replayed in catch-up a body a part.
+    const heavied = name === "replayEntryStep";
+    state.budget = heavied ? 1 : null;
     const c = await createCodegen(module);
     const d = { ...setUp(c), made: [] as number[] };
     state.fault = { instance: 1, name, kind, skip };
     let progress = await startMove(c);
+    if (heavied) {
+      heavy(c, d);
+    }
+
     let calls = 0;
     while (progress === "moving") {
       progress = c.compactStep(NO_TIME);
@@ -372,7 +507,7 @@ for (const [name, kind, skip] of [
     await startMove(c);
     assert.equal(c.compact(), true);
     assert.equal(c.usage().moves.completed, 1);
-    assert.deepEqual(outcome(c, d.added), await twin(calls));
+    assert.deepEqual(outcome(c, d.added), await twin(calls, heavied));
   });
 }
 
@@ -701,6 +836,30 @@ test("a stepped revival takes the place of a compaction move already rebuilding"
     c.compactStep(NO_TIME);
   }
 
+  assert.equal(c.reviveDomain(d.evicted, evictedAbcs(), true), false);
+  twinned.reviveDomain(e.evicted, evictedAbcs());
+  let progress = c.compactStep(NO_TIME);
+  assert.equal(c.usage().moves.aborted.superseded, 1);
+  for (let tries = 0; progress === "moving" && c.usage().moves.started < 2; tries++) {
+    assert.ok(tries < 10, "no revival move started");
+    await spareMade();
+    progress = c.compactStep(NO_TIME);
+  }
+
+  assert.equal(finish(c), "done");
+  assert.equal(c.usage().moves.revived, 1);
+  assert.equal(c.isLive(d.evicted), true);
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+});
+
+test("a stepped revival takes the place of a move whose catch-up verifies a compile a part at a time", async (t) => {
+  const { state, c, twinned, d, e } = await staleChild(t);
+  state.want = "move";
+  state.budget = 1;
+  await startMove(c);
+  heavy(c, d);
+  heavy(twinned, e);
+  untilVerifying(c, state);
   assert.equal(c.reviveDomain(d.evicted, evictedAbcs(), true), false);
   twinned.reviveDomain(e.evicted, evictedAbcs());
   let progress = c.compactStep(NO_TIME);
