@@ -688,7 +688,9 @@ asked for every 16 ms rather than every 100 so that a busy page gives
 the move a third of its time; a link asks again, with the chain's bytes
 as they are then, after each slice, even one that threw. A link that has
 waited 3 s, or one in a hidden page, whose timers fire once a second if
-at all, has the rest made at once, blocking as a revival did before. A
+at all, has the rest made at once, blocking as a revival did before; the
+3 s count from when a link first waits, so a revival begun early, while
+no link waits for it, goes on a part at a time unless the page is hidden. A
 revival starts as soon as a load's first kilobyte shows a SWF whose
 FileAttributes mark ActionScript 3 (`Code.reviveEarly`), so that the move
 goes on while the rest arrive and the loads before it link; the domains

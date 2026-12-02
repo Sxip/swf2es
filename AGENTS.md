@@ -79,6 +79,9 @@ node tests/fuzz/domains.ts [steps, 3000] [seed, 1]   # drops, evictions, revival
 node tests/fuzz/recovery.ts [seeds, 20] [first seed, 1] [steps, 300]   # panics injected into
                               # the compiler: createCodegen recovers to the domain an instance without
                               # them has, or loses it by design (COMPACT=1 TRANSIENT=1: with rebuilds)
+node tests/fuzz/stepped.ts [seeds, 3] [first seed, 1] [steps, 200]   # stepped revivals of
+                              # nested chains driven as the player drives them: liveness and modules as
+                              # a compiler that never compacts, and no move refused
 node tests/fuzz/saved.ts [cases, 2000] [seed, 1]   # malformed saved domains: refused, or rebuilt
                               # and then used, never a panic
 node tests/player/spans-fuzz.ts [seeds, 60] [first seed, 1] [frames, 40]   # random changes to a

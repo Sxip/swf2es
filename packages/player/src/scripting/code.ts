@@ -97,6 +97,8 @@ export class Code {
    */
   private readonly revivalWaiters: (() => void)[] = [];
   private readonly reviving = new Map<number, Promise<void>>();
+  /** When a link first waited for each revival under way, which an early one has none of until a link needs it. */
+  private readonly linkWaiting = new Map<number, number>();
 
   /**
    * Have the compiler reuse what dropped and evicted domains took, if that
@@ -531,6 +533,7 @@ export class Code {
 
     const under = this.reviving.get(target);
     if (under) {
+      this.linkWaits(target, early);
       return under;
     }
 
@@ -539,8 +542,10 @@ export class Code {
       return undefined;
     }
 
+    this.linkWaits(target, early);
     const waiting = this.untilLive(domain, target).finally(() => {
       this.reviving.delete(target);
+      this.linkWaiting.delete(target);
     });
     this.reviving.set(target, waiting);
     return waiting;
@@ -563,20 +568,28 @@ export class Code {
     return abcs;
   }
 
+  /** Note when a link, not an early revival, first waits for the revival of `target`. */
+  private linkWaits(target: number, early: boolean): void {
+    if (!early && !this.linkWaiting.has(target)) {
+      this.linkWaiting.set(target, performance.now());
+    }
+  }
+
   /**
    * Once the compiler's domain `target`, the runtime's `domain`'s, is live,
    * its revival done a part at a time, or in place if that was given up.
    * Asked again with the chain as it is then, which a move may have
    * revived part of, or an eviction lengthened. In a hidden page, whose
-   * timers fire once a second, if at all, and after REVIVAL_Wait, it is
-   * finished in place, blocking as a revival did before it was stepped,
-   * rather than wait longer than that would have taken.
+   * timers fire once a second, if at all, and once a link has waited
+   * REVIVAL_Wait for it, it is finished in place, blocking as a revival did
+   * before it was stepped, rather than wait longer than that would have
+   * taken; an early revival no link waits for yet is never cut short so.
    */
   private async untilLive(domain: avm2.Domain, target: number): Promise<void> {
-    const start = performance.now();
     while (!this.s.codegen.isLive(target)) {
       const hidden = (globalThis as { document?: { hidden?: boolean } }).document?.hidden === true;
-      const stepped = !hidden && performance.now() - start < REVIVAL_Wait;
+      const since = this.linkWaiting.get(target);
+      const stepped = !hidden && (since === undefined || performance.now() - since < REVIVAL_Wait);
       if (this.s.codegen.reviveDomain(target, this.chainAbcs(domain), stepped)) {
         return;
       }
@@ -1181,8 +1194,9 @@ const COMPACT_MovingTimeout = 100;
 const COMPACT_RevivingTimeout = 16;
 /**
  * The milliseconds a link waits for a revival made a part at a time before
- * it has the rest made at once: twice what a large domain's takes on an
- * idle page, so that a throttled one waits little longer than it blocked.
+ * it has the rest made at once, counted from when the first link waits for
+ * it, not from an early start: twice what a large domain's takes on an idle
+ * page, so that a throttled one waits little longer than it blocked.
  */
 const REVIVAL_Wait = 3000;
 

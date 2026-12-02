@@ -207,10 +207,16 @@ async function twin(calls: number) {
 /** What usage().moves.aborted is with no move given up. */
 const NO_ABORTS = { spare: 0, refused: 0, unjournaled: 0, superseded: 0 };
 
-/** compactStep with no time until the move under way is done or given up: what it ended with. */
+/**
+ * compactStep with no time until the move under way is done or given up:
+ * what it ended with. Synchronous, so it never lets a spare be made: a
+ * test whose move is superseded, or that waits for a spare, awaits
+ * startMove first, and one that does not fails here rather than spin.
+ */
 function finish(c: Codegen): string {
   let progress = "moving";
-  while (progress === "moving") {
+  for (let parts = 0; progress === "moving"; parts++) {
+    assert.ok(parts < 100_000, "finish spun: the move waits for a spare, which startMove awaits");
     progress = c.compactStep(NO_TIME);
   }
 
