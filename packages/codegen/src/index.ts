@@ -299,9 +299,10 @@ export interface Codegen {
   /**
    * compact a part at a time, for a host that goes on compiling meanwhile:
    * a move into the spare instance is snapshotted, loaded and rebuilt there
-   * while `deadline.timeRemaining()` is above 0 (one part at least), the
-   * calls made meanwhile replayed into it, and it takes this instance's
-   * place once it has caught up. "moving" while some is left, to be called
+   * while `deadline.timeRemaining()` is above 0 (one part at least, and
+   * 50 ms of a catch-up the host keeps outrunning), the calls made
+   * meanwhile replayed into it, and it takes this instance's place once
+   * it has caught up. "moving" while some is left, to be called
    * again; "done" once a rebuild finished in this call; "none" if none was
    * due, or the move was given up, the domain left as it was. Only a small
    * domain is rebuilt in place, in one call; a larger one moves.
@@ -1779,24 +1780,23 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
       }
 
       // Catch-up chases what the host goes on doing. Past CATCH_UP_Slices
-      // slices it goes on CATCH_UP_Overrun past the deadline, a long part
-      // still starting a slice of its own; past twice as many, it finishes
-      // in this slice, which has only what came in since the last to
-      // replay (a revival's rebuild still a part at a time).
+      // slices, a slice whose deadline is sooner goes on until
+      // CATCH_UP_Overrun from its start, so a busy page's short slices
+      // catch up as an idle page's do, a long part still starting a slice
+      // of its own. Never longer: replaying a compile costs no more than
+      // the compile did, so catch-up falls behind only while the host
+      // spends more of its time compiling than that, and catches up once
+      // its loads pause, rather than block for all it is behind by.
       let slices = 0;
       if (m.phase === "catch up") {
         slices = ++m.catchUp;
       }
 
+      const start = deadline.timeRemaining();
       for (;;) {
         const progress = moveUnit(m);
         if (progress !== "moving") {
           return progress;
-        }
-
-        const catchingUp = m.phase === "catch up";
-        if (catchingUp && slices > CATCH_UP_Slices * 2) {
-          continue;
         }
 
         // A part that takes long in one call starts a slice of its own,
@@ -1805,8 +1805,9 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
           return "moving";
         }
 
-        const overrun = catchingUp && slices > CATCH_UP_Slices ? CATCH_UP_Overrun : 0;
-        if (deadline.timeRemaining() <= -overrun) {
+        const left = deadline.timeRemaining();
+        const overrun = m.phase === "catch up" && slices > CATCH_UP_Slices;
+        if (left <= 0 && (!overrun || left <= start - CATCH_UP_Overrun)) {
           return "moving";
         }
       }
@@ -2187,7 +2188,7 @@ const REVIVED_Weight = 3;
 const MOVE_PartBudget = 256 << 10;
 /** The slices compactStep catches a move up in before it goes on past their deadlines (see compactStep). */
 const CATCH_UP_Slices = 32;
-/** How far past its deadline a slice catches up after CATCH_UP_Slices, in milliseconds. */
+/** How long a slice catches up for at least after CATCH_UP_Slices, from its start, in milliseconds. */
 const CATCH_UP_Overrun = 50;
 /** The length of an ABC whose add, replayed, starts a slice of its own: some 4 ms of parsing and linking. */
 const LARGE_Add = 256 << 10;
