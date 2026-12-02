@@ -1171,11 +1171,12 @@ rebuild.
 which moves the domain a part at a time while loads go on (section 7's
 journal replayed into the spare once it has rebuilt; see
 docs/architecture/compiler.md). The spare rebuilds in parts of 256 KB of
-garbage (`domainRebuildBudget`), which cost no more in all. The part
-that cannot be split is a compile's verification of an ABC replayed in
-catch-up, as long as the compile's own: 165 ms for a 2.3 MB ABC on the
-same real content, with #1248's hashing, until a later change steps it.
-300 loads with idle slices of 50 ms: 9 moves, as many as compact makes,
+garbage (`domainRebuildBudget`), which cost no more in all. A
+compile's verification of an ABC replayed in catch-up, which took as
+long as the compile's own (165 ms for a 2.3 MB ABC on the same real
+content, with #1248's hashing), was the part that could not be split
+until catch-up stepped it as the rebuild steps its own
+(`replayEntryStepped`, `replayEntryStep`; see below). 300 loads with idle slices of 50 ms: 9 moves, as many as compact makes,
 each 16 to 50 slices, the largest block 165 ms where compact's were 0.8
 to 1.8 s, 14.5 s in all against 13.7. With one 6 ms slice each 100 ms,
 a busy page: 4 moves of 138 to 217 slices, 13 to 21 loads each, the
@@ -1199,6 +1200,23 @@ verification, 33.2 s of background work in all against 35.1, 21 rebuilds
 against 23, memory ending at 168 MB as before. With busy slices a move
 is under way at every revival, which then goes the catch-up's way, as
 before: both alike.
+
+Catch-up's verifications a part at a time, each of the rebuild's budget,
+the entries after one waiting: on the same real content, one revival
+every 4 loads, two interleaved runs each, idle slices of 50 ms, the
+largest catch-up call went from 131 and 132 ms (`replayEntry` of the
+2.3 MB ABC) to 39 ms (one part), no slice over 100 ms where there were 7
+and 8, slices' p99 from 94 and 113 ms to 82 and 75, the largest export
+call now a rebuild part (35 to 41 ms, as before); CPU, rebuilds and
+memory as before, the moves as many where the runs made as many. With
+busy slices (6 ms each 100 ms): the largest call from 61 ms to 42 and
+35, a rebuild part, slices' p99.9 from 60 to 38 and 33 ms and none over
+50 ms where there were 5, 16.8 s of background work against 16.9, 12
+rebuilds and 106 MB at the end as before. codegen-session.ts idle (50
+ms slices) is unchanged; busy, a large verification no longer takes a
+slice of its own each 100 ms, so its first move swaps some 75 loads
+sooner (memory at most 16.9 MB before it against 19.1 and 21.8), the
+next under way at the end of the 300 loads.
 
 **Release mode, decided.** The user's decision after stage 5: the
 release ships in ReleaseSafe. About 180 KB gzipped is fine, so section
