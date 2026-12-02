@@ -27,6 +27,8 @@ import {
   MIRROR,
   MULTIPLY,
   NORMAL,
+  operandBelow,
+  operandMode,
   REPEAT,
   ROW_FLOATS,
   RUN,
@@ -714,15 +716,19 @@ function overlap(boxes: number[], p: number, j: number): boolean {
   );
 }
 
-/** Whether blend mode `mode` reads what is below onto a target `opaque` or not (webgl/composite.ts). */
-function readsBelow(mode: number, opaque: boolean): boolean {
+/**
+ * Whether blend mode `mode` reads what is below onto a target `opaque` or not, or as `below` says
+ * in a layer drawn for its blend mode alone (webgl/composite.ts, SceneList.below).
+ */
+function readsBelow(mode: number, opaque: boolean, below: number): boolean {
   return !(
-    mode === NORMAL ||
-    mode === ALPHA_MASK ||
-    mode === LAYER ||
-    mode === ADD ||
-    mode === SCREEN ||
-    (mode === MULTIPLY && opaque)
+    below === 0 &&
+    (mode === NORMAL ||
+      mode === ALPHA_MASK ||
+      mode === LAYER ||
+      mode === ADD ||
+      mode === SCREEN ||
+      (mode === MULTIPLY && opaque))
   );
 }
 
@@ -737,6 +743,8 @@ interface CopyTarget {
   copied: number[] | null;
   /** What was drawn into the target since that copy, four numbers each. */
   drawn: number[];
+  /** How a layer reads what is below it where it is composited (SceneList.below). */
+  below: number;
 }
 
 /** Whether rectangle `a` of `from` meets rectangle `x0, y0, x1, y1`. */
@@ -764,6 +772,7 @@ function backdropCopies(input: CensusInput, loose: boolean, counts: Counts): voi
       opaque: input.opaque ?? false,
       copied: null,
       drawn: [],
+      below: 0,
     },
   ];
   let owner: CopyTarget | null = null;
@@ -805,6 +814,7 @@ function backdropCopies(input: CensusInput, loose: boolean, counts: Counts): voi
     right: number,
     bottom: number,
     mode: number,
+    below: number,
     direct: boolean,
   ) => {
     const top = stack[stack.length - 1];
@@ -816,7 +826,7 @@ function backdropCopies(input: CensusInput, loose: boolean, counts: Counts): voi
       return;
     }
 
-    if (readsBelow(mode, top.opaque)) {
+    if (readsBelow(mode, top.opaque, below)) {
       if (!loose) {
         add(counts, "copies.computed");
         add(counts, direct ? "copies.direct" : "copies.composite");
@@ -877,16 +887,17 @@ function backdropCopies(input: CensusInput, loose: boolean, counts: Counts): voi
           close(top);
         }
 
-        let depth = 0;
+        // Each layer open in it, by how it reads what is below it.
+        const belows: number[] = [];
         for (; ops[k * 4] !== HOLD_POP; k++) {
           const op = ops[k * 4];
           if (op === LAYER_PUSH) {
-            depth++;
+            belows.push(ops[k * 4 + 3] >> 1);
           } else if (
             op === LAYER_POP &&
-            depth-- > 0 &&
+            belows.length > 0 &&
             !loose &&
-            readsBelow(ops[k * 4 + 1], false)
+            readsBelow(ops[k * 4 + 1], false, belows.pop() as number)
           ) {
             add(counts, "copies.computed");
             add(counts, "copies.composite");
@@ -905,7 +916,8 @@ function backdropCopies(input: CensusInput, loose: boolean, counts: Counts): voi
           params[ops[at + 1] + 1],
           params[ops[at + 1]] + params[ops[at + 1] + 2],
           params[ops[at + 1] + 1] + params[ops[at + 1] + 3],
-          ops[at + 2],
+          operandMode(ops[at + 2]),
+          operandBelow(ops[at + 2]),
           false,
         );
         break;
@@ -919,6 +931,7 @@ function backdropCopies(input: CensusInput, loose: boolean, counts: Counts): voi
             params[from] + params[from + 2],
             params[from + 1] + params[from + 3],
             ops[at + 9],
+            ops[at + 3] >> 1,
             true,
           );
           k += 2;
@@ -937,6 +950,7 @@ function backdropCopies(input: CensusInput, loose: boolean, counts: Counts): voi
           opaque: false,
           copied: null,
           drawn: [],
+          below: ops[at + 3] >> 1,
         });
         break;
       }
@@ -947,7 +961,7 @@ function backdropCopies(input: CensusInput, loose: boolean, counts: Counts): voi
           close(stack[stack.length - 1]);
         }
 
-        blend(layer.x0, layer.y0, layer.x1, layer.y1, ops[at + 1], false);
+        blend(layer.x0, layer.y0, layer.x1, layer.y1, ops[at + 1], layer.below, false);
         break;
       }
       case FILTER:

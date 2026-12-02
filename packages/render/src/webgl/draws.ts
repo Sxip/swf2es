@@ -22,6 +22,7 @@ import type { GpuTextures } from "./gpu-textures.js";
 import type { KernelHost, KernelPrograms } from "./kernels.js";
 import {
   BACK_UNIT,
+  BELOW_STEP,
   blendFillFragment,
   FILL_SLOT,
   FILL_TEXTURES,
@@ -556,6 +557,7 @@ export class Draws {
   /**
    * Entry `i`, blendable, drawn onto the target bound in blend mode `mode`,
    * a layer drawn for its blend mode alone where `fresh` (SceneList.fresh),
+   * what is below read as `below` says there (SceneList.below),
    * coloured by its layer's row `layerRow` (or -1), where the masks pushed
    * pass: GL's blending computing add, screen and, where it does not
    * `reads` below, multiply, the program the rest from the copy of what is
@@ -569,6 +571,7 @@ export class Draws {
     mode: number,
     reads: boolean,
     fresh: boolean | undefined,
+    below: number,
     layerRow: number,
     backX: number,
     backY: number,
@@ -580,7 +583,10 @@ export class Draws {
     gl.uniform4fv(this.blendViewLocation, this.view);
     gl.uniform1f(this.blendUnitLocation, this.unit);
     // Its pixel alone where GL's blending computes the mode (readsBelow).
-    gl.uniform1i(this.blendModeLocation, (reads ? mode : NORMAL) + (fresh ? FRESH : 0));
+    gl.uniform1i(
+      this.blendModeLocation,
+      (reads ? mode : NORMAL) + (fresh ? FRESH : 0) + below * BELOW_STEP,
+    );
     gl.uniform1i(this.blendLayerRowLocation, layerRow);
     gl.uniform2i(this.blendBackLocation, backX, backY);
     this.gatherRun(scene, i, i + 1, false);

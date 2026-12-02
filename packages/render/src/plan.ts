@@ -8,6 +8,7 @@ import {
   HOLD_PUSH,
   LAYER_POP,
   LAYER_PUSH,
+  modeWithBelow,
   RUN,
   STENCIL_POP,
   STENCIL_PUSH,
@@ -135,7 +136,12 @@ function emit(scene: SceneList, from: number, to: number, out: Commands, stage: 
         close(i);
         if (heldAt[i] >= 0) {
           const end = layerEnd(scene, i);
-          out.push(HELD, heldAt[i], scene.geometry[end], scene.row[end]);
+          out.push(
+            HELD,
+            heldAt[i],
+            modeWithBelow(scene.geometry[end], scene.below[scene.geometry[i]]),
+            scene.row[end],
+          );
           if (stage) {
             noteClearing(out, scene.geometry[end]);
           }
@@ -157,7 +163,7 @@ function emit(scene: SceneList, from: number, to: number, out: Commands, stage: 
           LAYER_PUSH,
           layerParams(out, scene, scene.geometry[i]),
           scene.pads[scene.geometry[i]] >= 0 ? 1 : scene.groups[scene.geometry[i]] ? 2 : 0,
-          scene.fresh[scene.geometry[i]],
+          scene.fresh[scene.geometry[i]] | (scene.below[scene.geometry[i]] << 1),
         );
         break;
       }
@@ -178,7 +184,7 @@ function emit(scene: SceneList, from: number, to: number, out: Commands, stage: 
           out.push(
             COMPOSITE,
             out.param5(r[at], r[at + 1], r[at + 2], r[at + 3], scene.texture[i]),
-            scene.blend[i],
+            modeWithBelow(scene.blend[i], scene.below[scene.geometry[i]]),
             scene.row[i],
           );
           noteClearing(out, scene.blend[i]);

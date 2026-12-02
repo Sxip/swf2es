@@ -96,15 +96,37 @@ object as it is, in any mode, over a pixel nothing in the layer has
 drawn, so an inverted shape in an inverted clip shows; over one drawn
 and then erased it blends by the formula. Erase and alpha mark such a
 pixel clear but for a red no premultiplied colour has, which the
-composite drops (`blend-nested-invert`). Over a pixel an earlier blend
-drew as it is there, adl blends otherwise than the formulas: an opaque
-invert over an opaque inverted square leaves black, over one of half
-alpha mid grey, as though the pixel were white at the square's alpha,
-which the player does not follow yet. An `erase` or `alpha` blend
-outside any layer clears what it covers of the stage, as adl does, which
-the blends after it read: an opaque canvas keeps no alpha, so without
-multisampling such a frame is drawn into a layer the canvas's size and
-copied onto it (`stage-erase`, `blend-direct-clear`). The `blend-modes`
+composite drops (`blend-nested-invert`). adl shows a pixel one object
+alone drew as that object is, but what is drawn over it later reads it as
+the object's mode would have left it over nothing: an invert's as white,
+a subtract's as black, an erase's or alpha's as clear, at its alpha, and
+a multiply's, a difference's or any separable mode's as it is, which is
+what those leave over nothing. An opaque invert over an opaque inverted
+square so leaves black, over one of half alpha mid grey, and a
+difference over it the inverse of its own colour (`blend-fresh-stack`,
+in layer, inverted and other clips). A pixel holds four bytes, the colour
+shown, with no room for how it reads where it is opaque, so the planner
+tells a blend instead (`measureLayers`, `SceneList.below`): where all that
+lies under it in the layer are blends of one of those modes, none meeting
+another there, every pixel under it that was drawn was drawn by one of
+them alone, and the program reads it so (`BELOW_STEP` in uMode; normal,
+add and screen then read it too, through a copy). Under anything else,
+a plain draw or objects that meet, it reads the pixel as it is stored, as
+does a normal shape drawn over it, which GL's blending draws: those adl
+draws otherwise are the known gap `blend-fresh-stack-gap`. A filtered
+child's output, drawn anew, held or kept and composited again on later
+frames, carries the hint in its composite's mode (`modeWithBelow`), and a
+cached child of fills blended as a group takes it as a layer does
+(`blend-fresh-kept`, its filtered children redrawn each frame to be held).
+Where its front is clear a layer keeps what is under it, but adl reads the
+pixels under all of a bitmap so: a glow's clear edge, which adl's bitmap
+has a pixel wider than the glow reaches, and the gap between a cached
+clip's fills, as the gap `blend-fresh-kept-gap` shows, beside edges placed
+between pixels or turned that adl draws otherwise in any clip. An `erase`
+or `alpha` blend outside any layer clears what it covers of the stage, as
+adl does, which the blends after it read: an opaque canvas keeps no alpha,
+so without multisampling such a frame is drawn into a layer the canvas's
+size and copied onto it (`stage-erase`, `blend-direct-clear`). The `blend-modes`
 case draws each over two grounds against adl, and `blend-formulas` puts
 each mode's formula against adl, at five alphas over five grounds,
 unfiltered and through a filter. `blend-drift` moves a blend a quarter

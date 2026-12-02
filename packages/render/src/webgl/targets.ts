@@ -145,6 +145,8 @@ export interface Open {
   opaque?: boolean;
   /** Whether it is a layer drawn for its blend mode alone (SceneList.fresh). */
   fresh?: boolean;
+  /** How it reads what is below it in a layer drawn for its blend mode alone (SceneList.below). */
+  below?: number;
 }
 
 /** A whole layer's object from params `p` from `at` (plan.ts, layerParams): null for none. */

@@ -5,6 +5,7 @@ import { ADD, ALPHA_MASK, KERNEL, LAYER, MULTIPLY, NORMAL, SCREEN } from "../sce
 import type { KernelHost, KernelProgram, KernelPrograms } from "./kernels.js";
 import {
   BACK_UNIT,
+  BELOW_STEP,
   compositeFragment,
   compositeVertex,
   FRESH,
@@ -18,16 +19,19 @@ import { framebufferOf, LAYER_STEP, type Layer, type Open } from "./targets.js";
  * not compute, onto a target `opaque` throughout or not. Over an opaque
  * one, multiply's src × (1 − da) term is none, and premultiplied it is
  * s × d + d × (1 − sa), alpha as normal's: GL's blending (setModeBlend).
- * An alpha mask's is d × sa (ALPHA_MASK).
+ * An alpha mask's is d × sa (ALPHA_MASK). Any mode reads what is below in
+ * a layer drawn for its blend mode alone where that reads otherwise than
+ * it is stored (`below`, SceneList.below), which GL's blending cannot.
  */
-export function readsBelow(mode: number, opaque = false): boolean {
+export function readsBelow(mode: number, opaque = false, below = 0): boolean {
   return !(
-    mode === NORMAL ||
-    mode === ALPHA_MASK ||
-    mode === LAYER ||
-    mode === ADD ||
-    mode === SCREEN ||
-    (mode === MULTIPLY && opaque)
+    below === 0 &&
+    (mode === NORMAL ||
+      mode === ALPHA_MASK ||
+      mode === LAYER ||
+      mode === ADD ||
+      mode === SCREEN ||
+      (mode === MULTIPLY && opaque))
   );
 }
 
@@ -142,7 +146,8 @@ export class Compositor {
     const kernel = given >= KERNEL ? this.useKernel(given - KERNEL) : null;
     const mode = given >= KERNEL && !kernel ? NORMAL : given;
     const state = this.state;
-    const reads = readsBelow(mode, under.opaque);
+    const below = kernel ? 0 : (open.below ?? 0);
+    const reads = readsBelow(mode, under.opaque, below);
     if (!this.cover(open, under) || (reads && !this.copyBelow(under))) {
       return;
     }
@@ -171,7 +176,10 @@ export class Compositor {
     } else {
       state.useProgram(this.composite);
       // Its pixel alone where GL's blending computes the mode (MULTIPLY over an opaque target).
-      gl.uniform1i(this.modeLocation, (reads ? mode : NORMAL) + (under.fresh ? FRESH : 0));
+      gl.uniform1i(
+        this.modeLocation,
+        (reads ? mode : NORMAL) + (under.fresh ? FRESH : 0) + below * BELOW_STEP,
+      );
       gl.uniform1i(this.compositeRowLocation, row);
       gl.uniform2i(this.offsetLocation, dx + ox, offsetY);
       gl.uniform1i(this.flipLocation, flip ? 1 : 0);

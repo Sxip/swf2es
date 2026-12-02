@@ -1275,6 +1275,72 @@ export const blendCases: PlayerCase[] = [
     maxOutliers: 0,
   },
   {
+    // Blends stacked in clips drawn as layers for their blend mode alone: adl shows a pixel one
+    // object alone drew as the object is, but a blend drawn over it later reads it as the object's
+    // mode left it over nothing, an invert's as white, a subtract's as black, an erase's or
+    // alpha's as clear, in layer, inverted and other clips.
+    name: "blend-fresh-stack",
+    swf: (abc) => bare(abc, 1, "BlendFreshStack", 280, 480),
+    script: "BlendFreshStack",
+    frames: 2,
+    capture: [1, 2],
+    tolerance: 3,
+    maxOutliers: 0,
+  },
+  {
+    name: "blend-fresh-stack-antialias",
+    swf: (abc) => bare(abc, 1, "BlendFreshStack", 280, 480),
+    script: "BlendFreshStack",
+    frames: 2,
+    capture: [1, 2],
+    antialias: true,
+    tolerance: 3,
+    maxOutliers: 0,
+  },
+  {
+    name: "blend-fresh-kept",
+    swf: (abc) => bare(abc, 4, "BlendFreshKept", 280, 240),
+    script: "BlendFreshKept",
+    frames: 4,
+    capture: [1, 4],
+    tolerance: 3,
+    maxOutliers: 0,
+  },
+  {
+    name: "blend-fresh-kept-antialias",
+    swf: (abc) => bare(abc, 4, "BlendFreshKept", 280, 240),
+    script: "BlendFreshKept",
+    frames: 4,
+    capture: [1, 4],
+    antialias: true,
+    tolerance: 3,
+    maxOutliers: 0,
+  },
+  {
+    name: "blend-fresh-kept-gap",
+    swf: (abc) => bare(abc, 4, "BlendFreshKeptGap", 280, 160),
+    script: "BlendFreshKeptGap",
+    frames: 4,
+    capture: [1, 4],
+    tolerance: 3,
+    maxOutliers: 0,
+    gap:
+      "a glow's clear edge and the gap between a cached clip's fills read as the invert left " +
+      "them, and edges between pixels or turned, which adl draws otherwise even in a normal clip",
+  },
+  {
+    name: "blend-fresh-stack-gap",
+    swf: (abc) => bare(abc, 1, "BlendFreshStackGap", 280, 160),
+    script: "BlendFreshStackGap",
+    frames: 2,
+    capture: [1, 2],
+    tolerance: 3,
+    maxOutliers: 0,
+    gap:
+      "a normal shape over a pixel drawn as it is, and a blend over objects that meet below it, " +
+      "read the pixel as it is stored, which the planner cannot tell apart (SceneList.below)",
+  },
+  {
     name: "blend-layers",
     swf: (abc) => bare(abc, 1, "BlendLayers", 240, 100),
     script: "BlendLayers",
