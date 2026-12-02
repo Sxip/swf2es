@@ -40,6 +40,8 @@ function instrument(t: { mock: { method: typeof import("node:test").mock.method 
     made: 0,
     /** Calls of domainCompact, a rebuild in place begun. */
     inPlace: 0,
+    /** Calls of domainLoadAbc, a move's ABCs given to its spare. */
+    loadedAbcs: 0,
   };
   t.mock.method(WebAssembly, "instantiate", async (module: WebAssembly.Module, imports: object) => {
     const instance = new WebAssembly.Instance(module, imports);
@@ -78,6 +80,7 @@ function instrument(t: { mock: { method: typeof import("node:test").mock.method 
       "journalBytes",
     ]) {
       exports[name] = (...args: number[]) => {
+        state.loadedAbcs += name === "domainLoadAbc" ? 1 : 0;
         const fault = state.fault;
         if (fault && fault.instance === n && fault.name === name && fault.skip-- <= 0) {
           state.fault = null;
@@ -820,5 +823,127 @@ test("a revival meeting a revival's move past its load moves next", async (t) =>
   assert.deepEqual(c.usage().moves.aborted, NO_ABORTS);
   twinned.reviveDomain(e.evicted, evictedAbcs());
   twinned.reviveDomain(e.other, otherAbcs());
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+});
+
+/**
+ * setUpLarge's domain with a child of the root and a child of that, each
+ * with an ABC of its own: the bytes a host gives back for the parent
+ * alone, and for both.
+ */
+function nested(g: Codegen) {
+  const d = setUpLarge(g);
+  const parent = g.childDomain(0);
+  assert.equal(g.add(script([0x24, 5, 0x48]), false, parent), 0);
+  g.compileModule([], d.added);
+  const parentIndex = d.added++;
+  const child = g.childDomain(parent);
+  assert.equal(g.add(script([0x24, 6, 0x48]), false, child), 0);
+  g.compileModule([], d.added);
+  const childIndex = d.added++;
+  const parentAbcs = () => new Map([[parentIndex, script([0x24, 5, 0x48])]]);
+  const bothAbcs = () => new Map([...parentAbcs(), [childIndex, script([0x24, 6, 0x48])]]);
+  return { ...d, parent, child, parentAbcs, bothAbcs };
+}
+
+for (const again of ["stepped", "in place"]) {
+  test(`a child's revival asked during its parent's move, asked again ${again} once the parent is live, leaves out the parent's ABCs`, async (t) => {
+    const state = instrument(t);
+    const c = await createCodegen(module);
+    const twinned = await createCodegen(module);
+    const [d, e] = [c, twinned].map((g) => {
+      const n = nested(g);
+      g.evictDomain(n.parent);
+      return n;
+    });
+    await letGo(state, c);
+    assert.equal(c.reviveDomain(d.parent, d.parentAbcs(), true), false);
+    await startMove(c);
+    for (let i = 0; i < 20; i++) {
+      c.compactStep(NO_TIME);
+    }
+
+    // The host gathered the bytes of both, the parent evicted then.
+    assert.equal(c.reviveDomain(d.child, d.bothAbcs(), true), false);
+    assert.equal(finish(c), "done");
+    assert.equal(c.isLive(d.parent), true);
+    assert.equal(c.isLive(d.child), false);
+    if (again === "stepped") {
+      assert.equal(c.reviveDomain(d.child, d.bothAbcs(), true), false);
+      await startMove(c);
+      assert.equal(finish(c), "done");
+      assert.equal(c.usage().moves.revived, 2);
+    } else {
+      assert.equal(c.reviveDomain(d.child, d.bothAbcs()), true);
+      assert.equal(c.usage().moves.revived, 1);
+    }
+
+    assert.equal(c.isLive(d.child), true);
+    assert.deepEqual(c.usage().moves.aborted, NO_ABORTS);
+    assert.equal(twinned.reviveDomain(e.child, e.bothAbcs()), true);
+    assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+    // Recovery from the last checkpoint, a move's that revived the parent alone or the child.
+    assert.equal(c.add(PANIC), 1107);
+    assert.equal(twinned.add(PANIC), 1107);
+    assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+  });
+}
+
+test("a revival whose chain an eviction lengthened after a compaction move's snapshot supersedes the move", async (t) => {
+  const state = instrument(t);
+  const c = await createCodegen(module);
+  const twinned = await createCodegen(module);
+  const [d, e] = [c, twinned].map((g) => {
+    const n = nested(g);
+    g.evictDomain(n.child);
+    return n;
+  });
+  await letGo(state, c);
+  state.want = "move";
+  await startMove(c);
+  state.want = "no";
+  // Live in the snapshot, which the move's load would revive the child under.
+  c.evictDomain(d.parent);
+  twinned.evictDomain(e.parent);
+  assert.equal(c.reviveDomain(d.child, d.bothAbcs(), true), false);
+  c.compactStep(NO_TIME);
+  assert.equal(c.usage().moves.aborted.superseded, 1);
+  await startMove(c);
+  assert.equal(finish(c), "done");
+  assert.equal(c.isLive(d.child) && c.isLive(d.parent), true);
+  const usage = c.usage();
+  assert.equal(usage.moves.revived, 1);
+  assert.deepEqual(usage.moves.aborted, { ...NO_ABORTS, superseded: 1 });
+  assert.equal(twinned.reviveDomain(e.child, e.bothAbcs()), true);
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+});
+
+test("a stepped revival joins a compaction move giving its spare its ABCs, and its checkpoint revives it", async (t) => {
+  const { state, c, twinned, d, e } = await staleChild(t);
+  state.want = "move";
+  await startMove(c);
+  state.want = "no";
+  for (let tries = 0; state.loadedAbcs === 0; tries++) {
+    assert.ok(tries < 10, "no ABC given to the spare");
+    c.compactStep(NO_TIME);
+  }
+
+  assert.equal(c.reviveDomain(d.evicted, evictedAbcs(), true), false);
+  assert.equal(twinned.reviveDomain(e.evicted, evictedAbcs()), true);
+  assert.equal(finish(c), "done");
+  const usage = c.usage();
+  assert.equal(usage.moves.started, 1);
+  assert.equal(usage.moves.revived, 1);
+  assert.deepEqual(usage.moves.aborted, NO_ABORTS);
+  assert.equal(c.isLive(d.evicted), true);
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+  for (let i = 0; i < 20; i++) {
+    elsewhere(c, d, i);
+    elsewhere(twinned, e, i);
+  }
+
+  assert.equal(c.add(PANIC), 1107);
+  assert.equal(twinned.add(PANIC), 1107);
+  assert.equal(c.isLive(d.evicted), true);
   assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
 });
