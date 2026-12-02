@@ -148,6 +148,39 @@ pub fn revive(dom: *Domain, domain: u32) i32 {
     return if (stale) 1 else 0;
 }
 
+/// What revive would return for `domain`, changing nothing, but 1 too
+/// where an ABC of theirs that a rebuild let go of is not restored yet,
+/// which a revival must give back before it rebuilds.
+pub fn reviveNeeds(dom: *const Domain, domain: u32) i32 {
+    if (domain == 0 or domain >= dom.domainState.len or dom.domainState.get(domain) != .evicted) {
+        return -1;
+    }
+
+    const top = evictedTop(dom, domain);
+    if (dom.domainState.get(@intCast(dom.domainParent.get(top))) != .live) {
+        return -1;
+    }
+
+    var it = dom.ancestors(domain);
+    while (it.next()) |d| {
+        if (dom.domainEvicted.get(d) != dom.generation) {
+            return 1;
+        }
+
+        if (d == top) {
+            break;
+        }
+    }
+
+    for (0..dom.abcs.len) |i| {
+        if (dom.abcs.get(@intCast(i)) == &no_abc and inChain(dom, dom.abcDomain.get(@intCast(i)), top, domain)) {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
 /// Make `domain` and its ancestors up to `top` evicted again, as revive found them.
 pub fn unrevive(dom: *Domain, domain: u32, top: u32) void {
     var it = dom.ancestors(domain);

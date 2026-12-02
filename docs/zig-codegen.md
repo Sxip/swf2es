@@ -1185,9 +1185,20 @@ during a move of a domain evicted before its snapshot rebuilds the
 spare again in catch-up: with one revival every 4 loads, a busy page's
 first move took 150 loads and 13 s of background work. Giving the move
 up there and starting another after the revival was worse (one move of
-ten completed on a busy page, five of ten idle). Revivals after any
-compaction still rebuild the new instance in place, synchronously, as
-before: 18 blocks of 1.2 to 1.9 s, with compact as with moves.
+ten completed on a busy page, five of ten idle). A revival after a
+compaction, which must rebuild, is a move too when the host asks for it
+`stepped`, as the player does: the spare loads the snapshot with the
+evicted domains made live (`domainLoadRevive`) and their ABCs given, and
+its one rebuild revives and compacts, the host's link waiting for the
+swap. On the same real content, idle slices, one revival every 4 loads,
+two interleaved runs each: before, 9 revivals blocked for 1.23 to 1.41 s
+(12.0 s in all), the largest call; after, no revival call took over 8
+ms, 7 revivals were made by moves of 37 to 39 slices (3 loads, 1.35 to
+1.47 s of slices each) and the largest call was the catch-up's 130 ms
+verification, 33.2 s of background work in all against 35.1, 21 rebuilds
+against 23, memory ending at 168 MB as before. With busy slices a move
+is under way at every revival, which then goes the catch-up's way, as
+before: both alike.
 
 **Release mode, decided.** The user's decision after stage 5: the
 release ships in ReleaseSafe. About 180 KB gzipped is fine, so section

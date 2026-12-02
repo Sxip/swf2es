@@ -1,7 +1,9 @@
 // Fuzzes the compiler's application domains against a reference that never
 // lets go of one. Two instances of the test build are given the same ABCs,
 // child domains and findings in the same random order; one of them also
-// drops, evicts, revives and rebuilds domains at random, and every module,
+// drops, evicts, revives and rebuilds domains at random (a revival in one
+// call, a part at a time, or in a new instance whose load revives it, as
+// Codegen.reviveDomain stepped does), and every module,
 // entry and method compiled alone of a live ABC must come out of both the
 // same, byte for byte: what a rebuild links and resolves again must be what
 // the reference linked and resolved the first time (docs/architecture/compiler.md,
@@ -407,12 +409,65 @@ async function moved(): Promise<number> {
 }
 
 /**
+ * Evicted domain `d` revived, with its evicted ancestors, in a new instance
+ * as the subject saves its domain, by the load there (domainLoadRevive),
+ * given their ABCs' bytes with the live ones', and rebuilt there once; the
+ * new instance then takes the subject's place, which never revived it: 1
+ * if done, -1 if it failed.
+ */
+async function movedReviving(d: number): Promise<number> {
+  const chain = new Set<number>();
+  for (let x = d; x > 0 && state(x) === 1; x = parent[x]) {
+    chain.add(x);
+  }
+
+  const next = await loadTesting(TESTED);
+  const out = (address: number) =>
+    new Uint8Array(current.memory.buffer, address, current.outputLength()).slice();
+  next.domainPartBudget(budget());
+  if (!next.domainLoad(out(current.domainSaveBytes())) || next.domainLoadRevive(d) !== 0) {
+    return -1;
+  }
+
+  for (let i = 0; i < hashes.length; i++) {
+    const at = current.domainSavedAbcBytes(i);
+    const given = at !== 0 ? out(at) : chain.has(abcDomain[i]) ? bytes[i] : null;
+    if (given && next.domainLoadAbc(i, given) !== 0) {
+      return -1;
+    }
+  }
+
+  if (!next.domainLoadRebuild()) {
+    return -1;
+  }
+
+  const was = current;
+  current = next;
+  const stepped = stepRebuild();
+  if (stepped < 0) {
+    current = was;
+  }
+
+  was.domainPartBudget(0);
+  return stepped;
+}
+
+/**
  * Revive evicted domain `d` in the subject with its evicted ancestors, given
  * their ABCs if asked, by a rebuild in one call, a part at a time, or in a
- * new instance.
+ * new instance after the subject started it; or by a new instance's load.
  */
 async function revive(step: number, d: number): Promise<void> {
-  const way = below(3);
+  const way = below(4);
+  if (way === 3) {
+    if (subject.domainReviveNeeds(d) < 0 || (await movedReviving(d)) < 0) {
+      failures.push(`step ${step}: domain ${d} was not revived by a move`);
+    }
+
+    counts.revivals++;
+    return;
+  }
+
   const once = async () => {
     const revived = begun(() => subject.domainRevive(d, way > 0));
     if (revived !== 2) {

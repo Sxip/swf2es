@@ -230,8 +230,18 @@ only its output.
 
 `tests/fuzz/domains.ts` gives two instances the same ABCs, child domains
 and findings in a seeded random order, and lets one of them also drop,
-evict, revive and rebuild domains; every module, entry, method compiled
+evict, revive (in place, or by a new instance's load, as a stepped revival
+is made) and rebuild domains; every module, entry, method compiled
 alone and resolved slot type of a live ABC must come out of both the same.
 Besides the conformance cases, it loads classes made to collide, and
 again and again has a domain resolve a type its ancestor then defines
 anew, the order a rebuild must not change.
+
+`tests/fuzz/stepped.ts` drives a compiler large enough for revivals to
+move as the player does: it asks for revivals of nested chains
+`stepped`, asks again after each part of a move with the chain's bytes
+as they are then, and evicts, drops, adds, compiles and panics
+meanwhile, now and then finishing a revival at once; a reference that
+never compacts revives in place as each revival lands. Every domain's
+liveness and every live ABC's module must be the reference's, and no
+move may be refused.
