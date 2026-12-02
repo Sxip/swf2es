@@ -7,7 +7,7 @@ import { readFile } from "node:fs/promises";
 import { relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { createCodegen } from "@swf2es/codegen";
+import { type Codegen, createCodegen } from "@swf2es/codegen";
 import { avm2 } from "@swf2es/runtime";
 import { containerEngine, runOracle } from "../../../../oracle/oracle.ts";
 import type { DecodedImage } from "../../../../packages/player/dist/bitmap/images.js";
@@ -1141,16 +1141,24 @@ function heavyFiller(compile: ReturnType<typeof compiler>): Uint8Array {
 /**
  * Play `main` with `swfs` to fetch by name until it traces "child loaded",
  * letting timers and idle callbacks run between frames, as a page's would:
- * its trace, and how often the compiler rebuilt, before and after the
- * first revival.
+ * its trace, how often the compiler rebuilt before the first revival, how
+ * many domains were revived, how often a revival was left to a move (see
+ * Codegen.reviveDomain), and the compiler's usage at the end.
  */
 async function playNested(
   [main, name]: [Uint8Array, string],
   swfs: Record<string, Uint8Array>,
-): Promise<{ lines: string[]; compacted: number; revived: number }> {
+): Promise<{
+  lines: string[];
+  compacted: number;
+  revived: number;
+  stepped: number;
+  usage: ReturnType<Codegen["usage"]>;
+}> {
   const lines: string[] = [];
   const codegen = await createCodegen(wasm);
-  const counts = { compacted: 0, revived: 0 };
+  const counts = { compacted: 0, revived: 0, stepped: 0 };
+  const revivedDomains = new Set<number>();
   const { compactStep, reviveDomain } = codegen;
   // Each move made whole in the call that asks for it, so that the compiler
   // has let the parent's ABCs go before the child loads however busy the
@@ -1160,9 +1168,12 @@ async function playNested(
     counts.compacted += progress === "done" && counts.revived === 0 ? 1 : 0;
     return progress;
   };
-  codegen.reviveDomain = (domain, abcs) => {
-    counts.revived++;
-    reviveDomain(domain, abcs);
+  codegen.reviveDomain = (domain, abcs, stepped) => {
+    revivedDomains.add(domain);
+    counts.revived = revivedDomains.size;
+    const live = reviveDomain(domain, abcs, stepped);
+    counts.stepped += live ? 0 : 1;
+    return live;
   };
   const scripting = new Scripting(codegen, {
     print: (line) => lines.push(line),
@@ -1185,7 +1196,7 @@ async function playNested(
     player.tick();
   }
 
-  return { lines, compacted: counts.compacted, revived: counts.revived };
+  return { lines, ...counts, usage: codegen.usage() };
 }
 
 /** The main SWF: loads parent.swf, then `between` if any into its own domain, then FILLERS fillers, then has the parent load its child. */
@@ -1358,6 +1369,78 @@ test("a revived SWF's classes keep the types they resolved, though its parent's 
   assert.ok(compacted >= 1, `${compacted} compactions`);
   assert.equal(revived, 1);
 });
+
+test("a SWF loaded under a loaded SWF waits for the revival a large domain moves to make", {
+  skip,
+}, async () => {
+  // As the first nested case, but the main SWF also loads into its own
+  // domain, which stays, a SWF of thousands of methods: the compiler's
+  // domain is then large enough that reviving the parent's, which links
+  // every live ABC again, is left to a move a part at a time, and the
+  // child's link waits for it while frames go on.
+  const compile = compiler(out);
+  const abcs = compileWith([
+    [
+      "NestMovedParent.as",
+      `package {
+  import flash.display.Loader;
+  import flash.display.Sprite;
+  import flash.events.Event;
+  import flash.net.URLRequest;
+  public class NestMovedParent extends Sprite {
+    public function NestMovedParent() { trace("parent"); }
+    public function greet():String { return "hello from the parent"; }
+    ${LOAD_CHILD}
+  }
+}`,
+      [],
+    ],
+    [
+      "NestMovedChild.as",
+      `package {
+  public class NestMovedChild extends NestMovedParent {
+    public function NestMovedChild() { trace("child: " + greet()); }
+    override public function greet():String { return "the child of " + super.greet(); }
+  }
+}`,
+      ["-import", "../scripts/NestMovedParent.abc"],
+    ],
+  ]);
+  const methods = Array.from(
+    { length: HEAVY_Methods },
+    (_, i) =>
+      `public function h${i}(x:Number, s:String):String { return x > ${i} ? s + "${i}" : String(x * ${i}); }`,
+  ).join("\n    ");
+  const heavy = compile(
+    "NestHeavy",
+    `package { import flash.display.Sprite; public class NestHeavy extends Sprite {
+    public function NestHeavy() { trace("between " + h1(2, "a")); }
+    ${methods}
+  } }`,
+  );
+  const { lines, revived, stepped, usage } = await playNested(nestMain(compile, true), {
+    "parent.swf": bare(abcs.get("NestMovedParent") as Uint8Array, 1, "NestMovedParent"),
+    "between.swf": bare(heavy, 1, "NestHeavy"),
+    "child.swf": bare(abcs.get("NestMovedChild") as Uint8Array, 1, "NestMovedChild"),
+    "filler.swf": heavyFiller(compile),
+  });
+
+  assert.deepEqual(lines, [
+    "parent",
+    "between a1",
+    "filled",
+    "parent",
+    "child: the child of hello from the parent",
+    "child loaded",
+  ]);
+  assert.ok(usage.live > 4 << 20, `live ${usage.live}`);
+  assert.equal(revived, 1);
+  assert.ok(stepped >= 1, "the revival was left to a move");
+  assert.equal(usage.moves.revived, 1);
+});
+
+/** The methods of the class that makes the compiler's domain large enough for a revival to move. */
+const HEAVY_Methods = 3000;
 
 test("the main SWF's code keeps its domain after a load where frames name no Function's script", {
   skip,

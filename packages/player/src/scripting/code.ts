@@ -85,8 +85,17 @@ export class Code {
     this.revived.delete(id);
   }
 
-  /** Whether a compaction is asked for and has not run yet. */
+  /** Whether a compaction is asked for and has not run yet, and if so, how to cancel it and whether it comes soon. */
   private compacting = false;
+  private cancelCompact: (() => void) | null = null;
+  private compactUrgent = false;
+  /**
+   * The links waiting for a revival the compiler makes a part at a time
+   * (see revive), each told once the next part is done; and each revival
+   * under way, by the compiler's domain.
+   */
+  private readonly revivalWaiters: (() => void)[] = [];
+  private readonly reviving = new Map<number, Promise<void>>();
 
   /**
    * Have the compiler reuse what dropped and evicted domains took, if that
@@ -97,34 +106,51 @@ export class Code {
    * is moving. An idle callback that comes on its timeout, the page busy,
    * gets one short slice, at most one a timeout; without
    * requestIdleCallback (Safari, workers, node) a timer gives one as often.
+   * While a link waits for a revival that the compiler makes so (see
+   * revive), slices come more often, the page's frames still going on.
    */
   private compactSoon(moving = false): void {
+    const urgent = this.revivalWaiters.length > 0;
     if (this.compacting) {
-      return;
+      if (!urgent || this.compactUrgent) {
+        return;
+      }
+
+      // One asked for later than a waiting link wants it.
+      this.cancelCompact?.();
     }
 
     this.compacting = true;
+    this.compactUrgent = urgent;
     const compact = (idle?: IdleDeadlineLike) => {
       this.compacting = false;
+      this.cancelCompact = null;
       // The idle callback's time, or a short slice; a deadline of its own
       // either way, which goes below 0, as an IdleDeadline's stops at it,
       // so that the compiler sees how far past it a part went.
       const left = idle?.timeRemaining() ?? 0;
       const end = performance.now() + (left > 0 ? left : COMPACT_Slice);
       const deadline = { timeRemaining: () => end - performance.now() };
-      if (this.s.codegen.compactStep(deadline) === "moving") {
+      const progress = this.s.codegen.compactStep(deadline);
+      for (const told of this.revivalWaiters.splice(0)) {
+        told();
+      }
+
+      if (progress === "moving") {
         this.compactSoon(true);
       }
     };
-    const idle = (
-      globalThis as {
-        requestIdleCallback?: (f: (d: IdleDeadlineLike) => void, o?: object) => void;
-      }
-    ).requestIdleCallback;
-    if (idle) {
-      idle(compact, { timeout: moving ? COMPACT_MovingTimeout : 1000 });
+    const host = globalThis as {
+      requestIdleCallback?: (f: (d: IdleDeadlineLike) => void, o?: object) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+    const timeout = urgent ? COMPACT_RevivingTimeout : moving ? COMPACT_MovingTimeout : 1000;
+    if (host.requestIdleCallback) {
+      const handle = host.requestIdleCallback(compact, { timeout });
+      this.cancelCompact = () => host.cancelIdleCallback?.(handle);
     } else {
-      setTimeout(compact, moving ? COMPACT_MovingTimeout : 0);
+      const handle = setTimeout(compact, urgent || moving ? timeout : 0);
+      this.cancelCompact = () => clearTimeout(handle);
     }
   }
   /**
@@ -384,7 +410,8 @@ export class Code {
     domain: avm2.Domain,
     hash?: string,
   ): Promise<number> {
-    const target = this.codegenDomainOf(domain);
+    const live = this.codegenDomainOf(domain);
+    const target = typeof live === "number" ? live : await live;
     if (domain !== this.s.rt.root) {
       const told = this.reported.get(domain.id) ?? new Set<string>();
       this.reported.set(domain.id, told);
@@ -425,42 +452,116 @@ export class Code {
 
   /**
    * The compiler's application domain for the runtime's `domain`, live:
-   * made with its ancestors' as needed, or revived with them if evicted.
+   * made with its ancestors' as needed, or revived with them if evicted; a
+   * promise only where it waits for a revival (see revive).
    */
-  private codegenDomainOf(domain: avm2.Domain): number {
-    let target = this.codegenDomains.get(domain.id);
+  private codegenDomainOf(domain: avm2.Domain): number | Promise<number> {
+    const target = this.codegenDomains.get(domain.id);
     if (target === undefined) {
       const parent = this.codegenDomainOf(domain.parent ?? this.s.rt.root);
-      target = this.s.codegen.childDomain(parent);
-      this.journal(`domain ${parent} ${target}`);
-      this.codegenDomains.set(domain.id, target);
+      if (typeof parent !== "number") {
+        // Made once its parent is live, unless another link made it meanwhile.
+        return parent.then(() => this.codegenDomainOf(domain));
+      }
+
+      const made = this.s.codegen.childDomain(parent);
+      this.journal(`domain ${parent} ${made}`);
+      this.codegenDomains.set(domain.id, made);
       this.codegenAbcs.set(domain.id, []);
       if (domain !== this.s.mainDomain) {
         this.evictable.set(domain.id, new Map());
       }
 
       this.domainGone.register(domain, { id: domain.id, epoch: this.s.codegen.epoch });
-    } else if (!this.s.codegen.isLive(target)) {
-      // With its evicted ancestors, all at once: one rebuild at most.
-      const abcs = new Map<number, Uint8Array>();
-      for (let d: avm2.Domain | null = domain; d; d = d.parent) {
-        const at = this.codegenDomains.get(d.id);
-        if (at === undefined || this.s.codegen.isLive(at)) {
-          break;
-        }
+      return made;
+    }
 
-        for (const [index, bytes] of this.evictable.get(d.id) ?? []) {
-          abcs.set(index, bytes);
-        }
-
-        this.revived.add(d.id);
+    if (!this.s.codegen.isLive(target)) {
+      const waiting = this.revive(domain, target);
+      if (waiting) {
+        return waiting.then(() => target);
       }
-
-      this.unmodelled();
-      this.s.codegen.reviveDomain(target, abcs);
     }
 
     return target;
+  }
+
+  /**
+   * Revive the compiler's evicted domain `target`, the runtime's `domain`'s,
+   * with its evicted ancestors, all at once: one rebuild at most. That
+   * rebuild links every live ABC again, seconds for a large application, so
+   * the compiler makes it a part at a time where it is long, in another
+   * instance as it compacts (Codegen.reviveDomain, stepped), and the links
+   * that need the domain wait for it, each idle callback or short slice
+   * doing a part, while the page goes on; a promise then, else undefined.
+   */
+  private revive(domain: avm2.Domain, target: number): Promise<void> | undefined {
+    const under = this.reviving.get(target);
+    if (under) {
+      return under;
+    }
+
+    const abcs = new Map<number, Uint8Array>();
+    for (let d: avm2.Domain | null = domain; d; d = d.parent) {
+      const at = this.codegenDomains.get(d.id);
+      if (at === undefined || this.s.codegen.isLive(at)) {
+        break;
+      }
+
+      for (const [index, bytes] of this.evictable.get(d.id) ?? []) {
+        abcs.set(index, bytes);
+      }
+
+      this.revived.add(d.id);
+    }
+
+    this.unmodelled();
+    if (this.s.codegen.reviveDomain(target, abcs, true)) {
+      return undefined;
+    }
+
+    const waiting = this.untilLive(target, abcs).finally(() => {
+      this.reviving.delete(target);
+    });
+    this.reviving.set(target, waiting);
+    return waiting;
+  }
+
+  /** Once the compiler's domain `target` is live, its revival done a part at a time, or in place if that was given up. */
+  private async untilLive(target: number, abcs: Map<number, Uint8Array>): Promise<void> {
+    while (!this.s.codegen.isLive(target)) {
+      if (this.s.codegen.reviveDomain(target, abcs, true)) {
+        return;
+      }
+
+      await new Promise<void>((resolve) => {
+        this.revivalWaiters.push(resolve);
+        this.compactSoon(true);
+      });
+    }
+  }
+
+  /**
+   * Start reviving, without waiting, the compiler's domain a SWF loading
+   * into `domain` will link against, if it was evicted, as soon as the load
+   * shows a SWF: its revival, which may take seconds a part at a time (see
+   * revive), then goes on while the rest of its bytes come and the loads
+   * before it link. Its link waits for what is left of it.
+   */
+  reviveEarly(domain: avm2.Domain): void {
+    for (let d: avm2.Domain | null = domain; d; d = d.parent) {
+      const target = this.codegenDomains.get(d.id);
+      if (target !== undefined) {
+        if (!this.s.codegen.isLive(target)) {
+          try {
+            // A revival that fails is tried again, and fails, in the link.
+            this.revive(d, target)?.catch(() => {});
+          } catch {}
+        }
+
+        return;
+      }
+    }
   }
 
   /** Count a link in progress in `domain` (`by` 1) or one done (-1), for it and its ancestors. */
@@ -1024,6 +1125,13 @@ const COMPACT_Slice = 6;
  * this often, a few percent of its time.
  */
 const COMPACT_MovingTimeout = 100;
+/**
+ * The idle callback's timeout, and the timer's, while a link waits for a
+ * revival the compiler makes a part at a time: a busy page gives it a
+ * slice each frame of 60 a second, a third of its time, for the second or
+ * two a large domain's rebuild takes, rather than stop for it.
+ */
+const COMPACT_RevivingTimeout = 16;
 
 /**
  * Whether `entry` is a module and a log of the lengths stored with them: a

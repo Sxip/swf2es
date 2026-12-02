@@ -679,7 +679,15 @@ SWF's domain from the compiler as soon as its ABCs are compiled, unless
 a link is in progress in it or under it, and keeps their bytes to revive
 it, with its evicted ancestors, when a SWF is loaded into it or under it;
 a domain revived stays, as one loaded into again, and the root's and the
-main SWF's are never evicted. After a drop or an eviction it asks the
+main SWF's are never evicted. A revival after a compaction links every
+live ABC again, 1.2 to 1.4 s on a large application's domain, so `Code`
+asks for it a part at a time (`Codegen.reviveDomain` stepped): the
+compiler revives a large domain by a move, and the link that needs it
+waits, while frames and other loads go on, the compaction's slices then
+asked for every 16 ms rather than every 100 so that a busy page gives
+the move a third of its time. It starts as soon as a load's first bytes
+show a SWF of version 9 or later (`Code.reviveEarly`), so that the move
+goes on while the rest arrive and the loads before it link. After a drop or an eviction it asks the
 compiler to compact when the page is next idle (`requestIdleCallback`,
 else a timer), not in a load's frame, a slice at a time
 (`Codegen.compactStep`): the compiler moves its domain into a new

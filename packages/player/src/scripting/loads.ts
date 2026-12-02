@@ -65,6 +65,8 @@ interface Load {
   /** Whether all its bytes have come, and whether its LoaderInfo has been told what they are. */
   whole: boolean;
   known: boolean;
+  /** Whether its first bytes were looked at for a SWF, whose domain's revival starts then (Code.reviveEarly). */
+  looked: boolean;
   /** Tells piecesOf the response has come or failed, for its last word. */
   end: ((whole: boolean) => void) | null;
   /** The instance name the call took, which a SWF's root gets as it is made (begin). */
@@ -731,7 +733,8 @@ export class Loads {
         load.streamed = true;
         this.readyBytes.push(() => this.opened(load, total));
       },
-      data: (_chunk, loaded, total, last) => {
+      data: (chunk, loaded, total, last) => {
+        this.lookAt(load, chunk);
         this.readyBytes.push(() => this.arriving(load, loaded, total, last));
       },
     };
@@ -1039,6 +1042,7 @@ export class Loads {
       told: -1,
       whole: false,
       known: false,
+      looked: false,
       end: null,
     };
   }
@@ -1057,6 +1061,10 @@ export class Loads {
       .then((result) => {
         load.status = result.status;
         load.redirected = result.url !== undefined;
+        if (result.bytes) {
+          this.lookAt(load, result.bytes);
+        }
+
         if (!result.bytes || url === null) {
           // What came of one that failed midway is told, as not all of it.
           load.end?.(false);
@@ -1100,6 +1108,29 @@ export class Loads {
         load.arrived = true;
       }
     });
+  }
+
+  /**
+   * A load's first bytes: if they begin a SWF that may have AS3, a domain
+   * evicted from the compiler that its code will link against starts
+   * reviving now, which can take a second or two, rather than when the
+   * load links, behind the loads before it (Code.reviveEarly).
+   */
+  private lookAt(load: Load, bytes: Uint8Array): void {
+    if (load.looked || bytes.length < 4) {
+      return;
+    }
+
+    load.looked = true;
+    const signature = bytes[0];
+    if (
+      (signature === 0x46 || signature === 0x43 || signature === 0x5a) &&
+      bytes[1] === 0x57 &&
+      bytes[2] === 0x53 &&
+      bytes[3] >= 9
+    ) {
+      this.s.code.reviveEarly(load.domain);
+    }
   }
 
   /** "Error #id: message", as Flash's IOErrorEvent texts begin, debugger or not. */
