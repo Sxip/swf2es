@@ -988,6 +988,15 @@ export const scriptingCases: PlayerCase[] = [
     maxOutliers: 0,
   },
   {
+    name: "hit-area-cycle",
+    swf: (abc) => bare(abc, 1, "HitAreaCycle"),
+    script: "HitAreaCycle",
+    frames: 3,
+    capture: [],
+    tolerance: 0,
+    maxOutliers: 0,
+  },
+  {
     name: "crypto-random",
     swf: (abc) => bare(abc, 1, "CryptoRandom"),
     script: "CryptoRandom",

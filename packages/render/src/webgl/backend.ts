@@ -493,6 +493,7 @@ export class WebGLBackend {
             width,
             height,
             object: objectOf(p, from + 4),
+            fresh: ops[at + 3] === 1,
           };
           this.layers.push(open);
           this.draws.drawInto(open, target);
@@ -1177,6 +1178,7 @@ export class WebGLBackend {
       ops[run + 1],
       mode,
       reads,
+      under.fresh,
       ops[pop + 2],
       back ? place.backX : 0,
       back ? place.backY : 0,

@@ -402,6 +402,8 @@ export class DisplayObject {
   pickStale = true;
   /** The scroll its pick bounds were worked out for: a scroll's change marks it only moved. */
   pickScroll: Rect | null = null;
+  /** Whether its pick bounds are being worked out, under which a hitArea or hit test state may meet it again. */
+  pickMeasuring = false;
   /**
    * The pick (pickWork.picks) before which it or something under it last
    * changed, or it was made: one that changes between every two picks is

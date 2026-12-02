@@ -185,6 +185,13 @@ export class SceneList {
    */
   groups = new Uint8Array(16);
   /**
+   * Whether each layer is one Flash draws for its blend mode alone, of no
+   * filters, alpha mask or bitmap of its own: there a pixel nothing in it
+   * has drawn takes what is blended onto it as it is, in any mode
+   * (programs.ts, BLEND_FRONT).
+   */
+  fresh = new Uint8Array(16);
+  /**
    * Each whole layer's object, Flash's bitmap of it, uncut by the target:
    * x, y, width and height in target pixels, as measureLayers finds it.
    */
@@ -291,13 +298,14 @@ export class SceneList {
   /**
    * A layer begun, padded for its filters (or -1), over whole units as
    * `whole` says (wholes), drawn as a layer whatever it holds where
-   * `grouped` (groups), its rectangle none till measured (layerRect): its
-   * number.
+   * `grouped` (groups), drawn for its blend mode alone where `fresh`
+   * (fresh), its rectangle none till measured (layerRect): its number.
    */
-  layerBegin(padding = -1, keep = -1, whole = NO_WHOLE, grouped = false): number {
+  layerBegin(padding = -1, keep = -1, whole = NO_WHOLE, grouped = false, fresh = false): number {
     const layer = this.newLayer(padding, keep);
     this.wholes[layer] = whole;
     this.groups[layer] = grouped ? 1 : 0;
+    this.fresh[layer] = fresh ? 1 : 0;
     this.push(LAYER_BEGIN, layer, 0, 0, -1, 0);
     this.open.push(layer);
     return layer;
@@ -328,6 +336,7 @@ export class SceneList {
       this.pads = grow(this.pads);
       this.wholes = grow(this.wholes);
       this.groups = grow(this.groups);
+      this.fresh = grow(this.fresh);
       const objects = new Float64Array(this.objects.length * 2);
       objects.set(this.objects);
       this.objects = objects;
@@ -341,6 +350,7 @@ export class SceneList {
     this.pads[layer] = padding;
     this.wholes[layer] = NO_WHOLE;
     this.groups[layer] = 0;
+    this.fresh[layer] = 0;
     this.keeps[layer] = keep;
     this.parents[layer] = this.open.at(-1) ?? -1;
     this.layerRect(layer, 0, 0, 0, 0);

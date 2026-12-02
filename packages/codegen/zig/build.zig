@@ -44,6 +44,7 @@ const exports = [_][]const u8{
     "domainState",
     "domainRestore",
     "domainRevive",
+    "domainReviveNeeds",
     "domainFound",
     "domainLinked",
     "domainWantsCompact",
@@ -76,6 +77,7 @@ const exports = [_][]const u8{
     "domainLoad",
     "domainLoadAbc",
     "domainLoadRebuild",
+    "domainLoadRevive",
 };
 
 /// What the test build exports beside them.

@@ -98,6 +98,7 @@ export interface CodegenExports {
   domainLoad(words: Uint8Array): boolean;
   domainLoadAbc(index: number, bytes: Uint8Array): number;
   domainLoadRebuild(): boolean;
+  domainLoadRevive(appDomain: number): number;
   domainLogMark(): number;
   domainLogSince(mark: number, index?: number): string;
   domainModule(hashes?: string, index?: number, keep?: boolean, linkedOnly?: boolean): string;
@@ -113,6 +114,7 @@ export interface CodegenExports {
   domainRestore(index: number, bytes: Uint8Array): number;
   domainRevision(): string;
   domainRevive(appDomain: number, stepped?: boolean): number;
+  domainReviveNeeds(appDomain: number): number;
   domainSaveBytes(): number;
   domainSavedAbcBytes(index: number): number;
   domainSourceMap(): string;
@@ -175,6 +177,7 @@ export const SIGNATURES: {
   domainLoad: ["u8s", "bool"],
   domainLoadAbc: ["i32 u8s", "i32"],
   domainLoadRebuild: ["", "bool"],
+  domainLoadRevive: ["i32", "i32"],
   domainLogMark: ["", "i32"],
   domainLogSince: ["i32 i32=-1", "str"],
   domainModule: ["str= i32=-1 bool=true bool=false", "str"],
@@ -190,6 +193,7 @@ export const SIGNATURES: {
   domainRestore: ["i32 u8s", "i32"],
   domainRevision: ["", "str"],
   domainRevive: ["i32 bool=false", "i32"],
+  domainReviveNeeds: ["i32", "i32"],
   domainSaveBytes: ["", "address"],
   domainSavedAbcBytes: ["i32", "address"],
   domainSourceMap: ["", "str"],

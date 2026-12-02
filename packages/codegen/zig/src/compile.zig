@@ -51,6 +51,7 @@ pub const domainSavedAbcBytes = rebuilds.domainSavedAbcBytes;
 pub const domainLoad = rebuilds.domainLoad;
 pub const domainLoadAbc = rebuilds.domainLoadAbc;
 pub const domainLoadRebuild = rebuilds.domainLoadRebuild;
+pub const domainLoadRevive = rebuilds.domainLoadRevive;
 const abandon = modules.abandon;
 const forgetModules = modules.forgetModules;
 const numbers = context.numbers;
@@ -239,6 +240,19 @@ pub fn domainRestore(index: i32, bytes: []const u8) Allocator.Error!i32 {
     }
 
     return changed(lifetime.restore, .{ arena(), @as(u32, @intCast(index)), bytes });
+}
+
+/// Whether evicted application domain `appDomain` can be revived and how,
+/// changing nothing: 0 by domainRevive at once, 1 by a rebuild (the ABCs
+/// a rebuild let go of restored first), or -1 if it cannot be, as
+/// domainRevive would refuse it.
+pub fn domainReviveNeeds(appDomain: i32) Allocator.Error!i32 {
+    const dom = try domain();
+    if (appDomain < 0) {
+        return -1;
+    }
+
+    return lifetime.reviveNeeds(dom, @intCast(appDomain));
 }
 
 /// Make evicted application domain `appDomain` live again, with its evicted

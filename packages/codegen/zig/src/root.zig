@@ -243,6 +243,10 @@ pub export fn domainRevive(appDomain: i32, stepped: bool) i32 {
     return orFailed(i32, avm2.domainRevive(appDomain, stepped));
 }
 
+pub export fn domainReviveNeeds(appDomain: i32) i32 {
+    return orFailed(i32, avm2.domainReviveNeeds(appDomain));
+}
+
 pub export fn domainFound(appDomain: i32, nsKind: i32, uri: [*]const u8, uri_len: u32, name: [*]const u8, name_len: u32, abc: i32, asType: bool) void {
     orFailed(void, avm2.domainFound(appDomain, nsKind, staged(u8, uri, uri_len), staged(u8, name, name_len), abc, asType));
 }
@@ -364,6 +368,10 @@ pub export fn loadCheckpointState(words: [*]const u8, len: u32) bool {
 
 pub export fn domainLoadAbc(index: i32, bytes: [*]const u8, len: u32) i32 {
     return orFailed(i32, avm2.domainLoadAbc(index, staged(u8, bytes, len)));
+}
+
+pub export fn domainLoadRevive(appDomain: i32) i32 {
+    return avm2.domainLoadRevive(appDomain);
 }
 
 pub export fn domainLoadRebuild() bool {
