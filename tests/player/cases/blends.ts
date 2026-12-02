@@ -778,6 +778,93 @@ function blendShared(): Uint8Array {
   return w.swf({ width: 480, height: 240, frameRate: 24, frameCount: 2, tags });
 }
 
+/**
+ * Blends drawn direct one after another in clips drawn as layers for their
+ * blend mode alone (SceneList.fresh), a layer clip and an inverted one over
+ * bands: over a sibling, a rectangle erased from it, which leaves its pixels
+ * drawn and clear, then inverts, one part clear, and a difference whose
+ * rectangles meet none before them, each over erased, drawn and untouched
+ * pixels, then one meeting the first two where they drew over the sibling,
+ * and one past it; on a second frame that one moved off them, over pixels
+ * nothing drew. Kept off where the first two drew over untouched pixels,
+ * which adl blends otherwise than the player does.
+ */
+function blendSharedFresh(): Uint8Array {
+  const rect = (x: number, y: number, width: number, height: number): w.PathCommand[] => [
+    { move: [x, y] },
+    { line: [x + width, y] },
+    { line: [x + width, y + height] },
+    { line: [x, y + height] },
+    { line: [x, y] },
+  ];
+  const bands = [0x203050, 0xc08040, 0x60a0c0, 0xe0e0d0];
+  // Id, colour, x, y, width and height in pixels.
+  const shapes: [number, number, number, number, number, number][] = [
+    [2, 0xff3060c0, 0, 0, 120, 60],
+    [3, 0xff000000, 10, 10, 80, 40],
+    [4, 0xff2848a0, 0, 0, 30, 30],
+    [5, 0x80a02848, 0, 0, 30, 30],
+    [6, 0xffe0c040, 0, 0, 30, 30],
+  ];
+  const tags: Uint8Array[] = [
+    w.fileAttributes(true),
+    w.backgroundColor(0x808080),
+    w.shape({
+      id: 1,
+      bounds: [0, 6000, 0, 2600],
+      fills: bands,
+      paths: bands.map((_, k) => ({ fill1: k + 1, commands: rect(k * 1500, 0, 1500, 2600) })),
+    }),
+  ];
+  for (const [id, colour, x, y, width, height] of shapes) {
+    tags.push(
+      w.shape({
+        id,
+        version: 3,
+        bounds: [x * 20, (x + width) * 20, y * 20, (y + height) * 20],
+        fills: [colour],
+        paths: [{ fill1: 1, commands: rect(x * 20, y * 20, width * 20, height * 20) }],
+      }),
+    );
+  }
+
+  const ERASE = 12;
+  const INVERT = 10;
+  const DIFFERENCE = 7;
+  // Character, x, y in pixels, mode: the sibling, the erased rectangle, then the blends drawn
+  // direct in their order.
+  const placed: [number, number, number, number][] = [
+    [2, 0, 0, 1],
+    [3, 0, 0, ERASE],
+    [4, 30, 35, INVERT],
+    [5, 65, 35, INVERT],
+    [6, 100, 20, DIFFERENCE],
+    [4, 45, 20, INVERT],
+    [5, 0, 70, INVERT],
+  ];
+  const clip = (id: number) =>
+    w.sprite(id, 2, [
+      ...placed.map(([character, x, y, mode], k) =>
+        w.place({ depth: k + 1, character, matrix: { tx: x * 20, ty: y * 20 }, blendMode: mode }),
+      ),
+      w.showFrame(),
+      w.place({ depth: 6, move: true, matrix: { tx: 45 * 20, ty: 75 * 20 } }),
+      w.showFrame(),
+      w.end(),
+    ]);
+  tags.push(
+    clip(10),
+    clip(11),
+    w.place({ depth: 1, character: 1 }),
+    w.place({ depth: 2, character: 10, matrix: { tx: 200, ty: 200 }, blendMode: 2 }),
+    w.place({ depth: 3, character: 11, matrix: { tx: 3200, ty: 200 }, blendMode: INVERT }),
+    w.showFrame(),
+    w.showFrame(),
+    w.end(),
+  );
+  return w.swf({ width: 300, height: 130, frameRate: 24, frameCount: 2, tags });
+}
+
 export const blendCases: PlayerCase[] = [
   {
     // Blends drawn direct one after another share one copy of what is below while their
@@ -802,6 +889,25 @@ export const blendCases: PlayerCase[] = [
     // copy its own. A blend that read a copy gone stale would be off over its whole square.
     tolerance: 8,
     maxOutliers: 480,
+  },
+  {
+    // Blends drawn direct in layers drawn for their blend mode alone share a copy over pixels
+    // erased, drawn and untouched there; one that meets another sees what it drew.
+    name: "blend-shared-fresh",
+    swf: blendSharedFresh(),
+    frames: 2,
+    capture: [1, 2],
+    tolerance: 3,
+    maxOutliers: 0,
+  },
+  {
+    name: "blend-shared-fresh-antialias",
+    swf: blendSharedFresh(),
+    frames: 2,
+    capture: [1, 2],
+    antialias: true,
+    tolerance: 3,
+    maxOutliers: 0,
   },
   {
     // Shapes of fills that meet, drawn through their layers on the first frame and, where they do
