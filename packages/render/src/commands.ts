@@ -14,7 +14,8 @@ export const STENCIL_POP = 4;
  * filters will read it past that rectangle, which is then clear too, 2
  * where it is drawn as a layer whatever it holds (SceneList.groups); and
  * composited onto the one below in blend mode `a`, coloured by row `b`
- * (or -1), its output kept as kept output `c` (Keeps), or not (-1).
+ * (or -1), its output kept as kept output `c` (Keeps), or not (-1). The
+ * push's `c` is 1 where it is drawn for its blend mode alone (SceneList.fresh).
  */
 export const LAYER_PUSH = 5;
 export const LAYER_POP = 6;

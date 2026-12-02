@@ -7,6 +7,7 @@ import {
   BACK_UNIT,
   compositeFragment,
   compositeVertex,
+  FRESH,
   LAYER_COLOR,
   LAYER_UNIT,
 } from "./programs.js";
@@ -160,7 +161,7 @@ export class Compositor {
     } else {
       state.useProgram(this.composite);
       // Its pixel alone where GL's blending computes the mode (MULTIPLY over an opaque target).
-      gl.uniform1i(this.modeLocation, reads ? mode : NORMAL);
+      gl.uniform1i(this.modeLocation, (reads ? mode : NORMAL) + (under.fresh ? FRESH : 0));
       gl.uniform1i(this.compositeRowLocation, row);
       gl.uniform2i(this.offsetLocation, dx + ox, offsetY);
       gl.uniform1i(this.flipLocation, flip ? 1 : 0);

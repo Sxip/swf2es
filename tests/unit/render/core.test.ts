@@ -329,6 +329,24 @@ test("a grouped layer's push says so, for the backend never to draw it straight"
   );
 });
 
+test("a layer drawn for its blend mode alone says so at its push, for its clear pixels to blend as adl's", () => {
+  const scene = new SceneList();
+  for (const fresh of [false, true]) {
+    const layer = scene.layerBegin(-1, -1, undefined, false, fresh);
+    scene.draw(1, 1, 0);
+    scene.layerRect(layer, 10, 20, 30, 40);
+    scene.marker(LAYER_END, MULTIPLY, -1);
+  }
+
+  const commands = new Commands();
+  plan(scene, 0xffffffff, commands);
+  const pushes = ops(commands).filter(([op]) => op === LAYER_PUSH);
+  assert.deepEqual(
+    pushes.map((push) => push[3]),
+    [0, 1],
+  );
+});
+
 test("a layer of no size is left out, all in it, layers inside it too", () => {
   const scene = new SceneList();
   scene.layerBegin();
