@@ -10,13 +10,19 @@
 // compiler has not seen. Prints, a window of loads at a time, the size of
 // codegen's memory, that of the instance compiling, what its live and dead ABCs
 // weigh (Codegen.usage), what the recovery from a panic holds, and which
-// of codegen.wasm's exports grew its memory and by how much; and each
-// compaction's pause, with where its time went and its longest call.
+// of codegen.wasm's exports grew its memory and by how much; each
+// compaction's pause, with where its time went and its longest call; and
+// each revival of an evicted domain: how long it blocked, or, left to a
+// move (Codegen.reviveDomain stepped), how long its load waited for it.
 //
 //   node --expose-gc tests/bench/codegen-session.ts [--loads N] [--seed N] [--window N]
 //     [--main-methods N] [--checkout DIR] [--cache] [--json FILE] [--grows]
-//     [--testing [--report]]
+//     [--testing [--report]] [--idle MS | --busy]
 //
+// --idle gives the player idle callbacks of MS milliseconds each, as an
+// idle page's (50 at most in a browser); --busy only ones that come on
+// their timeout, as a busy page's, each a short slice; without either,
+// node has no idle callbacks and the player uses timers, as Safari does.
 // --main-methods sizes the main SWF's class, 3000 methods by default, its
 // ABC some 600 KB; --checkout plays on another built checkout's player,
 // codegen and libraries, to compare two; --cache gives the player a
@@ -47,6 +53,25 @@ const printGrows = args.includes("--grows");
 const testing = args.includes("--testing");
 const fullReport = args.includes("--report");
 const json = option("json");
+const idleMs = option("idle");
+const busy = args.includes("--busy");
+if (idleMs !== undefined || busy) {
+  // As requestIdleCallback calls back: at once with time to spare when idle,
+  // else only on its timeout, with none.
+  (globalThis as Record<string, unknown>).requestIdleCallback = (
+    callback: (deadline: { timeRemaining(): number; didTimeout: boolean }) => void,
+    options?: { timeout?: number },
+  ) =>
+    setTimeout(
+      () => {
+        const end = performance.now() + Number(idleMs ?? 0);
+        callback({ timeRemaining: () => Math.max(0, end - performance.now()), didTimeout: busy });
+      },
+      busy ? (options?.timeout ?? 0) : 0,
+    );
+  (globalThis as Record<string, unknown>).cancelIdleCallback = (handle: number) =>
+    clearTimeout(handle);
+}
 const gc = (globalThis as { gc?: () => void }).gc;
 if (!gc) {
   throw new Error("run with node --expose-gc, so that dropped domains are collected");
@@ -373,6 +398,38 @@ for (const name of ["compact", "compactStep"]) {
     };
   }
 }
+// Each revival: how long the call blocked, and for one left to a move, how
+// long, from its first call until the domain was live, its load waited.
+const revivalBlocks: number[] = [];
+const revivalWaits: number[] = [];
+const waiting = new Map<number, number>();
+let stepped = 0;
+if (typeof codegen.reviveDomain === "function") {
+  const revive = codegen.reviveDomain.bind(codegen);
+  codegen.reviveDomain = (domain: number, abcs: Map<number, Uint8Array>, step?: boolean) => {
+    const t0 = performance.now();
+    const live = revive(domain, abcs, step);
+    revivalBlocks.push(performance.now() - t0);
+    if (live === false && !waiting.has(domain)) {
+      stepped++;
+      waiting.set(domain, t0);
+    }
+
+    return live;
+  };
+  const step = codegen.compactStep.bind(codegen);
+  codegen.compactStep = (deadline: unknown) => {
+    const progress = step(deadline);
+    for (const [domain, t0] of waiting) {
+      if (codegen.isLive(domain)) {
+        revivalWaits.push(performance.now() - t0);
+        waiting.delete(domain);
+      }
+    }
+
+    return progress;
+  };
+}
 const store = new Map<string, unknown>();
 let lines = 0;
 const errors: string[] = [];
@@ -535,6 +592,16 @@ console.log(
       .map((ms) => ms.toFixed(1))
       .join(", ")} ms` +
     (codegen.usage().moves ? `; moves ${JSON.stringify(codegen.usage().moves)}` : ""),
+);
+revivalBlocks.sort((a, b) => b - a);
+revivalWaits.sort((a, b) => a - b);
+console.log(
+  `  revival calls: ${revivalBlocks.length}, ${revivalBlocks.reduce((a, b) => a + b, 0).toFixed(0)} ms in all, ` +
+    `longest ${revivalBlocks
+      .slice(0, 3)
+      .map((ms) => ms.toFixed(1))
+      .join(", ")} ms; over 50 ms ${revivalBlocks.filter((ms) => ms > 50).length}; ` +
+    `left to moves ${stepped}, waited for ${revivalWaits.length ? `${revivalWaits[0].toFixed(0)} to ${(revivalWaits.at(-1) as number).toFixed(0)} ms, median ${revivalWaits[revivalWaits.length >> 1].toFixed(0)}` : "-"}`,
 );
 console.log("  grown by:");
 for (const [call, { count, bytes }] of [...byCall].sort((a, b) => b[1].bytes - a[1].bytes)) {
