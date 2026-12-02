@@ -568,6 +568,12 @@ const layerColor = (row: string) => `  if (${row} >= 0 && front.a > 0.0) {
   }
 `;
 
+/**
+ * Added to a blend program's uMode where its target is a layer drawn for
+ * its blend mode alone (SceneList.fresh), which BLEND_FRONT takes apart.
+ */
+export const FRESH = 64;
+
 /** A composited layer's pixel, `front`, coloured by its row's colour transform where it has one (uRow not -1). */
 export const LAYER_COLOR = layerColor("uRow");
 
@@ -576,18 +582,35 @@ export const LAYER_COLOR = layerColor("uRow");
  * (uBack, a copy of it, whose texel at the fragment is uBackOffset short of
  * it) into finalColor: normal, layer, add and screen as `front` alone, GL's
  * blending computing them; the separable modes blend straight colours and
- * composite source over, the others have formulas of their own.
+ * composite source over, the others have formulas of their own: invert
+ * ignores the source's colour, inverting the clear part of what is below
+ * to white, and subtract adds alphas, as BitmapData.draw's do.
+ *
+ * In a layer drawn for its blend mode alone (FRESH added to uMode,
+ * SceneList.fresh), adl draws `front` as it is, in any mode, over a pixel
+ * nothing in the layer has drawn, where subtract, invert, alpha and erase
+ * would leave black or nothing: an inverted shape in an inverted clip
+ * shows. A pixel drawn and then cleared, by erase or alpha, blends by the
+ * formulas, so they mark it DRAWN_CLEAR, clear but for a red no
+ * premultiplied colour has, which compositeFragment drops.
  */
-const BLEND_FRONT = `  if (uMode == ${NORMAL} || uMode == ${LAYER} || uMode == ${SCREEN} || uMode == ${ADD}) {
+const BLEND_FRONT = `  int mode = uMode & ${FRESH - 1};
+  bool fresh = uMode >= ${FRESH};
+  if (mode == ${NORMAL} || mode == ${LAYER} || mode == ${SCREEN} || mode == ${ADD}) {
     finalColor = front;
     return;
   }
 
   vec4 back = texelFetch(uBack, ivec2(gl_FragCoord.xy) - uBackOffset, 0);
+  if (fresh && back == vec4(0.0)) {
+    finalColor = front;
+    return;
+  }
+
   vec3 cb = straight(back);
   vec3 cf = straight(front);
   vec3 b;
-  switch (uMode) {
+  switch (mode) {
     case ${MULTIPLY}: b = cb * cf; break;
     case ${LIGHTEN}: b = max(cb, cf); break;
     case ${DARKEN}: b = min(cb, cf); break;
@@ -595,16 +618,19 @@ const BLEND_FRONT = `  if (uMode == ${NORMAL} || uMode == ${LAYER} || uMode == $
     case ${OVERLAY}: b = hardlight(cf, cb); break;
     case ${HARDLIGHT}: b = hardlight(cb, cf); break;
     case ${SUBTRACT}:
-      finalColor = vec4(max(back.rgb - front.rgb, 0.0), front.a + back.a * (1.0 - front.a));
+      finalColor = vec4(max(back.rgb - front.rgb, 0.0), min(front.a + back.a, 1.0));
       return;
     case ${INVERT}:
-      finalColor = vec4((back.a - back.rgb) * front.a + back.rgb * (1.0 - front.a), back.a);
+      finalColor = vec4(
+        (1.0 - back.rgb) * front.a + back.rgb * (1.0 - front.a),
+        front.a + back.a * (1.0 - front.a)
+      );
       return;
     case ${ALPHA}:
-      finalColor = front.a > 0.0 ? back * front.a : back;
+      finalColor = drawn(front.a > 0.0 ? back * front.a : back, fresh);
       return;
     case ${ERASE}:
-      finalColor = back * (1.0 - front.a);
+      finalColor = drawn(back * (1.0 - front.a), fresh);
       return;
     default:
       finalColor = front + back * (1.0 - front.a);
@@ -616,7 +642,9 @@ const BLEND_FRONT = `  if (uMode == ${NORMAL} || uMode == ${LAYER} || uMode == $
 `;
 
 /** BLEND_FRONT's helpers. */
-const BLEND_HELPERS = `vec3 straight(vec4 c) { return c.a > 0.0 ? c.rgb / c.a : vec3(0.0); }
+const BLEND_HELPERS = `const vec4 DRAWN_CLEAR = vec4(1.0 / 255.0, 0.0, 0.0, 0.0);
+vec3 straight(vec4 c) { return c.a > 0.0 ? c.rgb / c.a : vec3(0.0); }
+vec4 drawn(vec4 c, bool fresh) { return fresh && c.a < 0.5 / 255.0 ? DRAWN_CLEAR : c; }
 vec3 hardlight(vec3 cb, vec3 cf) {
   vec3 multiply = 2.0 * cb * cf;
   vec3 screen = 1.0 - 2.0 * (1.0 - cb) * (1.0 - cf);
@@ -649,6 +677,10 @@ void main(void) {
   ivec2 frag = ivec2(gl_FragCoord.xy);
   ivec2 at = ivec2(frag.x - uOffset.x, uFlip ? uOffset.y - frag.y : frag.y - uOffset.y);
   vec4 front = texelFetch(uLayer, at, 0);
+  if (front.a == 0.0) {
+    front = vec4(0.0);
+  }
+
 ${LAYER_COLOR}
 ${BLEND_FRONT}}
 `;

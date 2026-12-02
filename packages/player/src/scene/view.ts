@@ -935,7 +935,10 @@ export class RenderView implements Drawer {
         // once its filters are fitted to that.
         drawnFrom = this.scene.length;
         const keep = output?.keeping ? (output.handle as KeepHandle).id : -1;
-        layer = this.scene.layerBegin(filtering ? 0 : -1, keep, whole, grouped);
+        // Flash draws a blend layer's pixels that nothing in it covers as an object blended onto
+        // them is, but not a filter's, an alpha mask's or a cached bitmap's (SceneList.fresh).
+        const fresh = !filtering && !alphaMask && !grouped && mode < KERNEL;
+        layer = this.scene.layerBegin(filtering ? 0 : -1, keep, whole, grouped, fresh);
       }
     }
 

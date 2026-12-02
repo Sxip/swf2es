@@ -72,11 +72,18 @@ the composite program's (`packages/render/src/webgl/programs.ts`).
 Multiply, screen, lighten, darken, difference, overlay and hardlight are
 the separable blends of the straight colours, composited source over;
 `add` adds and `subtract` takes the object from what is below, each
-clamped, subtract's alpha the object's over what is below (over a
-layer's clear ground adl leaves the object's alpha in black); `invert`
-inverts what is below as far as the object covers it; `alpha` and
-`erase` scale the layer below by the object's alpha, or by what it
-leaves, only where the object has any. An `erase` or `alpha` blend
+clamped, subtract's alpha the sum of the two (over a filtered layer's
+clear ground adl leaves the object's alpha in black); `invert` inverts
+what is below as far as the object covers it, ignoring the object's
+colour, the clear part of what is below to white; `alpha` and `erase`
+scale the layer below by the object's alpha, or by what it leaves, only
+where the object has any. In a layer drawn for its blend mode alone, of
+no filters, alpha mask or cached bitmap (`SceneList.fresh`), adl draws an
+object as it is, in any mode, over a pixel nothing in the layer has
+drawn, so an inverted shape in an inverted clip shows; over one drawn
+and then erased it blends by the formula. Erase and alpha mark such a
+pixel clear but for a red no premultiplied colour has, which the
+composite drops (`blend-nested-invert`). An `erase` or `alpha` blend
 outside any layer clears what it covers of the stage, as adl does, which
 the blends after it read: an opaque canvas keeps no alpha, so without
 multisampling such a frame is drawn into a layer the canvas's size and
