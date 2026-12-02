@@ -291,7 +291,10 @@ one a pick measured again after its mark, as a field's fit settled in
 that pick, is marked again. A sprite with a `hitArea`, which may be
 anywhere on the list, is measured each time, its bounds taken through
 the stage into the sprite's. A NaN in bounds, from a NaN or
-infinite matrix or an infinite drawing, rules no point out.
+infinite matrix or an infinite drawing, rules no point out, and so do
+an object's own bounds met again while they are measured, through a
+`hitArea` or a hit test state that holds it, or two sprites that are
+each other's `hitArea`.
 On 400 rigs of 12 moving parts (10,000 objects), a pick takes 0.01 ms
 where it took 0.5 ms and 125 KB, and
 `tests/player/bench.ts --scripted 400 --still --hover` ticks as without a
@@ -331,7 +334,16 @@ an area off the list hits nothing. Ruffle stores AVM2's `hitArea` and
 picks without it. adl leaves the area's own `mouseEnabled` as it was
 (`sprite-hit-area`), so a shown, enabled area on top takes the pointer
 itself, as Flash's documentation warns; `hitTestPoint` and
-`getObjectsUnderPoint` ignore it. A drag (`input/drag.ts`) keeps, as it
+`getObjectsUnderPoint` ignore it. An area is followed no further than
+what it draws: a sprite whose `hitArea` is its parent is hit wherever
+the parent draws, and of two that are each other's, each where the
+other draws. A button's hit test state that holds the button is tested
+where the button puts it, as any, but left in its container, since made
+the button's child it would be its own ancestor. adl picks so with the
+pointer moved over its window by Wine's `SendInput` (#998); scripts set
+all of these without an error (`hit-area-cycle`), and a button that is
+its own hit test state stops adl playing, where the player picks it as
+its own child. A drag (`input/drag.ts`) keeps, as it
 moves and when it
 ends, the topmost object drawn under the pointer outside the dragged
 sprite, which `dropTarget` reads: the shape, not the sprite that takes
