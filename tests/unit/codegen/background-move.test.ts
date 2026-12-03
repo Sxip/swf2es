@@ -62,6 +62,8 @@ function instrument(t: { mock: { method: typeof import("node:test").mock.method 
     verifying: false,
     /** Calls made of a spare's exports that do a move's parts. */
     spareCalls: 0,
+    /** Calls of a spare's domainRebuildStep. */
+    rebuildSteps: 0,
   };
   t.mock.method(WebAssembly, "instantiate", async (module: WebAssembly.Module, imports: object) => {
     const instance = new WebAssembly.Instance(module, imports);
@@ -128,6 +130,7 @@ function instrument(t: { mock: { method: typeof import("node:test").mock.method 
         }
 
         const result = raw[name](...args);
+        state.rebuildSteps += n !== 0 && name === "domainRebuildStep" ? 1 : 0;
         if (name === "domainRebuildStep") {
           const work = Buffer.from(
             raw.memory.buffer,
@@ -370,7 +373,7 @@ function ticking() {
 }
 
 /** How many parts a slice that catches up long may make at most: CATCH_UP_Overrun's milliseconds, one a part. */
-const OVERRUN_PARTS = 50;
+const OVERRUN_PARTS = 25;
 
 /** compactStep with `deadline`: its progress, and the calls of the spare it made. */
 function sliced(c: Codegen, state: ReturnType<typeof instrument>, deadline: CompactDeadline) {
@@ -391,8 +394,9 @@ test("a move whose catch-up keeps being outrun catches up in slices of its overr
     const slice = sliced(c, state, ticking());
     progress = slice.progress;
     most = Math.max(most, slice.parts);
-    // Two calls a part: catching up one entry a part never ends.
-    for (let k = 0; k < 2 && calls < 400; k++) {
+    // A call each slice: never caught up in a slice of the host's own, but in slices of
+    // CATCH_UP_Overrun, which replay more than a call makes (two a slice outrun them).
+    if (calls < 400) {
       call(c, d, calls++);
     }
   }
@@ -401,6 +405,29 @@ test("a move whose catch-up keeps being outrun catches up in slices of its overr
   assert.ok(most <= OVERRUN_PARTS + 1, `${most} parts in a slice`);
   assert.ok(calls < 400, `caught up after ${calls} calls`);
   assert.deepEqual(outcome(c, d.added), await twin(calls));
+});
+
+test("a move's rebuild goes on until REBUILD_Floor into a slice given time, past its deadline", async (t) => {
+  const state = instrument(t);
+  state.budget = 1;
+  const c = await createCodegen(module);
+  setUp(c);
+  await startMove(c);
+  // A slice of 3 ms, a millisecond a part, and one given no time.
+  for (const [given, floor] of [
+    [3, 9],
+    [0, 1],
+  ]) {
+    let most = 0;
+    for (let k = 0; k < 20; k++) {
+      let elapsed = 0;
+      const before = state.rebuildSteps;
+      c.compactStep({ timeRemaining: () => given - elapsed++ });
+      most = Math.max(most, state.rebuildSteps - before);
+    }
+
+    assert.equal(most, floor, `${given} ms given`);
+  }
 });
 
 test("a move outrun by large compiles verified a body a part never catches up in one slice", async (t) => {

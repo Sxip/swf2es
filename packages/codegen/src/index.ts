@@ -1806,9 +1806,12 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
           return "moving";
         }
 
+        // A rebuild's parts go on until REBUILD_Floor into a slice given any
+        // time, so that a busy page's short slices still move it along.
         const left = deadline.timeRemaining();
         const overrun = m.phase === "catch up" && slices > CATCH_UP_Slices;
-        if (left <= 0 && (!overrun || left <= start - CATCH_UP_Overrun)) {
+        const floor = m.phase === "rebuild" && start > 0 && left > start - REBUILD_Floor;
+        if (left <= 0 && !floor && (!overrun || left <= start - CATCH_UP_Overrun)) {
           return "moving";
         }
       }
@@ -2192,8 +2195,17 @@ const REVIVED_Weight = 3;
 const MOVE_PartBudget = 128 << 10;
 /** The slices compactStep catches a move up in before it goes on past their deadlines (see compactStep). */
 const CATCH_UP_Slices = 32;
-/** How long a slice catches up for at least after CATCH_UP_Slices, from its start, in milliseconds. */
-const CATCH_UP_Overrun = 50;
+/**
+ * How long a slice catches up for at least after CATCH_UP_Slices, from its start, in
+ * milliseconds: a few parts, each some 5 ms at most since long methods are verified across parts.
+ */
+const CATCH_UP_Overrun = 25;
+/**
+ * How long a slice goes on with a move's rebuild at least, from its start, in milliseconds. With
+ * parts of some 5 ms at most, a busy page's slices of a few milliseconds would each take one, the
+ * move then going on for many more loads, the dead ABCs it is to let go of meanwhile kept.
+ */
+const REBUILD_Floor = 9;
 /** The length of an ABC whose add, replayed, starts a slice of its own: some 4 ms of parsing and linking. */
 const LARGE_Add = 256 << 10;
 /** The drops and evictions after a move given up as failed before compactStep starts another. */
