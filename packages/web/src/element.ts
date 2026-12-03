@@ -666,9 +666,18 @@ export class Swf2esPlayerElement extends ElementBase {
       }
 
       const swf = readSwf(bytes);
-      // The module cache's database opens while the compiler and the
-      // libraries load: open by the first read, or, hanging, a miss.
-      if (isAs3(swf)) {
+      // A SWF with no code still needs its VM for the input its buttons and fields take.
+      // So does one with a sound of its own, which its VM's SoundHost plays, and one that
+      // imports from another SWF, whose code it links.
+      const scripted =
+        isAs3(swf) &&
+        (definesInput(swf) ||
+          definesSound(swf) ||
+          definesImports(swf) ||
+          swf.tags.some((t) => t.code === tags.DoABC || t.code === tags.DoABC2));
+      // Made now, the module cache opens its database while the compiler and
+      // the libraries load: open by the first read, or, hanging, a miss.
+      if (scripted) {
         moduleCacheOptions();
       }
 
@@ -705,15 +714,6 @@ export class Swf2esPlayerElement extends ElementBase {
         descriptor?.height ?? Math.round((swf.frameSize.yMax - swf.frameSize.yMin) / 20),
       ];
       this.#size();
-      // A SWF with no code still needs its VM for the input its buttons and fields take.
-      // So does one with a sound of its own, which its VM's SoundHost plays, and one that
-      // imports from another SWF, whose code it links.
-      const scripted =
-        isAs3(swf) &&
-        (definesInput(swf) ||
-          definesSound(swf) ||
-          definesImports(swf) ||
-          swf.tags.some((t) => t.code === tags.DoABC || t.code === tags.DoABC2));
       if (scripted) {
         const stage3D = configuration().stage3D;
         const [codegen, abcs, stage3DModule] = await Promise.all([

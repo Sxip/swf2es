@@ -186,8 +186,8 @@ database that did not open within `openTimeout`, or
 failed to, is done without for `retryAfter` (30 s), then tried again.
 
 The cache starts opening its database as it is made, which `@swf2es/web`
-does once it has read an AS3 SWF, and a get waits for the opening only
-until `readWait` (50 ms) after it began: one later than that, while the
+does once it has read a SWF that needs the VM, and a get waits for the
+opening only until `readWait` (50 ms) after it began: one later than that, while the
 database is still opening, is a miss, so that a database whose opening
 never settles, as some browsers' bugs have left one, holds no load back by
 more, and in practice by nothing, its opening having had the time codegen
