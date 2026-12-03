@@ -100,12 +100,14 @@ function importing(swf: Uint8Array, files: Record<string, Uint8Array>) {
       );
     },
   });
+
   return { player: new Player(swf, null, avm1), lines, fetched };
 }
 
 /** Whether `promise` settles within two seconds. */
 function settles(promise: Promise<unknown>): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+
   return Promise.race([
     promise.then(() => true),
     new Promise<boolean>((resolve) => {
@@ -195,6 +197,7 @@ test("a movie loadMovie loads has its imports, their #initclip run as it arrives
   const root = movie([as1(`createEmptyMovieClip("holder", 1); holder.loadMovie("child.swf");`)]);
   const { player, lines, fetched } = importing(root, { "child.swf": child, "lib.swf": library });
   await player.start();
+
   for (let i = 0; i < 10 && lines.length < 3; i++) {
     player.tick();
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -310,18 +313,23 @@ onEnterFrame = function () {
     "other.swf": other,
   });
   await player.start();
+
   const step = async (until: string) => {
     for (let i = 0; i < 60 && !lines.includes(until); i++) {
       player.tick();
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
   };
+
   await step("box in holder");
+
   const loaded = (() => {
     const own = player.root.library;
+
     return [...librariesUnder(player.root)].filter((l) => l !== own).map((l) => new WeakRef(l));
   })();
   assert.equal(loaded.length, 2, "the child's library and the one it imported");
+
   await step("other");
   for (let i = 0; i < 10; i++) {
     player.tick();
@@ -336,7 +344,9 @@ onEnterFrame = function () {
     loaded.map((ref) => ref.deref() === undefined),
     [true, true],
   );
+
   lines.length = 0;
   await step("box in holder");
+
   assert.deepEqual(lines, ["library init", "box in holder"]);
 });

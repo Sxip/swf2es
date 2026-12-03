@@ -924,6 +924,7 @@ export class Avm1 implements Movie, FocusState, BitmapHost, BindingHost {
    */
   installImports(library: Library, gathered: Gathered[], root: MovieClip): void {
     const importer = this.swfs.get(library);
+
     for (const { from, assets, at } of gathered) {
       if (importer) {
         this.initsBefore(root, importer, at);
@@ -940,6 +941,7 @@ export class Avm1 implements Movie, FocusState, BitmapHost, BindingHost {
           imported.header.fileLength,
           imported.bytes.length,
         );
+
         if (list !== null && list.blocks.length > 0) {
           swf.blocks = this.lazyBlocks(imported.bytes, list);
           this.external.ownCode(swf);
@@ -974,6 +976,7 @@ export class Avm1 implements Movie, FocusState, BitmapHost, BindingHost {
       { url, method: "GET", headers: [], body: null },
       "content",
     );
+
     return result.bytes ? readImported(result.bytes) : null;
   }
 

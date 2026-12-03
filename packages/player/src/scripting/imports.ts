@@ -57,10 +57,12 @@ export class Imports {
       url,
       async (at) => {
         const read = await this.read(at);
+
         return read && { swf: read };
       },
       (at) => made(at) !== undefined,
     );
+
     const edges = walkImports(swf, url, graph, made, (at, read, imports) => {
       let urls = this.linked.get(domain);
       if (!urls) {
@@ -70,8 +72,10 @@ export class Imports {
 
       const linking = this.link(at, read.swf, domain, imports);
       urls.set(at, linking);
+
       return linking;
     });
+
     await this.take(library, edges);
   }
 
@@ -136,6 +140,7 @@ export class Imports {
   /** `library` given what each import took, of those that linked. */
   private async take(library: Library, edges: ImportEdge<Linking>[]): Promise<void> {
     const imported = await Promise.all(edges.map((edge) => edge.from));
+
     for (let i = 0; i < edges.length; i++) {
       const from = imported[i];
       if (from) {
@@ -158,9 +163,11 @@ export class Imports {
   ): Linking {
     const library = readLibrary(swf);
     library.domain = domain;
+
     try {
       await this.take(library, imports);
       await decodeImages(library, this.s.decodeImage);
+
       // Its classes are the importer's to use, as a shared library's are: its
       // scripts run, its symbols bound, but no root of it is made.
       if (isAs3(swf)) {
@@ -170,6 +177,7 @@ export class Imports {
       }
     } catch (error) {
       this.s.reportUncaught(error);
+
       return null;
     }
 

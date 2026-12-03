@@ -975,6 +975,7 @@ test("a background worker links what its primordial's SWF imported, handed it as
     await scripting.loadLibraries(libraryAbcs(`${out}libraries/`));
     const player = new Player(main, scripting);
     await player.start();
+
     for (let frame = 2; frame <= 20 && lines.length < 2; frame++) {
       await scripting.settled();
       player.tick();

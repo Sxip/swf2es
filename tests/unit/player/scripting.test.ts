@@ -2165,12 +2165,14 @@ async function importingVm(
     ...options,
   });
   await scripting.loadLibraries(libraryAbcs(`${out}libraries/`));
+
   return { scripting, fetched };
 }
 
 /** Whether `promise` settles within ten seconds. */
 function settlesSoon(promise: Promise<unknown>): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+
   return Promise.race([
     promise.then(() => true),
     new Promise<boolean>((resolve) => {
@@ -2205,6 +2207,7 @@ test("two libraries that import each other are linked once each, and the importe
   try {
     assert.equal(await settlesSoon(player.start()), true, "start() never resolved");
     assert.deepEqual(fetched.sort(), ["http://a.test/b.swf", "http://a.test/c.swf"]);
+
     for (const depth of [1, 2]) {
       const clip = player.root.depths.get(depth) as MovieClip;
       assert.equal(clip.depths.get(1)?.character?.type, "shape");
@@ -2317,6 +2320,7 @@ test("an imported symbol is constructed as the class its own SWF binds, its butt
   try {
     await player.start();
     assert.deepEqual(lines, ["LibBox", "OwnBox"]);
+
     const button = player.root.depths.get(3) as ButtonObject;
     assert.equal(button.upState?.character?.type, "shape");
     assert.equal(button.hitTestState?.character?.type, "shape");
@@ -2379,6 +2383,7 @@ test("an import whose code fails to verify or throws is left out, and its import
   try {
     await player.start();
     player.tick();
+
     assert.deepEqual(lines, ["main"]);
     assert.equal(errors.length, 2, errors.join("\n"));
     assert.ok(errors.some((error) => error.includes("library script")));
@@ -2407,6 +2412,7 @@ test("an imported SWF that failed to come is fetched again, one that came is not
   });
 
   assert.equal(await scripting.imports.read("http://a.test/lib.swf"), null);
+
   const swf = await scripting.imports.read("http://a.test/lib.swf");
   assert.equal(swf?.header.version, 10);
   assert.equal(await scripting.imports.read("http://a.test/lib.swf"), swf);
@@ -2444,6 +2450,7 @@ test("the main SWF's code, not an import linked before it, is what workers are h
   const player = new Player(main, scripting);
   try {
     await player.start();
+
     const handed = scripting.code.handedModules();
     assert.ok(handed, "nothing is handed");
     assert.ok(handed.hashes.includes(createHash("sha256").update(abc).digest("hex")));
@@ -2465,6 +2472,7 @@ test("an import's fetch under way is cut off as its VM is destroyed", { skip }, 
     },
   });
   await scripting.loadLibraries(libraryAbcs(`${out}libraries/`));
+
   const player = new Player(as3Swf([w.importAssets("lib.swf", [[5, "Box"]])]), scripting);
   const started = player.start();
   for (let i = 0; i < 10 && !signal; i++) {
@@ -2472,7 +2480,9 @@ test("an import's fetch under way is cut off as its VM is destroyed", { skip }, 
   }
 
   assert.ok(signal, "the import was not fetched");
+
   player.destroy();
+
   assert.equal((signal as AbortSignal).aborted, true);
   assert.equal(await settlesSoon(started.catch(() => {})), true);
 });

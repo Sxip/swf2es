@@ -65,6 +65,7 @@ export async function readImportGraph<R extends { swf: Swf }>(
         }
 
         seen.add(asked.url);
+
         const next = await read(asked.url);
         if (next) {
           found.set(asked.url, next);
@@ -73,6 +74,7 @@ export async function readImportGraph<R extends { swf: Swf }>(
       }),
     );
   };
+
   await follow(swf, url);
 
   return found;
@@ -101,6 +103,7 @@ export function walkImports<R extends { swf: Swf }, T>(
   const done = new Map<string, T>();
   const visit = (from: Swf, at: string): ImportEdge<T>[] => {
     const edges: ImportEdge<T>[] = [];
+
     for (const asked of importsOf(from, at)) {
       if (chain.has(asked.url)) {
         continue;

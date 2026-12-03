@@ -67,6 +67,7 @@ export class Avm1Imports {
       () => undefined,
       (at, read, imports) => {
         const { swf: file, library } = read;
+
         return { url: at, swf: file, library, exports: exportsOf(file, library), imports };
       },
     );
