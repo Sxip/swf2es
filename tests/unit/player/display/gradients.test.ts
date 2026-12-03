@@ -4,11 +4,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { unmultiply } from "../../../../packages/player/dist/bitmap/bitmap.js";
 import {
-  clampsStops,
   index,
   radialPixels,
   ramp,
   transformedStops,
+  transformsStops,
 } from "../../../../packages/player/dist/display/gradients.js";
 
 const at = [0, 1, 2, 9, 40, 41, 70, 100, 101, 160, 220, 221, 254, 255];
@@ -132,11 +132,14 @@ test("a colour transform clamping a stop is taken into the stops, which the ramp
   });
   const fade = stops([0, 0xff0000ff], [255, 0x000000ff]);
   // Within 0 to 255 at every stop, transforming each pixel of the ramp is the same.
-  assert.equal(clampsStops(fade, ct(0.5, 0)), false);
-  assert.equal(clampsStops(fade, ct(1, 0, 255)), false);
-  assert.equal(clampsStops(fade, ct(1, 0, -1)), true);
-  assert.equal(clampsStops(fade, ct(1, -128)), true);
-  assert.equal(clampsStops(fade, ct(2, -128)), true);
+  assert.equal(transformsStops(fade, false, ct(0.5, 0)), false);
+  assert.equal(transformsStops(fade, false, ct(1, 0, 255)), false);
+  assert.equal(transformsStops(fade, false, ct(1, 0, -1)), true);
+  assert.equal(transformsStops(fade, false, ct(1, -128)), true);
+  assert.equal(transformsStops(fade, false, ct(2, -128)), true);
+  // Spanned in linear light, any change of colour; alpha is spanned straight.
+  assert.equal(transformsStops(fade, true, ct(0.5, 0)), false);
+  assert.equal(transformsStops(fade, true, ct(1, 0, 1)), true);
   // Alpha 255 to 0 offset by -128 spans 127 to 0, not 127 to 0 by the middle (gradient-color-transforms).
   assert.deepEqual(transformedStops(fade, ct(1, -128)), stops([0, 0x7f0000ff], [255, 0x000000ff]));
   assert.equal(ramp(transformedStops(fade, ct(1, -128)), false)[128] >>> 24, 63);

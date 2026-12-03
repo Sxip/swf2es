@@ -52,12 +52,25 @@ export function ramp(stops: readonly GradientStop[], linearRgb: boolean): Uint32
 }
 
 /**
- * Whether `ct` takes a channel of any of `stops` past 0 or 255. Flash
- * transforms a gradient's stops and spans the ramp between them, where a
- * colour transform on the GPU takes each pixel of the ramp: the two agree
- * but where a stop is clamped (`gradient-color-transforms`).
+ * Whether `ct` must be taken into a gradient's stops. Flash transforms a
+ * gradient's stops and spans the ramp between them, where a colour
+ * transform on the GPU takes each pixel of the ramp: the two agree but
+ * where a stop is clamped (`gradient-color-transforms`), or, spanned in
+ * linear light (`linearRgb`), where the colour changes at all, as a ramp
+ * through linear light is no straight line in the colour transformed.
  */
-export function clampsStops(stops: readonly GradientStop[], ct: ColorTransform): boolean {
+export function transformsStops(
+  stops: readonly GradientStop[],
+  linearRgb: boolean,
+  ct: ColorTransform,
+): boolean {
+  if (
+    linearRgb &&
+    (ct.rMul !== 1 || ct.gMul !== 1 || ct.bMul !== 1 || ct.rAdd || ct.gAdd || ct.bAdd)
+  ) {
+    return true;
+  }
+
   for (let i = 0; i < stops.length; i++) {
     const c = stops[i].color;
     if (

@@ -18,12 +18,18 @@ colour goes into its row too. A gradient's row would transform it pixel
 by pixel, clamping after the ramp where Flash clamps its stops: the two
 agree but where a transformed stop is clamped, where a fade by an alpha
 offset of -128 would flatten the fainter half of a gradient to nothing,
-and a brightness offset its brighter half to white. Where the draw's
-transform clamps one of its stops, the part is so drawn from a ramp of
-its stops transformed, kept by the transform as by the region, in a row
-of its own with no colour (`gradient-color-transforms`: linear and
-radial fills, a gradient line, cached, an ancestor's transform, and an
-alpha mask's own alpha offset, which drew nothing before).
+and a brightness offset its brighter half to white; and spanned in linear
+light, where the colour changes at all, by up to 18 a channel. There the
+part is so drawn from a ramp of its stops transformed, kept by the
+transform as by the region, in a row of its own with no colour
+(`gradient-color-transforms`: linear and radial fills, a gradient line,
+cached, an ancestor's transform, and an alpha mask's own alpha offset,
+which drew nothing before). A fill shared by many instances, as a
+character's or `Graphics.copyFrom`'s is, may so keep a ramp for each
+transform: past eight a fill, the least lately drawn are let go of, but
+never one drawn this frame or the one before, whose id a draw in the
+frame's list or a span copied from the frame before may name
+(`gradient-color-transform-copies`).
 
 A filtered object is the exception: adl colours the bitmap its filters
 make, the glow and the shadow too, not what they are run on. Its

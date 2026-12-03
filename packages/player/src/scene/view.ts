@@ -40,7 +40,7 @@ import { concatColorInto, IDENTITY_COLOR, sameColor } from "../display/color.js"
 import { Container } from "../display/container.js";
 import { blendsBelow, CLEAN, type DisplayObject } from "../display/displayobject.js";
 import { concat, invert, shifted } from "../display/geometry.js";
-import { clampsStops } from "../display/gradients.js";
+import { transformsStops } from "../display/gradients.js";
 import { bitmapScale, drawnRect, outsideMaskMap, placeQuad } from "../display/plane.js";
 import { type Slice, sliceDrawn, sliceLayers } from "../display/scale9.js";
 import { cached, framePassed, ShapeObject } from "../display/shapeobject.js";
@@ -1781,13 +1781,17 @@ export class RenderView implements Drawer {
   }
 
   /**
-   * `color` where a part's paint is a gradient whose stops it clamps, which
-   * it is taken into, as Flash transforms a gradient's stops and then spans
-   * the ramp between them (clampsStops); else null, the part drawn in it.
+   * `color` where a part's paint is a gradient whose stops it must be taken
+   * into, as Flash transforms a gradient's stops and then spans the ramp
+   * between them (transformsStops); else null, the part drawn in it.
    */
   private stopColor(part: PartPaint, color: ColorTransform | null): ColorTransform | null {
     const paint = part.paint;
-    return color && paint?.type === "gradient" && clampsStops(paint.stops, color) ? color : null;
+    return color &&
+      paint?.type === "gradient" &&
+      transformsStops(paint.stops, paint.linearRgb, color)
+      ? color
+      : null;
   }
 
   /** `parent` and `child` concatenated into depth `depth`'s colour slot, made once and kept. */

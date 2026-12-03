@@ -20,7 +20,7 @@ import type { PixelRect } from "../bitmap/pixel-rect.js";
 import { sameColor } from "../display/color.js";
 import { type Region as Area, radialPixels, ramp, transformedStops } from "../display/gradients.js";
 import type { GradientFill } from "../display/shapes.js";
-import { makeRoom, moveLast, same } from "../display/value-lists.js";
+import { moveLast, same } from "../display/value-lists.js";
 import { type BitmapSampling, type PartPaint, radialTexels } from "./shapes.js";
 
 /**
@@ -352,25 +352,50 @@ export class Paints {
     }
 
     // Its region's texture made again, or a new region's kept: those let go of forgotten, and the
-    // least lately used past GRADIENT_REGIONS.
+    // least lately used past GRADIENT_REGIONS (makeRoom).
     if (known) {
       known.handle = handle;
     } else {
-      const list = made;
-      makeRoom(
-        list,
-        GRADIENT_REGIONS,
-        (e) => !this.textures.alive(e.handle),
-        (e) => {
-          if (this.textures.alive(e.handle)) {
-            this.textures.remove(e.handle.id);
-          }
-        },
-      );
-      list.push({ region: region && { ...region }, ct: ct && { ...ct }, handle });
+      this.makeRoom(made);
+      made.push({ region: region && { ...region }, ct: ct && { ...ct }, handle });
     }
 
     return handle;
+  }
+
+  /**
+   * Room made in a gradient's `list` for one more: textures let go of
+   * forgotten, then the least lately used past GRADIENT_REGIONS removed,
+   * but never one drawn this frame or the one before. A draw already in the
+   * frame's list names its id, which a texture added after would take; and
+   * a frame's spans copy the frame before's draws. Many instances of a fill
+   * under as many colour transforms (transformsStops) so keep a texture each.
+   */
+  private makeRoom(list: KeptGradient[]): void {
+    if (list.length < GRADIENT_REGIONS) {
+      return;
+    }
+
+    const textures = this.textures;
+    let kept = 0;
+    for (let i = 0; i < list.length; i++) {
+      if (textures.alive(list[i].handle)) {
+        list[kept++] = list[i];
+      }
+    }
+
+    list.length = kept;
+    const recent = textures.frame - 1;
+    for (let i = 0; i < list.length && list.length >= GRADIENT_REGIONS; ) {
+      const id = list[i].handle.id;
+      if (textures.usedIn(id) >= recent) {
+        i++;
+        continue;
+      }
+
+      textures.remove(id);
+      list.splice(i, 1);
+    }
   }
 }
 

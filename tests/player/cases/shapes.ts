@@ -2051,4 +2051,17 @@ export const shapeCases: PlayerCase[] = [
     tolerance: 4,
     maxOutliers: 0,
   },
+  {
+    // One gradient fill under many colour transforms that clamp its stops: ten copies sharing it,
+    // a still copy beside a tweened one, whose ramps none may be let go of while drawn; and
+    // gradients in linear light (scripts/GradientColorTransformCopies.as). adl's linear-light
+    // ramps part from swf2es's by up to 10 a channel, transformed or not.
+    name: "gradient-color-transform-copies",
+    swf: (abc) => bare(abc, 14, "GradientColorTransformCopies", 560, 170),
+    script: "GradientColorTransformCopies",
+    frames: 14,
+    capture: [2, 14],
+    tolerance: 10,
+    maxOutliers: 0,
+  },
 ];
