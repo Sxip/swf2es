@@ -52,6 +52,11 @@ export interface WorkerInit {
   air: boolean;
   /** builtin and playerglobal, as the primordial loaded them. */
   libraries: Uint8Array[];
+  /**
+   * The SWFs the primordial's main SWF imported, by URL, which the worker
+   * reads where its SWF imports them, as it fetches nothing itself.
+   */
+  imports: [string, Uint8Array][];
   /** Its shared properties and the primordial's, as set before it started. */
   shared: SharedMessage[];
   /** The memory the primordial's Mutexes, Conditions and channels' queues live in. */

@@ -33,6 +33,10 @@ export class Imports {
   private readonly swfs = new Map<string, WeakRef<Swf>>();
   /** Each URL's SWF linked into a domain, which the domains under it share. */
   private readonly linked = new WeakMap<avm2.Domain, Map<string, Linking>>();
+  /** What the main domain linked, by URL, which a background worker is handed (handed). */
+  private readonly main = new Map<string, Swf>();
+  /** A background worker's: the SWFs its primordial imported, read in place of a fetch (give). */
+  private readonly given = new Map<string, Uint8Array>();
 
   constructor(private readonly s: Scripting) {}
 
@@ -96,6 +100,22 @@ export class Imports {
     return reading;
   }
 
+  /**
+   * The SWFs the main domain imported, by URL, as a background worker is
+   * handed them: it has no network of its own, and its SWF, the main one's
+   * bytes as often as not, imports the same.
+   */
+  handed(): [string, Uint8Array][] {
+    return [...this.main].map(([url, swf]) => [url, swf.bytes]);
+  }
+
+  /** A background worker's: `swfs`, its primordial's (handed), read where it imports their URLs. */
+  give(swfs: readonly [string, Uint8Array][]): void {
+    for (const [url, bytes] of swfs) {
+      this.given.set(url, bytes);
+    }
+  }
+
   /** The SWF at `url` as linked into `domain`, or a domain above it; undefined for none. */
   private linkedIn(domain: avm2.Domain, url: string): Linking | undefined {
     for (let d: avm2.Domain | null = domain; d; d = d.parent) {
@@ -148,10 +168,19 @@ export class Imports {
       return null;
     }
 
+    if (domain === this.s.mainDomain) {
+      this.main.set(url, swf);
+    }
+
     return { url, swf, library, exports: exportsOf(swf, library) };
   }
 
   private async fetch(url: string): Promise<Swf | null> {
+    const given = this.given.get(url);
+    if (given) {
+      return readImported(given);
+    }
+
     const fetch = this.s.fetch;
     if (!fetch) {
       return null;
