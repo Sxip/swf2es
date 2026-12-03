@@ -35,8 +35,9 @@ import { kernelGlslOf, kernelParameters } from "./pixel-bender-glsl.js";
  * A filtered object's output as last made: whether it was kept, as which
  * kept output, for which plan and generation; its scale and turn on the
  * stage and its place there in target pixels; its area as measured and
- * its rectangle; the mask that clipped what it filtered, if any, where it
- * stood against the object and the changes it was made after; and how many
+ * its rectangle; the mask that clipped what it filtered, if any, whether by
+ * its alpha, where it stood against the object and the changes it was made
+ * after; and how many
  * frames in a row it changed. `reused` and `keeping` say what this frame
  * does with it.
  */
@@ -63,6 +64,8 @@ export interface KeptOutput {
   area: Float64Array;
   rect: Int32Array;
   mask: DisplayObject | null;
+  /** Whether the mask clipped by its alpha rather than its shape. */
+  byAlpha: boolean;
   /** The mask's transform on the stage, its move less the object's (a b c d tx ty). */
   maskPlace: Float64Array;
   /** pickWork.changes as it was made: a change in its mask since makes it anew. */
@@ -128,8 +131,9 @@ export class FilterLayers {
    * One that changes frame after frame is not kept, as keeping it would cost a target for nothing.
    * `frames` and `generation` are the view's: the stage's frames drawn, and what outputs are kept
    * at; `whole` how its layer covers whole pixels (@swf2es/render's SceneList.wholes). `mask`,
-   * placed on the stage at `maskPlace`, clips what they run on: kept while it stands as it did
-   * against the object and nothing in it changed.
+   * placed on the stage at `maskPlace`, clips what they run on, by its alpha where `byAlpha` says:
+   * kept while it clips as it did, stands as it did against the object and nothing in it changed.
+   * Whether it clips by alpha follows where it is on the list, which moves nothing in it.
    */
   keptOutput(
     o: DisplayObject,
@@ -143,6 +147,7 @@ export class FilterLayers {
     whole: number,
     mask: DisplayObject | null,
     maskPlace: Matrix | null,
+    byAlpha: boolean,
   ): KeptOutput {
     const a = places[at];
     const b = places[at + 1];
@@ -170,6 +175,7 @@ export class FilterLayers {
         area: new Float64Array(4),
         rect: new Int32Array(4),
         mask: null,
+        byAlpha: false,
         maskPlace: new Float64Array(6),
         madeAt: 0,
       };
@@ -184,6 +190,7 @@ export class FilterLayers {
     const my = maskPlace ? maskPlace.ty - places[at + 5] : 0;
     const masked =
       k.mask !== mask ||
+      k.byAlpha !== byAlpha ||
       (maskPlace !== null &&
         (mp[0] !== maskPlace.a ||
           mp[1] !== maskPlace.b ||
@@ -247,6 +254,7 @@ export class FilterLayers {
     k.x = x;
     k.y = y;
     k.mask = mask;
+    k.byAlpha = byAlpha;
     if (maskPlace) {
       mp[0] = maskPlace.a;
       mp[1] = maskPlace.b;

@@ -11,13 +11,16 @@ package
 	// bitmap of the filters is the masked object padded. A mask on a parent
 	// of a filtered object clips what the filters made. Each cell holds a red
 	// square of 20, glowing green, and a mask over its left 12 pixels and
-	// more; at the third frame some masks move, change or go, which the
-	// filters' kept output follows.
+	// more; at the third frame some masks move, change, go, or go on or off
+	// the list, which turns a mask by alpha into one by shape and back,
+	// all of which the filters' kept output follows.
 	public class FilterMasks extends MovieClip
 	{
 		private var _moved:Shape;
 		private var _redrawn:Shape;
 		private var _unmasked:Sprite;
+		private var _removed:Shape;
+		private var _added:Shape;
 		private var _frame:int = 0;
 
 		public function FilterMasks()
@@ -163,6 +166,21 @@ package
 			c.addChild(o);
 			o.mask = m;
 
+			// An alpha mask on the root, taken off the list at the third frame, and one put on it then:
+			// off the list, either masks by its shape, which nothing in it moving says.
+			c = cell(i++);
+			o = object();
+			o.cacheAsBitmap = true;
+			_removed = gradientMask(this, c.x, c.y);
+			c.addChild(o);
+			o.mask = _removed;
+			c = cell(i++);
+			o = object();
+			o.cacheAsBitmap = true;
+			_added = gradientMask(null, c.x, c.y);
+			c.addChild(o);
+			o.mask = _added;
+
 			addEventListener(Event.ENTER_FRAME, step);
 			trace("drawn");
 		}
@@ -176,6 +194,8 @@ package
 				_redrawn.graphics.clear();
 				fill(_redrawn.graphics, 0x0000ff, 5, 5, 36, 60);
 				_unmasked.mask = null;
+				removeChild(_removed);
+				addChild(_added);
 			}
 		}
 
@@ -221,17 +241,21 @@ package
 			return m;
 		}
 
-		// Opaque at its left, clear at its right, at x = 45, cached as a bitmap.
-		private function gradientMask(parent:Sprite):Shape
+		// Opaque at its left, clear at its right, 40 past x + 5, cached as a bitmap; in `parent`, if any.
+		private function gradientMask(parent:Sprite, x:Number = 0, y:Number = 0):Shape
 		{
 			var m:Shape = new Shape();
 			var box:Matrix = new Matrix();
-			box.createGradientBox(40, 60, 0, 5, 5);
+			box.createGradientBox(40, 60, 0, x + 5, y + 5);
 			m.graphics.beginGradientFill(GradientType.LINEAR, [0x0000ff, 0x0000ff], [1, 0], [0, 255], box);
-			m.graphics.drawRect(5, 5, 40, 60);
+			m.graphics.drawRect(x + 5, y + 5, 40, 60);
 			m.graphics.endFill();
 			m.cacheAsBitmap = true;
-			parent.addChild(m);
+			if (parent)
+			{
+				parent.addChild(m);
+			}
+
 			return m;
 		}
 	}

@@ -930,6 +930,7 @@ export class RenderView implements Drawer {
               whole,
               filterMask,
               filterMaskPlace,
+              wrapped,
             )
           : null;
       if (output?.reused) {
