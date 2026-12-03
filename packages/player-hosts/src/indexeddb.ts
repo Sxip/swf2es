@@ -32,6 +32,13 @@ export interface IndexedDbModuleCache extends ModuleCache {
   close(): void;
 }
 
+/**
+ * How long, in ms, after its last get or put the cache writes, where the
+ * page cannot say it is idle (Safari has no requestIdleCallback): a load's
+ * reads come closer together than that.
+ */
+const QUIET = 1000;
+
 /** The database's version: 2 kept each module with its compile's log, 3 with their lengths too. */
 const VERSION = 3;
 const MODULES = "modules";
@@ -51,8 +58,9 @@ interface Entry {
  * first get, and tries again on a later use if that failed. A get marks its
  * module used; a put evicts the least recently used until the modules fit
  * in `maxBytes`, and stores nothing larger than that, once the page is
- * idle: a large module's write that a load's next get waited behind took
- * that get from 4 to 45 ms.
+ * idle, or QUIET ms after the last get or put where it cannot tell: a
+ * large module's write that a load's next get waited behind took that get
+ * from 4 to 45 ms.
  */
 export function indexedDbModuleCache(
   options: IndexedDbModuleCacheOptions = {},
@@ -64,6 +72,8 @@ export function indexedDbModuleCache(
     readWait = 50,
     retryAfter = 30_000,
   } = options;
+  // When the last get or put came, for idle where the page cannot tell.
+  let used = 0;
   let opened: Promise<IDBDatabase> | null = null;
   // The database once `opened` has it, for the gets after readWait.
   let ready: IDBDatabase | null = null;
@@ -119,6 +129,7 @@ export function indexedDbModuleCache(
 
   return {
     async get(key) {
+      used = Date.now();
       database();
       const db = ready ?? (await readable);
       if (db === null) {
@@ -163,8 +174,9 @@ export function indexedDbModuleCache(
         return;
       }
 
+      used = Date.now();
       const db = await database();
-      await new Promise<void>((resolve) => idle(resolve));
+      await idle(() => used);
       const tx = db.transaction([MODULES, ENTRIES], "readwrite");
       const modules = tx.objectStore(MODULES);
       const entries = tx.objectStore(ENTRIES);
@@ -206,13 +218,28 @@ export function indexedDbModuleCache(
   };
 }
 
-/** Run `f` when the page is next idle, or within a second; soon, where there is no requestIdleCallback. */
-function idle(f: () => void): void {
-  if (typeof requestIdleCallback === "function") {
-    requestIdleCallback(() => f(), { timeout: 1000 });
-  } else {
-    setTimeout(f, 0);
-  }
+/**
+ * Resolves when the page is next idle, or within a second; where it has no
+ * requestIdleCallback, once QUIET ms have passed since `used()`, the last
+ * get or put.
+ */
+function idle(used: () => number): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof requestIdleCallback === "function") {
+      requestIdleCallback(() => resolve(), { timeout: 1000 });
+      return;
+    }
+
+    const wait = () => {
+      const left = used() + QUIET - Date.now();
+      if (left <= 0) {
+        resolve();
+      } else {
+        setTimeout(wait, left);
+      }
+    };
+    wait();
+  });
 }
 
 /**

@@ -173,9 +173,10 @@ cannot be compiled in its place: its entry is deleted, and the load fails.
 
 The IndexedDB cache keeps each module's size and last use in a store of
 their own, so that eviction, of the least recently used once the modules
-pass `maxBytes` (256 MiB by default, which `@swf2es/web` gives as 64,
-counted as UTF-16), reads no module.
-It writes a module once the page is idle: a write that a load's next read
+pass `maxBytes` (256 MiB by default, 64 MiB as `@swf2es/web` makes it,
+counted as UTF-16), reads no module. It writes a module once the page is
+idle, or, where it cannot tell (Safari has no `requestIdleCallback`), a
+second after the last get or put: a write that a load's next read
 waited behind took that read from 4 to 45 ms. A get that cannot mark its
 module used still returns it. A later version opened in another tab
 closes its connection, and the next call opens it again; `close` lets a

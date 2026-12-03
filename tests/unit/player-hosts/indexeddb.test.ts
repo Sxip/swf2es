@@ -2,8 +2,10 @@
 // database whose opening never settles, one that throws, as where site
 // data is blocked, and none at all. Each is a miss, and none holds a load
 // back: a player given such a cache loads the libraries in about the time
-// one without a cache takes, compiling every module. Its work with a real
-// database is checked in Chrome (tests/player/module-cache.ts).
+// one without a cache takes, compiling every module. With a fake database
+// in memory: when it writes, what it does once its database opens late or
+// is closed under it, and its size. Its work with a real database is
+// checked in Chrome (tests/player/module-cache.ts).
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -46,6 +48,147 @@ async function timed<T>(promise: Promise<T>): Promise<{ ms: number; value?: T; e
     return { ms: performance.now() - start, error };
   }
 }
+
+/** A request of the fake IndexedDB's, answered in a later task, as the browser's are. */
+interface FakeRequest {
+  result?: unknown;
+  onsuccess?: () => void;
+  onerror?: () => void;
+  onupgradeneeded?: () => void;
+}
+
+/** A store of the fake's: its records by key, and when each was written. */
+class FakeStore {
+  readonly records = new Map<string, unknown>();
+  readonly written = new Map<string, number>();
+
+  readonly keyPath: string | undefined;
+
+  constructor(keyPath?: string) {
+    this.keyPath = keyPath;
+  }
+}
+
+/** A transaction of the fake's: complete once its last request has been answered. */
+class FakeTransaction {
+  oncomplete?: () => void;
+  onerror?: () => void;
+  onabort?: () => void;
+  private pending = 0;
+
+  private readonly stores: Map<string, FakeStore>;
+
+  constructor(stores: Map<string, FakeStore>) {
+    this.stores = stores;
+  }
+
+  objectStore(name: string) {
+    const store = this.stores.get(name) as FakeStore;
+    const answer = (result: () => unknown) => this.request(result);
+    return {
+      get: (key: string) => answer(() => store.records.get(key)),
+      put: (value: Record<string, unknown>, key?: string) =>
+        answer(() => {
+          const k = key ?? (value[store.keyPath as string] as string);
+          store.records.set(k, value);
+          store.written.set(k, Date.now());
+        }),
+      delete: (key: string) => answer(() => store.records.delete(key)),
+      index: () => ({
+        getAll: () =>
+          answer(() =>
+            [...store.records.values()].sort(
+              (a, b) => (a as { used: number }).used - (b as { used: number }).used,
+            ),
+          ),
+      }),
+    };
+  }
+
+  private request(result: () => unknown): FakeRequest {
+    const r: FakeRequest = {};
+    this.pending++;
+    setTimeout(() => {
+      r.result = result();
+      r.onsuccess?.();
+      if (--this.pending === 0) {
+        setTimeout(() => {
+          if (this.pending === 0) {
+            this.oncomplete?.();
+          }
+        }, 0);
+      }
+    }, 0);
+    return r;
+  }
+}
+
+/**
+ * An IndexedDB in memory, enough for the cache: each open answered after
+ * `delay` ms, a database made with an upgrade the first time. `opens`
+ * counts them, and `last` is the connection last opened.
+ */
+function fakeIndexedDb(delay = 0) {
+  const stores = new Map<string, FakeStore>();
+  const fake = {
+    opens: 0,
+    stores,
+    last: null as null | { onclose?: () => void; onversionchange?: () => void },
+    open: () => {
+      fake.opens++;
+      const request: FakeRequest = {};
+      const db = {
+        objectStoreNames: [] as string[],
+        createObjectStore: (name: string, options?: { keyPath: string }) => {
+          stores.set(name, new FakeStore(options?.keyPath));
+          return { createIndex() {} };
+        },
+        deleteObjectStore: (name: string) => stores.delete(name),
+        transaction: () => new FakeTransaction(stores),
+        close() {},
+        onclose: undefined as undefined | (() => void),
+        onversionchange: undefined as undefined | (() => void),
+      };
+      setTimeout(() => {
+        request.result = db;
+        if (stores.size === 0) {
+          request.onupgradeneeded?.();
+        }
+
+        fake.last = db;
+        request.onsuccess?.();
+      }, delay);
+      return request;
+    },
+  };
+  return fake;
+}
+
+const asFactory = (fake: ReturnType<typeof fakeIndexedDb>) => fake as unknown as Factory;
+
+test("without requestIdleCallback, a put is written once a second has passed without a get", async () => {
+  assert.equal(
+    typeof (globalThis as { requestIdleCallback?: unknown }).requestIdleCallback,
+    "undefined",
+  );
+  const fake = fakeIndexedDb();
+  const cache = indexedDbModuleCache({ indexedDB: asFactory(fake) });
+  const start = Date.now();
+  const put = cache.put("a", entry);
+  // A load's reads, one every 300 ms for 900 ms.
+  let lastGet = 0;
+  for (let i = 0; i < 4; i++) {
+    await cache.get(`other${i}`);
+    lastGet = Date.now();
+    await new Promise((r) => setTimeout(r, 300));
+  }
+
+  await put;
+  const written = fake.stores.get("modules")?.written.get("a") as number;
+  assert.ok(written - lastGet >= 950, `written ${written - lastGet} ms after the last get`);
+  assert.ok(written - start < 3000, `written ${written - start} ms after the put`);
+  cache.close();
+});
 
 test("a database whose opening hangs is a miss after readWait, and a put gives up at openTimeout", async () => {
   const cache = indexedDbModuleCache({ indexedDB: hanging, readWait: 50, openTimeout: 300 });
