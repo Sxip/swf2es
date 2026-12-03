@@ -338,10 +338,12 @@ test("many moves in turn, each swap compiling as a compiler that never compacted
   for (let moved = 1; moved <= 6; moved++) {
     let progress = await startMove(c);
     let parts = 0;
+    let made = 0;
     while (progress === "moving") {
       progress = c.compactStep(NO_TIME);
-      // Calls every few parts, in every phase, and some between moves.
-      if (++parts % (moved + 1) === 0) {
+      // Calls every few parts, in every phase, and some between moves; a
+      // few at most, as slices with no time catch up a part each.
+      if (++parts % (moved + 1) === 0 && made++ < 20) {
         call(c, d, calls);
         call(twinned, e, calls++);
       }
@@ -372,8 +374,19 @@ function ticking() {
   return { timeRemaining: () => -elapsed++ };
 }
 
+/**
+ * A deadline as ticking's, but `given` milliseconds long and stopping at 0, as an IdleDeadline
+ * does: it never tells how far past its end a slice went.
+ */
+function clamped(given: number) {
+  let elapsed = 0;
+  return { timeRemaining: () => Math.max(0, given - elapsed++) };
+}
+
 /** How many parts a slice that catches up long may make at most: CATCH_UP_Overrun's milliseconds, one a part. */
 const OVERRUN_PARTS = 25;
+/** As OVERRUN_PARTS, for a catch-up outrun past twice CATCH_UP_Slices: CATCH_UP_OverrunLate's. */
+const OVERRUN_LATE_PARTS = 50;
 
 /** compactStep with `deadline`: its progress, and the calls of the spare it made. */
 function sliced(c: Codegen, state: ReturnType<typeof instrument>, deadline: CompactDeadline) {
@@ -407,6 +420,59 @@ test("a move whose catch-up keeps being outrun catches up in slices of its overr
   assert.deepEqual(outcome(c, d.added), await twin(calls));
 });
 
+test("a move outrun twice as fast catches up once its slices' overrun grows", async (t) => {
+  const state = instrument(t);
+  const c = await createCodegen(module);
+  const d = { ...setUp(c), made: [] as number[] };
+  await startMove(c);
+  let calls = 0;
+  let most = 0;
+  let progress = "moving";
+  while (progress === "moving") {
+    const slice = sliced(c, state, ticking());
+    progress = slice.progress;
+    most = Math.max(most, slice.parts);
+    // Two calls a slice, more than slices of CATCH_UP_Overrun replay at first: caught up after
+    // some 420 calls, once the later slices have replayed more than the calls make.
+    for (let k = 0; k < 2 && calls < 800; k++) {
+      call(c, d, calls++);
+    }
+  }
+
+  assert.equal(progress, "done");
+  assert.ok(most <= OVERRUN_LATE_PARTS + 1, `${most} parts in a slice`);
+  assert.ok(calls < 800, `caught up after ${calls} calls`);
+  assert.deepEqual(outcome(c, d.added), await twin(calls));
+});
+
+test("a deadline that stops at 0 ends a catch-up's slices there however long it was outrun", async (t) => {
+  const state = instrument(t);
+  const c = await createCodegen(module);
+  const d = { ...setUp(c), made: [] as number[] };
+  await startMove(c);
+  let calls = 0;
+  let slices = 0;
+  let most = 0;
+  let progress = "moving";
+  while (progress === "moving") {
+    const slice = sliced(c, state, clamped(0));
+    progress = slice.progress;
+    // Past the slices it would overrun in: one part a slice still.
+    if (++slices > 3 * 32) {
+      most = Math.max(most, slice.parts);
+    }
+
+    if (calls < 120) {
+      call(c, d, calls++);
+    }
+  }
+
+  assert.equal(progress, "done");
+  assert.ok(slices > 3 * 32, `${slices} slices`);
+  assert.ok(most <= 2, `${most} parts in a slice`);
+  assert.deepEqual(outcome(c, d.added), await twin(calls));
+});
+
 test("a move's rebuild goes on until REBUILD_Floor into a slice given time, past its deadline", async (t) => {
   const state = instrument(t);
   state.budget = 1;
@@ -428,6 +494,16 @@ test("a move's rebuild goes on until REBUILD_Floor into a slice given time, past
 
     assert.equal(most, floor, `${given} ms given`);
   }
+
+  // One that stops at 0, past which the floor would go on for good: a part past it at most.
+  let most = 0;
+  for (let k = 0; k < 20; k++) {
+    const before = state.rebuildSteps;
+    c.compactStep(clamped(3));
+    most = Math.max(most, state.rebuildSteps - before);
+  }
+
+  assert.equal(most, 4, "3 ms given, stopping at 0");
 });
 
 test("a move outrun by large compiles verified a body a part never catches up in one slice", async (t) => {
@@ -461,7 +537,7 @@ test("a move outrun by large compiles verified a body a part never catches up in
 
   assert.equal(progress, "done");
   assert.ok(state.verifyParts > 1000, `${state.verifyParts} parts`);
-  assert.ok(most <= OVERRUN_PARTS + 1, `${most} parts in a slice`);
+  assert.ok(most <= OVERRUN_LATE_PARTS + 1, `${most} parts in a slice`);
   assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
 });
 
