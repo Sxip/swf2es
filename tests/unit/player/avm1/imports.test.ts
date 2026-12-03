@@ -5,10 +5,13 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { createCodegen } from "@swf2es/codegen";
 import { readSwf } from "@swf2es/format";
 import { Avm1 } from "../../../../packages/player/dist/avm1/avm1.js";
 import { Avm1Imports } from "../../../../packages/player/dist/avm1/imports.js";
+import { Container } from "../../../../packages/player/dist/display/display.js";
 import { Player } from "../../../../packages/player/dist/player.js";
 import { flashAssembler, script } from "../../../avm1-script.ts";
 import * as w from "../../../swf-writer.ts";
@@ -18,6 +21,9 @@ const codegen = await createCodegen(
     await readFile(fileURLToPath(import.meta.resolve("@swf2es/codegen/codegen.wasm"))),
   ),
 );
+setFlagsFromString("--expose-gc");
+const gc = runInNewContext("gc") as () => void;
+
 const as1 = (source: string) => w.doAction([...script(source, 8)(flashAssembler()).end().bytes()]);
 
 test("an imported clip is attached by its name under the importer's id and plays its own SWF's actions", async () => {
@@ -258,4 +264,79 @@ test("each import's #initclip runs after the importer's before its tag, and befo
   await player.start();
 
   assert.deepEqual(lines, ["a init", "x init", "b init", "y init", "c init", "root frame"]);
+});
+
+/** The libraries of `display` and the containers under it. */
+function librariesUnder(display: Container, into = new Set<object>()): Set<object> {
+  if (display.library) {
+    into.add(display.library);
+  }
+
+  for (const child of display.children) {
+    if (child instanceof Container) {
+      librariesUnder(child, into);
+    }
+  }
+
+  return into;
+}
+
+test("what a loaded movie imported goes with it, and a later movie's import runs its #initclip again", async () => {
+  const library = movie([
+    w.sprite(2, 1, [as1(`trace("box in " + this._parent._name);`), w.showFrame(), w.end()]),
+    w.exportAssets([[2, "box"]]),
+    init(2, `trace("library init");`),
+  ]);
+  const child = movie([
+    w.importAssets("lib.swf", [[9, "box"]]),
+    as1(`attachMovie("box", "b", 1);`),
+  ]);
+  // A clip an unload empties keeps the library it showed till another movie
+  // fills it, so another movie takes the importer's place.
+  const root = movie([
+    as1(`createEmptyMovieClip("holder", 1);
+holder.loadMovie("child.swf");
+var n = 0;
+onEnterFrame = function () {
+  n++;
+  if (n == 5) { holder.loadMovie("other.swf"); }
+  if (n == 30) { holder.loadMovie("child.swf"); }
+};`),
+  ]);
+  const other = movie([as1(`trace("other");`)]);
+  const { player, lines } = importing(root, {
+    "child.swf": child,
+    "lib.swf": library,
+    "other.swf": other,
+  });
+  await player.start();
+  const step = async (until: string) => {
+    for (let i = 0; i < 60 && !lines.includes(until); i++) {
+      player.tick();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  };
+  await step("box in holder");
+  const loaded = (() => {
+    const own = player.root.library;
+    return [...librariesUnder(player.root)].filter((l) => l !== own).map((l) => new WeakRef(l));
+  })();
+  assert.equal(loaded.length, 2, "the child's library and the one it imported");
+  await step("other");
+  for (let i = 0; i < 10; i++) {
+    player.tick();
+  }
+
+  for (let i = 0; i < 3; i++) {
+    gc();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+
+  assert.deepEqual(
+    loaded.map((ref) => ref.deref() === undefined),
+    [true, true],
+  );
+  lines.length = 0;
+  await step("box in holder");
+  assert.deepEqual(lines, ["library init", "box in holder"]);
 });
