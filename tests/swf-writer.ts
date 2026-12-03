@@ -780,6 +780,16 @@ export function exportAssets(exports: [number, string][]): Uint8Array {
   return tag(56, w.done());
 }
 
+/** ImportAssets2: the characters named, from the SWF at `url`, under the ids given. */
+export function importAssets(url: string, assets: [number, string][]): Uint8Array {
+  const w = new BitWriter().string(url).u8(1).u8(0).u16(assets.length);
+  for (const [id, name] of assets) {
+    w.u16(id).string(name);
+  }
+
+  return tag(71, w.done());
+}
+
 /** DoInitAction: `sprite`'s #initclip actions. */
 export function doInitAction(sprite: number, actions: number[]): Uint8Array {
   return tag(59, new BitWriter().u16(sprite).raw(actions).done());

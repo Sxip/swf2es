@@ -30,7 +30,12 @@ import {
   TRANSFORM,
   walkList,
 } from "./display/display.js";
-import type { ButtonCharacter, DisplayCharacter, Library } from "./display/timeline.js";
+import {
+  type ButtonCharacter,
+  type DisplayCharacter,
+  type Library,
+  libraryOf,
+} from "./display/timeline.js";
 import { browserFileHost, type FileHost } from "./files.js";
 import {
   type AirApplication,
@@ -81,6 +86,7 @@ import { Code } from "./scripting/code.js";
 import { dispatchTo, type EventFields, heard, WeakTargets } from "./scripting/events.js";
 import { FullScreen } from "./scripting/full-screen.js";
 import { type HandedModules, ModuleHandover, ModuleRecorder } from "./scripting/handover.js";
+import { Imports } from "./scripting/imports.js";
 import { Lifecycle } from "./scripting/lifecycle.js";
 import { Loads } from "./scripting/loads.js";
 import { Symbols } from "./scripting/symbols.js";
@@ -174,6 +180,8 @@ export class Scripting {
   readonly uncaughtErrors = new UncaughtErrors(this);
   /** What SymbolClass bound, the fonts registered and the sounds' shared decodes. */
   readonly symbols = new Symbols(this);
+  /** The SWFs the SWFs import from, each fetched once and linked once into a domain. */
+  readonly imports = new Imports(this);
   /** What happens to display objects as they come and go: their events, and the orphans. */
   readonly lifecycle = new Lifecycle(this);
   /** What Loaders, URLStreams and host callbacks asked for, till the frame it comes in. */
@@ -827,12 +835,13 @@ export class Scripting {
     library.constructLater = (display, character) => {
       // Its class is ready as the frame plays, its script run, as the frame's
       // tags have it in Flash; only the instance waits (`delayed_symbolclass`).
-      const name = library.classes.get(character.id);
+      const own = libraryOf(character, library);
+      const name = own.classes.get(character.id);
       if (name) {
-        this.rt.classNamed(name, library.domain ?? null);
+        this.rt.classNamed(name, own.domain ?? null);
       }
 
-      this.toConstruct.push({ display, character, library });
+      this.toConstruct.push({ display, character, library: own });
     };
     library.constructPlaced = (placed) => {
       const goto = { placed, library };
@@ -882,7 +891,10 @@ export class Scripting {
    * Shape, constructed with `display` as its other face. A clip's first
    * frame is entered by Sprite's constructChildren on the way.
    */
-  construct(display: DisplayObject, character: DisplayCharacter, library: Library): void {
+  construct(display: DisplayObject, character: DisplayCharacter, timeline: Library): void {
+    // An imported character is its own SWF's: its class is bound by its id
+    // there, and its states are of that SWF's characters.
+    const library = libraryOf(character, timeline);
     // Flash exposes placed metadata only after the child's constructor returns.
     const bytes = display.metaData;
     display.metaData = null;
@@ -1026,7 +1038,8 @@ export class Scripting {
   }
 
   /** A button's states from its records, each a Sprite of its characters where it has other than one, all constructed. */
-  makeButtonStates(button: ButtonObject, character: ButtonCharacter, library: Library): void {
+  makeButtonStates(button: ButtonObject, character: ButtonCharacter, bound: Library): void {
+    const library = libraryOf(character, bound);
     const sprite = this.rt.classNamed("flash.display::Sprite");
     buttonStates(
       button,

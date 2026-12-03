@@ -296,7 +296,9 @@ error nothing caught on the primordial, and the worker is terminated.
 
 What the embedder gives the primordial is functions on its own thread,
 which no message carries, so a worker's VM has none of it: no `fetch`
-(a worker's loads fail as with no network), no sockets or WebSockets (not
+(a worker's loads fail as with no network, though the SWFs the main SWF's
+ImportAssets brought are handed to it, for its SWF's imports of the same
+URLs), no sockets or WebSockets (not
 even the global WebSocket the primordial defaults to), no
 ExternalInterface, `fscommand`, `navigateToURL`, `sendToURL`, policy
 files, file dialogs, clipboard or sound, and its SharedObjects are kept in

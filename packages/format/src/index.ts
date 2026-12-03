@@ -72,6 +72,7 @@ export {
   readDoAbc,
   readExports,
   readFrameLabel,
+  readImports,
   readPlace,
   readRemove,
   readScalingGrid,
@@ -148,6 +149,7 @@ export {
 } from "./sound.js";
 export {
   backgroundColor,
+  definesImports,
   definesInput,
   definesSound,
   fileAttributes,

@@ -2,7 +2,15 @@
 // embedding's attributes, a load() and destroy() of its own, and the
 // SWF's ExternalInterface callbacks as methods on the element.
 import type { Codegen } from "@swf2es/codegen";
-import { definesInput, definesSound, isAs3, readActions, readSwf, tags } from "@swf2es/format";
+import {
+  definesImports,
+  definesInput,
+  definesSound,
+  isAs3,
+  readActions,
+  readSwf,
+  tags,
+} from "@swf2es/format";
 import {
   type AirApplication,
   Avm1,
@@ -692,11 +700,13 @@ export class Swf2esPlayerElement extends ElementBase {
       ];
       this.#size();
       // A SWF with no code still needs its VM for the input its buttons and fields take.
-      // So does one with a sound of its own, which its VM's SoundHost plays.
+      // So does one with a sound of its own, which its VM's SoundHost plays, and one that
+      // imports from another SWF, whose code it links.
       const scripted =
         isAs3(swf) &&
         (definesInput(swf) ||
           definesSound(swf) ||
+          definesImports(swf) ||
           swf.tags.some((t) => t.code === tags.DoABC || t.code === tags.DoABC2));
       if (scripted) {
         const stage3D = configuration().stage3D;
@@ -745,7 +755,10 @@ export class Swf2esPlayerElement extends ElementBase {
       let avm1: Avm1 | null = null;
       if (
         !isAs3(swf) &&
-        (readActions(swf).blocks.length > 0 || definesInput(swf) || definesSound(swf))
+        (readActions(swf).blocks.length > 0 ||
+          definesInput(swf) ||
+          definesSound(swf) ||
+          definesImports(swf))
       ) {
         const codegen = await codegenForPlayer();
         if (!current()) {

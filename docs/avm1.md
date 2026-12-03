@@ -1692,6 +1692,19 @@ it, a SWF loaded into it among it, and stays across a load.
 An ActionScript 3 SWF loaded by AS2 plays as AVM1, as Ruffle forces it:
 its timeline plays, and none of its code runs.
 
+ImportAssets and ImportAssets2 (`avm1/imports.ts`) are fetched with what
+they import before the importing movie's first frame, the main one's or
+a loaded one's as it arrives. Each SWF a movie imports is kept apart as
+its own `Avm1Swf`, but none of its frames plays: its exports are its own
+code's to attach, a clip of it plays its own SWF's actions, and its
+#initclip, every frame's, runs on the importer's root where the
+importer's first frame reaches its ImportAssets tag, after the
+importer's own before that tag (the corpus's `do_init_action_child`).
+Each movie's import makes its own copy from bytes read once, as Ruffle
+makes a movie of each import, so the copy goes with the movie that
+imported it, and another movie's import of the same SWF runs its
+#initclip again.
+
 ### AVM1 and AVM2
 
 An AVM1 SWF loaded by AS3 runs its actions in an AVM1 realm of its own,
@@ -1877,7 +1890,9 @@ AVM1, so nothing is expected from it.
   level 0 keeps the first SWF's stage size and frame rate, where Flash
   and Ruffle take the new main movie's; the per-version prototypes and
   `_global`s a SWF of one version sees of another (`global_swf6_7_8`);
-  ImportAssets; `onLoadProgress` while a SWF streams in, and
+  a clip that `unloadMovie` emptied keeps the library it showed, and what
+  that imported, until another movie fills it; `onLoadProgress` while a
+  SWF streams in, and
   "LoadNeverCompleted", which a fetch of all or nothing never gives;
   `System.useCodepage`'s guess of a file's encoding.
 - **Classes and natives.** `System` has no `setClipboard`,

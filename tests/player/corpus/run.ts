@@ -20,7 +20,7 @@
 // the matched prefix; this report shows where one early line hides a
 // test that otherwise matches.
 //
-// The avm1/, avm2/ and timeline/ tests with an output.txt, less those the
+// The avm1/, avm2/, timeline/ and import_assets/ tests with an output.txt, less those the
 // collector ignores (input, audio, video, fonts). Only traces compare: the
 // frames are the Flash oracle's business (check-references.ts).
 import { readFileSync, writeFileSync } from "node:fs";
@@ -44,9 +44,9 @@ const TIMEOUT = 20_000;
 /** A test asking for more frames than this runs this many: a tick a frame, nothing waits for time. */
 const MAX_FRAMES = 300;
 
-const tests = collectRuffle(prefixes.length ? prefixes : ["avm1/", "avm2/", "timeline/"]).filter(
-  (t) => t.output !== null && !t.ignore,
-);
+const tests = collectRuffle(
+  prefixes.length ? prefixes : ["avm1/", "avm2/", "timeline/", "import_assets/"],
+).filter((t) => t.output !== null && !t.ignore);
 if (tests.length === 0) {
   console.error("no tests; is the corpus fetched (node tests/player/corpus/fetch-ruffle.ts)?");
   process.exit(2);

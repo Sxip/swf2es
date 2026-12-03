@@ -675,7 +675,11 @@ export class MovieClip extends Container {
           jump.placed &&
           madeAs(child, id < 0 ? undefined : this.library.characters.get(id)) &&
           // An AVM1 clip of another character goes, to be made anew (Ruffle's survives_rewind).
-          !(this.library.avm1 && child instanceof MovieClip && child.character?.id !== id)
+          !(
+            this.library.avm1 &&
+            child instanceof MovieClip &&
+            child.character !== this.library.characters.get(id)
+          )
         ) {
           kept.add(depth);
         } else if (child.placeFrame > target) {
@@ -957,12 +961,14 @@ export class MovieClip extends Container {
  * How many names placing `id` takes: its own, where the place names it
  * none, and its first frame's, a clip's children's as they are placed.
  */
-function namesOf(library: Library, id: number, named: boolean, depth = 0): number {
-  const character = library.characters.get(id);
+function namesOf(importer: Library, id: number, named: boolean, depth = 0): number {
+  const character = importer.characters.get(id);
   if (!isDisplayCharacter(character)) {
     return 0;
   }
 
+  // An imported sprite's first frame places its own SWF's characters.
+  const library = importer.origins?.get(character) ?? importer;
   let count = named ? 0 : 1;
   if (character.type === "sprite" && depth < 64) {
     // What its first frame places, as runFrame places it: one place at a depth, until removed,

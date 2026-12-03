@@ -407,3 +407,38 @@ onEnterFrame = function () { n++; if (n == 4) { ${later} } };`),
     ],
   });
 });
+
+test("a sound a loaded movie imported stops as the movie is unloaded, as its own would", async () => {
+  const movie = (tags: Uint8Array[]) =>
+    w.swf({ version: 8, width: 20, height: 20, frameCount: 1, tags: [...tags, w.end()] });
+  const library = movie([
+    w.defineSound(1, { rate: 0, samples: TONE }, silence(TONE)),
+    w.exportAssets([[1, "loop"]]),
+    w.showFrame(),
+  ]);
+  const child = movie([
+    w.importAssets("lib.swf", [[7, "loop"]]),
+    w.sprite(2, 1, [w.showFrame(), w.end()]),
+    w.place({ depth: 1, character: 2, name: "inner" }),
+    as1(`_root.inChild = new Sound(inner);
+_root.inChild.attachSound("loop");
+_root.inChild.start();`),
+    w.showFrame(),
+  ]);
+  const parent = movie([
+    as1(`createEmptyMovieClip("holder", 1);
+holder.loadMovie("child.swf");
+var n = 0;
+onEnterFrame = function () { n++; if (n == 4) { holder.unloadMovie(); } };`),
+    w.showFrame(),
+  ]);
+  const { log } = await play(parent, 12, files({ "child.swf": child, "lib.swf": library }));
+
+  assert.deepEqual(
+    log.filter((entry) => entry[1] !== "mix"),
+    [
+      [2, "play", 0, "tone", 0, 1, 1, 1],
+      [6, "stop", 0],
+    ],
+  );
+});

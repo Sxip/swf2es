@@ -232,7 +232,6 @@ export class Code {
    */
   recorder: ModuleRecorder | null = null;
   handover: ModuleHandover | null = null;
-  private mainLinked = false;
 
   constructor(private readonly s: Scripting) {}
 
@@ -302,7 +301,8 @@ export class Code {
     library.domain = this.s.mainDomain;
     this.s.rt.swfVersion = swf.header.version;
     const decoded = decodeImages(library, this.s.decodeImage);
-    const run = await this.link(swf, this.s.mainDomain, this.s.url, library);
+    await this.s.imports.resolve(swf, library, this.s.mainDomain, this.s.url);
+    const run = await this.link(swf, this.s.mainDomain, this.s.url, library, true);
     await decoded;
     run();
     this.s.bind(swf, library);
@@ -312,8 +312,15 @@ export class Code {
    * The SWF's DoABCs compiled and linked, in tag order: what runs them,
    * each unless its lazy flag defers it to first use. Linking is
    * asynchronous, running is not, so a load can run its code in a frame.
+   * `main` is the main SWF's, not an import linked into its domain first.
    */
-  async link(swf: Swf, domain: avm2.Domain, url: string, library: Library): Promise<() => void> {
+  async link(
+    swf: Swf,
+    domain: avm2.Domain,
+    url: string,
+    library: Library,
+    main = false,
+  ): Promise<() => void> {
     // Every DoABC added before any compiles: avmplus has a frame's ABCs all
     // loaded before it verifies a method, so a class in the first tag may
     // extend or name one in the last (the corpus's property_priority).
@@ -341,7 +348,6 @@ export class Code {
 
     // Workers are handed what was compiled up to the main SWF's code, and
     // only by a SWF that can make one: another records none of its modules.
-    const main = domain === this.s.mainDomain && !this.mainLinked;
     if (main && !namesWorkerDomain(abcs.map(({ abc }) => abc))) {
       this.recorder?.drop();
     }
@@ -389,7 +395,6 @@ export class Code {
       const linked = this.compileAll(indices, domain, false, { url, library }, ready);
       const modules = linked instanceof Promise ? await linked : linked;
       if (main) {
-        this.mainLinked = true;
         this.recorder?.freeze(this.hashes, this.s.rt.apiVersion);
       }
 

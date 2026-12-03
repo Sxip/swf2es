@@ -275,6 +275,7 @@ export class Workers {
           sandboxType: this.s.sandboxType,
           air: this.s.air,
           libraries: this.libraries,
+          imports: this.s.imports.handed(),
           shared,
           sync: avm2.syncOf(rt).memory,
           modules: this.s.code.handedModules(),
