@@ -52,8 +52,8 @@ node tests/player/run.ts [--shard i/n] [case...]   # the player's cases in Chrom
                               # frames (--shard: every n-th from the i-th, as CI splits them)
 node tests/player/run.ts --update [case...]  # draw the player's references in Flash
 node tests/player/corpus/fetch-ruffle.ts     # Ruffle's test corpus, for the two below
-pnpm corpus [--update-baseline] [--diff [--dump]] [prefix...]   # the player on the corpus's avm1, avm2
-                              # and timeline tests vs corpus/baseline.json (Chrome; about 5 minutes; CI's
+pnpm corpus [--update-baseline] [--diff [--dump]] [prefix...]   # the player on the corpus's avm1, avm2,
+                              # timeline and import_assets tests vs corpus/baseline.json (Chrome; about 5 minutes; CI's
                               # corpus job); a regression shows where it parts from Flash, --diff does so
                               # for every failing test, --dump with its whole trace; --distance ranks the
                               # failing tests by the lines they differ on, nearest to passing first

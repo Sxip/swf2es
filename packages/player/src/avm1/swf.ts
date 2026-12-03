@@ -5,7 +5,14 @@
 // The per-movie library and button conditions follow Ruffle's
 // (https://github.com/ruffle-rs/ruffle): MIT OR Apache-2.0, Copyright (c)
 // 2018-2022 Ruffle LLC and Ruffle contributors.
-import { type ActionList, ClipEvent, readExports, type Swf, tags } from "@swf2es/format";
+import {
+  type ActionList,
+  ClipEvent,
+  readExports,
+  readImports,
+  type Swf,
+  tags,
+} from "@swf2es/format";
 import type { avm1 } from "@swf2es/runtime";
 import type { MovieClip } from "../display/display.js";
 import type { Library } from "../display/timeline.js";
@@ -146,6 +153,9 @@ export function readRootFrames(swf: Swf, into: Avm1Swf): void {
       frameOf(frame).limits = [b[at] | (b[at + 1] << 8), b[at + 2] | (b[at + 3] << 8)];
     } else if (tag.code === tags.ExportAssets) {
       frameOf(frame).exports.push(...readExports(swf.bytes, tag));
+    } else if (tag.code === tags.ImportAssets || tag.code === tags.ImportAssets2) {
+      // An imported character is attached by the name it was imported by, as one exported is.
+      frameOf(frame).exports.push(...readImports(swf.bytes, tag).assets);
     } else if (events !== undefined) {
       const actions = frameOf(frame);
       const stop = stopOf(events);

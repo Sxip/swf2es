@@ -13,9 +13,10 @@ import type { DisplayCharacter, Library } from "./timeline.js";
 /** `hasImage` is PlaceObject3's flag where a timeline places it, which a bitmap's construction reads. */
 export function displayFor(
   character: DisplayCharacter,
-  library: Library,
+  importer: Library,
   hasImage = false,
 ): DisplayObject {
+  const library = importer.origins?.get(character) ?? importer;
   switch (character.type) {
     case "shape":
       return new ShapeObject(character);
@@ -69,11 +70,12 @@ export function construct(
   } else if (display instanceof MovieClip) {
     display.enterFirstFrame();
   } else if (display instanceof ButtonObject && character.type === "button") {
+    const own = library.origins?.get(character) ?? library;
     buttonStates(
       display,
       character,
-      library,
-      (d, c) => construct(d, c, library),
+      own,
+      (d, c) => construct(d, c, own),
       () => {},
     );
   }

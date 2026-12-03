@@ -81,6 +81,7 @@ import { Code } from "./scripting/code.js";
 import { dispatchTo, type EventFields, heard, WeakTargets } from "./scripting/events.js";
 import { FullScreen } from "./scripting/full-screen.js";
 import { type HandedModules, ModuleHandover, ModuleRecorder } from "./scripting/handover.js";
+import { Imports } from "./scripting/imports.js";
 import { Lifecycle } from "./scripting/lifecycle.js";
 import { Loads } from "./scripting/loads.js";
 import { Symbols } from "./scripting/symbols.js";
@@ -174,6 +175,8 @@ export class Scripting {
   readonly uncaughtErrors = new UncaughtErrors(this);
   /** What SymbolClass bound, the fonts registered and the sounds' shared decodes. */
   readonly symbols = new Symbols(this);
+  /** The SWFs the SWFs import from, each fetched once and linked once into a domain. */
+  readonly imports = new Imports(this);
   /** What happens to display objects as they come and go: their events, and the orphans. */
   readonly lifecycle = new Lifecycle(this);
   /** What Loaders, URLStreams and host callbacks asked for, till the frame it comes in. */

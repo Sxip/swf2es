@@ -358,6 +358,12 @@ export interface Library {
   actions?: ActionList | null;
   /** The SWF's embedded fonts, by name, which its fields lay their text out in. */
   fonts: FontSet;
+  /**
+   * The library each character another SWF's ImportAssets gave it comes
+   * from (imports.ts), which what is made of it is made with: its children,
+   * its actions and its fonts are that SWF's.
+   */
+  origins?: Map<Character, Library>;
   /** The application domain its code was loaded into, where its class names resolve; the root's if none. */
   domain?: avm2.Domain;
   /** The SWF's version, which some behaviour of what it places follows. */

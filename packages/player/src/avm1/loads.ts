@@ -253,7 +253,12 @@ export class MovieLoads {
 
         // Its sounds' device opens as it arrives, before the frame that shows it.
         warmAudioFor(this.movie.audio, a.library);
-        return { ...a, blocks: await this.movie.compile(a.swf, a.library.actions ?? null) };
+        // What it imports is in before its first frame, which may place it.
+        const [blocks] = await Promise.all([
+          this.movie.compile(a.swf, a.library.actions ?? null),
+          this.movie.importAssets(a.swf, a.library, load.url),
+        ]);
+        return { ...a, blocks };
       })
       .catch((): Arrived => ({ type: "unknown", status: 0 }));
     // After the loads asked before it into the same clip or by the same loader, which

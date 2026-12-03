@@ -302,6 +302,7 @@ export class Code {
     library.domain = this.s.mainDomain;
     this.s.rt.swfVersion = swf.header.version;
     const decoded = decodeImages(library, this.s.decodeImage);
+    await this.s.imports.resolve(swf, library, this.s.mainDomain, this.s.url);
     const run = await this.link(swf, this.s.mainDomain, this.s.url, library);
     await decoded;
     run();

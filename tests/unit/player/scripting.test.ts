@@ -2033,3 +2033,102 @@ test("a field that names a font class shows its text in the font another SWF reg
     player.destroy();
   }
 });
+
+test("a SWF's imports are fetched and linked before its code, their fonts and clips its own", {
+  skip,
+}, async () => {
+  // A library of a font bound to a class, and a clip of a shape: one field
+  // names the class, the other the font by the id the import gave it, and
+  // the clip is placed by its id, its shape the library's own.
+  const compile = compiler(out);
+  const library = w.swf({
+    width: 20,
+    height: 20,
+    frameCount: 1,
+    tags: [
+      w.fileAttributes(true),
+      w.font3({
+        id: 1,
+        name: "Tiki",
+        ascent: 800,
+        descent: 200,
+        glyphs: [
+          { char: "a", advance: 500, boxes: [[0, -500, 400, 0]] },
+          { char: "b", advance: 500, boxes: [[0, -500, 400, 0]] },
+        ],
+      }),
+      square(2, 0x3366cc),
+      w.sprite(3, 1, [w.place({ depth: 1, character: 2 }), w.showFrame(), w.end()]),
+      w.exportAssets([
+        [1, "Tiki"],
+        [3, "Box"],
+      ]),
+      w.doAbc(
+        compile(
+          "ImportedFonts",
+          `package {
+            import flash.text.Font;
+            public class TikiIsland extends Font {}
+          }`,
+        ),
+      ),
+      w.symbolClass([[1, "TikiIsland"]]),
+      w.showFrame(),
+      w.end(),
+    ],
+  });
+  const swf = w.swf({
+    width: 200,
+    height: 100,
+    frameCount: 1,
+    tags: [
+      w.fileAttributes(true),
+      w.importAssets("../shared/fonts.swf", [
+        [5, "Tiki"],
+        [6, "Box"],
+      ]),
+      w.editText(3, "ab", 4000, 1000, 0, { fontClass: "TikiIsland", useOutlines: true }),
+      w.editText(4, "ab", 4000, 1000, 0, { font: 5, useOutlines: true }),
+      w.doAbc(
+        compile(
+          "ImportingMain",
+          `package {
+            import flash.display.MovieClip;
+            public class Main extends MovieClip {}
+          }`,
+        ),
+      ),
+      w.symbolClass([[0, "Main"]]),
+      w.place({ depth: 1, character: 3 }),
+      w.place({ depth: 2, character: 4 }),
+      w.place({ depth: 3, character: 6 }),
+      w.showFrame(),
+      w.end(),
+    ],
+  });
+  const fetched: string[] = [];
+  const scripting = new Scripting(await createCodegen(wasm), {
+    print: () => {},
+    url: "http://game.test/rooms/loading.swf",
+    fetch: (request) => {
+      fetched.push(request.url);
+      return Promise.resolve({ bytes: library, status: 200, headers: [] });
+    },
+  });
+  await scripting.loadLibraries(libraryAbcs(`${out}libraries/`));
+  const player = new Player(swf, scripting);
+  try {
+    await player.start();
+    assert.deepEqual(fetched, ["http://game.test/shared/fonts.swf"]);
+    for (const depth of [1, 2]) {
+      const field = player.root.depths.get(depth) as TextObject;
+      assert.equal(field.model.defaultFormat.font, "Tiki");
+      assert.ok(field.layout.width > 0);
+    }
+
+    const box = player.root.depths.get(3) as MovieClip;
+    assert.equal(box.depths.get(1)?.character?.type, "shape");
+  } finally {
+    player.destroy();
+  }
+});
