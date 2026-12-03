@@ -25,7 +25,7 @@
 // is swf.ts's.
 
 import type { Codegen } from "@swf2es/codegen";
-import { type ActionList, ClipEvent, isAs3, type Swf } from "@swf2es/format";
+import { type ActionList, ClipEvent, isAs3, type Swf, tags } from "@swf2es/format";
 import { avm1 } from "@swf2es/runtime";
 import { type BitmapStore, symbolStore } from "../bitmap/bitmap.js";
 import { decodeInBrowser, type ImageDecode } from "../bitmap/images.js";
@@ -904,47 +904,67 @@ export class Avm1 implements Movie, FocusState, BitmapHost, BindingHost {
    * before its first frame (installImports).
    */
   async importAssets(swf: Swf, library: Library, url: string, root: MovieClip): Promise<void> {
-    this.installImports(library, await this.imports.gather(swf, url), root);
+    this.installImports(library, swf, await this.imports.gather(swf, url), root);
   }
 
   /**
-   * What `library`'s SWF imports, gathered: each SWF it comes from adopted
-   * once, with its blocks, and what that one imports before it, but no root
+   * What `library`'s SWF, `file`, imports, gathered: each SWF it comes from
+   * adopted once, with its blocks, and what that one imports, but no root
    * of it made; then the importer given its fonts and the characters it
    * names, whose clips play their own SWF's actions. `root` is the
    * importer's root clip, which the imported SWFs' #initclip runs on.
+   *
+   * As Flash reads an imported SWF whole where the importer's tags reach
+   * its ImportAssets, before it goes on (the corpus's
+   * do_init_action_child): the importer's #initclip before that tag in its
+   * first frame runs first, then the imported SWF's, every frame's, on the
+   * importer's root, then the importer's own after the tag. Its exports
+   * are its own code's to attach, and none of its frames plays.
    */
-  installImports(library: Library, gathered: Gathered[], root: MovieClip): void {
+  installImports(library: Library, file: Swf, gathered: Gathered[], root: MovieClip): void {
+    const importer = this.swfs.get(library);
+    const at = file.tags.find((t) => t.code === tags.ImportAssets || t.code === tags.ImportAssets2);
+    if (importer && at) {
+      this.initsBefore(root, importer, at.offset);
+    }
+
     for (const { from, assets } of gathered) {
       if (!this.swfs.has(from.library)) {
-        this.installImports(from.library, from.imports, root);
-        const file = from.swf;
+        const imported = from.swf;
         const list = from.library.actions ?? null;
         const swf = new Avm1Swf(
           from.library,
           list,
-          file.header.version,
+          imported.header.version,
           from.url,
-          file.header.fileLength,
-          file.bytes.length,
+          imported.header.fileLength,
+          imported.bytes.length,
         );
         if (list !== null && list.blocks.length > 0) {
-          swf.blocks = this.lazyBlocks(file.bytes, list);
+          swf.blocks = this.lazyBlocks(imported.bytes, list);
           this.external.ownCode(swf);
         }
 
         this.adopt(swf);
-        // Its exports are its own code's to attach, and its #initclip runs,
-        // on the importer's root, before the importer's first frame, every
-        // frame's at once, as Ruffle has them: an imported SWF is read
-        // whole before the importer goes on, and none of its frames plays.
-        readRootFrames(file, swf);
+        readRootFrames(imported, swf);
+        this.installImports(from.library, imported, from.imports, root);
         for (const frame of [...swf.frames.keys()].sort((a, b) => a - b)) {
           this.frameDefinitions(root, swf, frame);
         }
       }
 
       take(library, from, assets);
+    }
+  }
+
+  /** `swf`'s first frame's #initclip whose tags come before `offset`, queued on `root` now. */
+  private initsBefore(root: MovieClip, swf: Avm1Swf, offset: number): void {
+    for (const { sprite, block } of swf.frames.get(1)?.inits ?? []) {
+      const tag = swf.list?.blocks[block]?.tag ?? offset;
+      if (tag < offset && !swf.initialized.has(sprite)) {
+        swf.initialized.add(sprite);
+        this.queue.enqueue(INIT, new Queued(BLOCK, root, swf, block));
+      }
     }
   }
 

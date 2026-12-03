@@ -156,7 +156,7 @@
   "avm1/display_object_properties": {"matched":2,"lines":2,"traced":2,"error":null},
   "avm1/divide_swf4": {"matched":108,"lines":108,"traced":108,"error":null},
   "avm1/do_init_action": {"matched":3,"lines":3,"traced":3,"error":null},
-  "avm1/do_init_action_child": {"matched":6,"lines":12,"traced":6,"error":null},
+  "avm1/do_init_action_child": {"matched":12,"lines":12,"traced":12,"error":null},
   "avm1/drag_drop": {"matched":10,"lines":10,"traced":10,"error":null},
   "avm1/drag_over_from_outside": {"matched":1,"lines":1,"traced":1,"error":null},
   "avm1/drag_over_without_startdrag": {"matched":1,"lines":1,"traced":1,"error":null},

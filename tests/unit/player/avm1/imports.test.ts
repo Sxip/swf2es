@@ -136,7 +136,7 @@ test("two libraries that import each other are each fetched once and the importe
 const init = (sprite: number, source: string) =>
   w.doInitAction(sprite, [...script(source, 8)(flashAssembler()).end().bytes()]);
 
-test("an imported SWF's exports are its own code's, and its #initclip runs before the importer's", async () => {
+test("an imported SWF's exports are its own code's, and its #initclip runs where the importer imports it", async () => {
   const library = movie([
     w.sprite(3, 1, [w.showFrame(), w.end()]),
     w.defineSound(4, { rate: 0, samples: 5512 }, new Uint8Array(5512)),
@@ -153,7 +153,10 @@ var s = new Sound(this); s.attachSound("snd"); trace("sound " + (s.duration > 0)
     ]),
     init(2, `trace("library init");`),
   ]);
+  // The importer's #initclip before its ImportAssets runs first, as the corpus's do_init_action_child.
   const root = movie([
+    w.sprite(6, 1, [w.showFrame(), w.end()]),
+    init(6, `trace("root init before");`),
     w.importAssets("lib.swf", [[9, "box"]]),
     w.sprite(5, 1, [w.showFrame(), w.end()]),
     init(5, `trace("root init");`),
@@ -164,6 +167,7 @@ var s = new Sound(this); s.attachSound("snd"); trace("sound " + (s.duration > 0)
   player.tick();
 
   assert.deepEqual(lines, [
+    "root init before",
     "library init",
     "root init",
     "root frame",
