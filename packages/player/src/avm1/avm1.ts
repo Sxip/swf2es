@@ -41,7 +41,7 @@ import {
   TextObject,
   VideoObject,
 } from "../display/display.js";
-import type { Library } from "../display/timeline.js";
+import type { Library, SoundCharacter } from "../display/timeline.js";
 import { browserFileHost, type FileHost } from "../files.js";
 import {
   browserNavigate,
@@ -148,6 +148,21 @@ function windows1252Decoder(): TextDecoder {
 }
 
 type Value = avm1.Value;
+
+/** Whether `sound` is of `library`'s SWF: its own, or one it imported, or one of a SWF it imported from. */
+function ownsSound(library: Library, sound: SoundCharacter): boolean {
+  if (library.characters.get(sound.id) === sound) {
+    return true;
+  }
+
+  for (const from of new Set(library.origins?.values())) {
+    if (from.characters.get(sound.id) === sound) {
+      return true;
+    }
+  }
+
+  return false;
+}
 
 export interface Avm1Options {
   /** The LocalConnection registry shared with other VMs of this player. */
@@ -800,7 +815,7 @@ export class Avm1 implements Movie, FocusState, BitmapHost, BindingHost {
     stopSoundsUnder(this.sounds, d, (owner, character) => {
       for (let o: DisplayObject | null = owner; o !== null; o = o.parent) {
         const library = o instanceof MovieClip ? this.contents.get(o)?.library : undefined;
-        if (library?.characters.get(character.id) === character) {
+        if (library && ownsSound(library, character)) {
           return true;
         }
 
