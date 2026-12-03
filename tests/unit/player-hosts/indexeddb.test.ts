@@ -166,6 +166,26 @@ function fakeIndexedDb(delay = 0) {
 
 const asFactory = (fake: ReturnType<typeof fakeIndexedDb>) => fake as unknown as Factory;
 
+test("a database that opens after readWait serves the gets that come once it has", async () => {
+  // Filled on a visit before.
+  const fake = fakeIndexedDb();
+  const before = indexedDbModuleCache({ indexedDB: asFactory(fake) });
+  await before.put("a", entry);
+  before.close();
+
+  const slow = fakeIndexedDb(150);
+  for (const [name, store] of fake.stores) {
+    slow.stores.set(name, store);
+  }
+
+  const cache = indexedDbModuleCache({ indexedDB: asFactory(slow), readWait: 20 });
+  assert.equal(await cache.get("a"), undefined, "a get before it opened was not a miss");
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal((await cache.get("a"))?.module, "m", "a get once it opened missed");
+  assert.equal(slow.opens, 1);
+  cache.close();
+});
+
 test("a connection the browser closes is opened again at the next get", async () => {
   const fake = fakeIndexedDb();
   const cache = indexedDbModuleCache({ indexedDB: asFactory(fake) });
