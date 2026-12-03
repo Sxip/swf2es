@@ -1802,8 +1802,7 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
       }
 
       const start = deadline.timeRemaining();
-      let previous = start;
-      for (;;) {
+      for (let parts = 1; ; parts++) {
         const progress = moveUnit(m);
         if (progress !== "moving") {
           return progress;
@@ -1817,12 +1816,16 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
 
         // A rebuild's parts start until REBUILD_Floor into a slice given
         // any time, so that a busy page's short slices still move it along.
-        // That and catch-up's overrun go past the deadline only while it
-        // tells the time past it: one that stays where it is, as an
-        // IdleDeadline stays at 0, ends them.
+        // That and catch-up's overrun go past the deadline only where it
+        // tells the time past it, below 0: an IdleDeadline stops at 0. Not
+        // by its falling, as a coarse clock reads the same across short
+        // parts. SLICE_Parts bounds a deadline that never falls further.
+        if (parts >= SLICE_Parts) {
+          return "moving";
+        }
+
         const left = deadline.timeRemaining();
-        const telling = left < previous;
-        previous = left;
+        const telling = left < 0;
         const overrun =
           m.phase === "catch up" &&
           slices > CATCH_UP_Slices &&
@@ -2230,6 +2233,12 @@ const CATCH_UP_OverrunLate = 50;
  * going on for many more loads, the dead ABCs it is to let go of meanwhile kept.
  */
 const REBUILD_Floor = 9;
+/**
+ * The parts a slice makes at most, however its deadline reads: far more than the floor and the
+ * overrun take, a part being some 0.1 to 5 ms, so that only a deadline that stops telling time,
+ * below 0, meets it.
+ */
+const SLICE_Parts = 1000;
 /** The length of an ABC whose add, replayed, starts a slice of its own: some 4 ms of parsing and linking. */
 const LARGE_Add = 256 << 10;
 /** The drops and evictions after a move given up as failed before compactStep starts another. */

@@ -13,7 +13,10 @@
 // to every body an instruction a part, so that the verifications its
 // rebuild and catch-up do are cut anywhere, mid-body too; and now and
 // then the spare panics in a part that has a body under way, which gives
-// the move up, the host going on as before.
+// the move up, the host going on as before. Half of compactStep's slices
+// have no time; the rest a few milliseconds, a millisecond a part, past
+// which a move's rebuild goes on to its floor and a catch-up outrun long
+// to its overrun.
 //
 //   node tests/fuzz/stepped.ts [seeds, 3] [first seed, 1] [steps, 200]
 //   (VERBOSE=1)
@@ -35,6 +38,17 @@ const steps = Number(process.argv[4] ?? 200);
 const VERBOSE = process.env.VERBOSE === "1";
 const PANIC = new TextEncoder().encode("\0panic");
 const NO_TIME = { timeRemaining: () => 0 };
+/** A deadline `given` milliseconds long, a millisecond gone each time it is asked, as a part takes. */
+const ticking = (given: number) => {
+  let elapsed = 0;
+  return { timeRemaining: () => given - elapsed++ };
+};
+// A slice's spare rebuild steps and replays, and the slices that made more
+// of either than their time allowed: the floor's and the overrun's.
+let sliceSteps = 0;
+let sliceReplays = 0;
+let floorSlices = 0;
+let overrunSlices = 0;
 
 type Codegen = Awaited<ReturnType<typeof createCodegen>>;
 
@@ -99,6 +113,7 @@ WebAssembly.instantiate = (async (source: WebAssembly.Module, imports: object) =
     return raw.domainLoadRebuild();
   };
   exports.domainRebuildStep = () => {
+    sliceSteps += moving && inCompactStep ? 1 : 0;
     panicking(moving && midBody);
     const result = raw.domainRebuildStep();
     moving &&= result === 0;
@@ -110,11 +125,13 @@ WebAssembly.instantiate = (async (source: WebAssembly.Module, imports: object) =
     return result;
   };
   exports.replayEntryStepped = (...args: number[]) => {
+    sliceReplays += inCompactStep ? 1 : 0;
     const result = raw.replayEntryStepped(...args);
     verifying = result === 0;
     return result;
   };
   exports.replayEntryStep = () => {
+    sliceReplays += inCompactStep ? 1 : 0;
     verifyParts++;
     panicking(verifying);
     const result = raw.replayEntryStep();
@@ -320,12 +337,19 @@ async function run(
       const parts = 1 + below(24);
       for (let k = 0; k < parts; k++) {
         inCompactStep = true;
+        sliceSteps = 0;
+        sliceReplays = 0;
+        const given = r() < 0.5 ? 0 : 0.5 + below(6);
         let progress: string;
         try {
-          progress = a.compactStep(NO_TIME);
+          progress = a.compactStep(given ? ticking(given) : NO_TIME);
         } finally {
           inCompactStep = false;
         }
+
+        // A part each millisecond given, one more as the deadline is asked after a part.
+        floorSlices += sliceSteps > Math.ceil(given) + 1 ? 1 : 0;
+        overrunSlices += sliceReplays > Math.ceil(given) + 1 ? 1 : 0;
         say(`compactStep -> ${progress} ${JSON.stringify(a.usage().moves)}`);
         askAgain(false);
         if (progress === "none") {
@@ -399,7 +423,8 @@ console.log(
   `stepped: ${seeds} seeds from ${first}, ${steps} steps each: ${total.revived} revivals, ` +
     `${total.stepped} left to a move, ${total.moves} made by one, ` +
     `${verifyParts} parts of verifications replayed, ${midBodySteps} rebuild steps ended ` +
-    `mid-body, ${total.panicked} panics mid-body, ${failures} failures`,
+    `mid-body, ${total.panicked} panics mid-body, ${floorSlices} slices to the rebuild's floor, ` +
+    `${overrunSlices} past their deadline catching up, ${failures} failures`,
 );
 if (
   failures > 0 ||

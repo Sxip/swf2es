@@ -64,6 +64,8 @@ function instrument(t: { mock: { method: typeof import("node:test").mock.method 
     spareCalls: 0,
     /** Calls of a spare's domainRebuildStep. */
     rebuildSteps: 0,
+    /** Entries replayed into the newest instance, a move's spare while one is under way. */
+    spareReplays: 0,
   };
   t.mock.method(WebAssembly, "instantiate", async (module: WebAssembly.Module, imports: object) => {
     const instance = new WebAssembly.Instance(module, imports);
@@ -131,6 +133,8 @@ function instrument(t: { mock: { method: typeof import("node:test").mock.method 
 
         const result = raw[name](...args);
         state.rebuildSteps += n !== 0 && name === "domainRebuildStep" ? 1 : 0;
+        const replay = name === "domainAdd" || name.startsWith("replayEntry");
+        state.spareReplays += n === state.made - 1 && replay ? 1 : 0;
         if (name === "domainRebuildStep") {
           const work = Buffer.from(
             raw.memory.buffer,
@@ -329,7 +333,7 @@ for (const every of [1, 5, 25]) {
 }
 
 test("many moves in turn, each swap compiling as a compiler that never compacted", async (t) => {
-  instrument(t);
+  const state = instrument(t);
   const c = await createCodegen(module);
   const twinned = await createCodegen(module);
   const d = { ...setUp(c), made: [] as number[] };
@@ -337,19 +341,21 @@ test("many moves in turn, each swap compiling as a compiler that never compacted
   let calls = 0;
   for (let moved = 1; moved <= 6; moved++) {
     let progress = await startMove(c);
-    let parts = 0;
-    let made = 0;
+    const replayed = state.spareReplays;
+    let slices = 0;
+    let caughtUp = 0;
     while (progress === "moving") {
-      progress = c.compactStep(NO_TIME);
-      // Calls every few parts, in every phase, and some between moves; a
-      // few at most, as slices with no time catch up a part each.
-      if (++parts % (moved + 1) === 0 && made++ < 20) {
+      progress = c.compactStep(ticking());
+      // Calls every few slices, in every phase, catch-up's included, and some between moves.
+      if (++slices % (moved + 1) === 0) {
+        caughtUp += state.spareReplays > replayed ? 1 : 0;
         call(c, d, calls);
         call(twinned, e, calls++);
       }
     }
 
     assert.equal(progress, "done", `move ${moved}`);
+    assert.ok(caughtUp > 0, `move ${moved}: no calls once the spare replayed`);
     assert.equal(c.usage().moves.completed, moved);
     assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added), `after move ${moved}`);
     for (let k = 0; k < 3; k++) {
@@ -440,6 +446,7 @@ test("a move outrun twice as fast catches up once its slices' overrun grows", as
   }
 
   assert.equal(progress, "done");
+  assert.ok(most > OVERRUN_PARTS + 1, `${most} parts in a slice, CATCH_UP_OverrunLate's unused`);
   assert.ok(most <= OVERRUN_LATE_PARTS + 1, `${most} parts in a slice`);
   assert.ok(calls < 800, `caught up after ${calls} calls`);
   assert.deepEqual(outcome(c, d.added), await twin(calls));
@@ -473,15 +480,58 @@ test("a deadline that stops at 0 ends a catch-up's slices there however long it 
   assert.deepEqual(outcome(c, d.added), await twin(calls));
 });
 
+test("a coarse clock, the same across short parts, still catches up a move outrun long", async (t) => {
+  const state = instrument(t);
+  const c = await createCodegen(module);
+  const d = { ...setUp(c), made: [] as number[] };
+  await startMove(c);
+  let calls = 0;
+  let most = 0;
+  let progress = "moving";
+  while (progress === "moving") {
+    // A millisecond each second time it is asked, as a part shorter than a tick reads the same.
+    let reads = 0;
+    const slice = sliced(c, state, { timeRemaining: () => 0.5 - Math.floor(reads++ / 2) });
+    progress = slice.progress;
+    most = Math.max(most, slice.parts);
+    if (calls < 400) {
+      call(c, d, calls++);
+    }
+  }
+
+  assert.equal(progress, "done");
+  assert.ok(most > 2, `${most} parts in a slice`);
+  assert.ok(calls < 400, `caught up after ${calls} calls`);
+  assert.deepEqual(outcome(c, d.added), await twin(calls));
+});
+
+test("a deadline that stays below 0 ends a slice at SLICE_Parts parts", async (t) => {
+  const state = instrument(t);
+  state.budget = 1;
+  const c = await createCodegen(module);
+  const d = { ...setUp(c), made: [] as number[] };
+  await startMove(c);
+  heavy(c, d);
+  let most = 0;
+  let progress = "moving";
+  for (let k = 0; k < 400 && progress === "moving"; k++) {
+    const slice = sliced(c, state, { timeRemaining: () => -1 });
+    progress = slice.progress;
+    most = Math.max(most, slice.parts);
+  }
+
+  assert.ok(most <= 1000, `${most} parts in a slice`);
+});
+
 test("a move's rebuild goes on until REBUILD_Floor into a slice given time, past its deadline", async (t) => {
   const state = instrument(t);
   state.budget = 1;
   const c = await createCodegen(module);
   setUp(c);
   await startMove(c);
-  // A slice of 3 ms, a millisecond a part, and one given no time.
+  // A slice of 3.5 ms, a millisecond a part, and one given no time.
   for (const [given, floor] of [
-    [3, 9],
+    [3.5, 9],
     [0, 1],
   ]) {
     let most = 0;
@@ -495,7 +545,7 @@ test("a move's rebuild goes on until REBUILD_Floor into a slice given time, past
     assert.equal(most, floor, `${given} ms given`);
   }
 
-  // One that stops at 0, past which the floor would go on for good: a part past it at most.
+  // One that stops at 0, which tells no time past it: none past it.
   let most = 0;
   for (let k = 0; k < 20; k++) {
     const before = state.rebuildSteps;
@@ -503,7 +553,7 @@ test("a move's rebuild goes on until REBUILD_Floor into a slice given time, past
     most = Math.max(most, state.rebuildSteps - before);
   }
 
-  assert.equal(most, 4, "3 ms given, stopping at 0");
+  assert.equal(most, 3, "3 ms given, stopping at 0");
 });
 
 test("a move outrun by large compiles verified a body a part never catches up in one slice", async (t) => {
