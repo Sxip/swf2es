@@ -12,14 +12,28 @@ const memory = @import("../../../memory.zig");
 const code = @import("../code.zig");
 const bodyDecoder = code.bodyDecoder;
 const BodyDecoder = code.BodyDecoder;
+const Abc = @import("../abc.zig").Abc;
+const Op = @import("../opcodes.zig").Op;
+const Reader = @import("../reader.zig").Reader;
 
 /// Verify, with types, every method of ABC `index` that its scripts can
 /// run: each script's initializer and methods, then each class's and
 /// function's methods once creating them captured their scope chain, as
-/// avmplus verifies each before it first runs. The result is each body's VerifyError, 0
-/// if it verified, or -1 if nothing could run it.
+/// avmplus verifies each before it first runs. The result is each body's
+/// VerifyError, 0 if it verified, -1 if nothing could run it, or DEFERRED
+/// for one left to the decode that compiles it (Verifier.defers).
 pub fn verifyMethods(domain: *Domain, index: u32) Allocator.Error![]i32 {
     var verifier = try Verifier.init(domain, domain.scratch, index);
+    _ = try verifier.run(std.math.maxInt(u64));
+    return verifier.results;
+}
+
+/// verifyMethods with no body left DEFERRED, for the tests' dumps of each
+/// body's verification. A replay of its .verify entry defers, so a rebuild
+/// of a domain it verified in may log the same entries in another order.
+pub fn verifyEveryBody(domain: *Domain, index: u32) Allocator.Error![]i32 {
+    var verifier = try Verifier.init(domain, domain.scratch, index);
+    verifier.defers = false;
     _ = try verifier.run(std.math.maxInt(u64));
     return verifier.results;
 }
@@ -37,7 +51,8 @@ pub const Verifier = struct {
     /// time keeps from one call to the next, past the call's arena.
     gpa: Allocator,
     index: u32,
-    /// Each body's VerifyError, 0 if it verified, -1 if nothing runs it; complete once run returns true.
+    /// Each body's VerifyError, 0 if it verified, -1 if nothing runs it,
+    /// DEFERRED if `defers` left it; complete once run returns true.
     results: []i32 = &.{},
     first: bool,
     entry: u32,
@@ -61,6 +76,17 @@ pub const Verifier = struct {
     decoder: ?*BodyDecoder = null,
     /// The body a run left under way, which the next goes on with.
     under_way: ?u32 = null,
+    /// Whether a body that can create no function or class is left
+    /// unverified, its result DEFERRED (mayCapture): verifying it would
+    /// capture no scope chain, so nothing else the verifier does waits on
+    /// it, and the module's compile verifies it with the decode that writes
+    /// its IR, rather than decoding it twice. What that decode resolves is
+    /// logged after the .verify entry, so a rebuild or a replay of the log
+    /// must verify as the compile did, leaving the same bodies, for its log
+    /// to come out the same: so every verifier the log records defers.
+    defers: bool = true,
+    /// mayCapture's scratch: a bit for each byte of the body that starts an instruction.
+    starts: []u64 = &.{},
 
     pub fn init(domain: *Domain, gpa: Allocator, index: u32) Allocator.Error!Verifier {
         // Logged before what it resolves, as what it captures is a function's
@@ -124,6 +150,13 @@ pub const Verifier = struct {
                 }
 
                 const b: u32 = @intCast(body);
+                if (self.defers and !try self.mayCapture(abc, domain.abcBuffer.get(index), b)) {
+                    self.at += 1;
+                    self.results[b] = DEFERRED;
+                    self.spent += @max(abc.bodyCode[b].len / SCAN_RATIO, 1);
+                    continue;
+                }
+
                 const long = self.split and abc.bodyCode[b].len >= split_length;
                 // A long body starts a run, so that its decoder's scratch is
                 // taken before the call's arena holds more than a little.
@@ -215,6 +248,79 @@ pub const Verifier = struct {
         return decoder;
     }
 
+    /// Whether verifying body `b` may create a function or a class, and so
+    /// capture a scope chain: whether a newfunction or newclass may be among
+    /// its reachable instructions. Its code is read in order from its start;
+    /// when every branch, case and handler target in it starts an
+    /// instruction so read, every instruction the verifier can reach is one
+    /// of them (it walks from 0 by those edges and fall-through alone), so
+    /// none of them being one tells. Anything else (an opcode with no
+    /// length, an instruction past the end, a target inside an instruction)
+    /// answers true, for the verifier to walk it as it always has.
+    fn mayCapture(self: *Verifier, abc: *const Abc, data: []const u8, b: u32) Allocator.Error!bool {
+        const code_start = abc.bodyCode[b].start;
+        const length = abc.bodyCode[b].len;
+        const words = (length + 63) / 64;
+        if (self.starts.len < words) {
+            self.starts = try self.gpa.alloc(u64, @max(words, self.starts.len * 2));
+        }
+
+        const starts = self.starts[0..words];
+        @memset(starts, 0);
+        var r: Reader = .init(data, 0, abc.length);
+        var pc: u32 = 0;
+        while (pc < length) {
+            starts[pc / 64] |= @as(u64, 1) << @intCast(pc % 64);
+            const op: Op = @fromBackingInt(data[code_start + pc]);
+            if (op == .newfunction or op == .newclass) {
+                return true;
+            }
+
+            pc = next(&r, op, code_start, length, pc) orelse return true;
+        }
+
+        // The targets, read again now that every start is known.
+        pc = 0;
+        while (pc < length) {
+            const op: Op = @fromBackingInt(data[code_start + pc]);
+            const after = next(&r, op, code_start, length, pc).?;
+            switch (op.info().operands) {
+                .branch => {
+                    r.pos = code_start + pc + 1;
+                    if (!startsAt(starts, length, @as(i64, after) + r.s24())) {
+                        return true;
+                    }
+                },
+                .switch_table => {
+                    r.pos = code_start + pc + 1;
+                    if (!startsAt(starts, length, @as(i64, pc) + r.s24())) {
+                        return true;
+                    }
+
+                    const cases = @as(u64, r.u32_()) + 1;
+                    var i: u64 = 0;
+                    while (i < cases) : (i += 1) {
+                        if (!startsAt(starts, length, @as(i64, pc) + r.s24())) {
+                            return true;
+                        }
+                    }
+                },
+                else => {},
+            }
+
+            pc = after;
+        }
+
+        var h = abc.bodyExceptionStart[b];
+        while (h < abc.bodyExceptionStart[b + 1]) : (h += 1) {
+            if (!startsAt(starts, length, abc.exceptionTarget[h])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     fn dropDecoder(self: *Verifier) void {
         self.decoder = null;
         if (self.decoder_arena) |*arena| {
@@ -241,6 +347,65 @@ pub const Verifier = struct {
     }
 };
 
+/// The result of a body left for the module's compile to verify as it
+/// decodes it (Verifier.defers).
+pub const DEFERRED: i32 = -2;
+
+/// A body left DEFERRED weighs its length over this in Verifier.run's
+/// budget: mayCapture reads it in a fraction of the time verifying it takes.
+const SCAN_RATIO: u32 = 16;
+
+/// Where the instruction at `pc` of the body at `start`, `length` bytes
+/// long, ends, as BodyDecoder.decodeAt reads it; null for an opcode with
+/// no length or one that runs past the body.
+fn next(r: *Reader, op: Op, start: u32, length: u32, pc: u32) ?u32 {
+    r.failed = false;
+    r.pos = start + pc + 1;
+    switch (op.info().operands) {
+        .illegal => return null,
+        .none => {},
+        .u30, .short => _ = r.u32_(),
+        .u30u30 => {
+            _ = r.u32_();
+            _ = r.u32_();
+        },
+        .branch => _ = r.s24(),
+        .byte => _ = r.u8_(),
+        .debug => {
+            _ = r.u8_();
+            _ = r.u32_();
+            _ = r.u8_();
+            _ = r.u32_();
+        },
+        .switch_table => {
+            _ = r.s24();
+            const cases = @as(u64, r.u32_()) + 1;
+            if (r.failed or @as(u64, r.pos) + cases * 3 > start + length) {
+                return null;
+            }
+
+            r.pos += @intCast(cases * 3);
+        },
+    }
+
+    if (r.failed or r.pos > start + length) {
+        return null;
+    }
+
+    return @intCast(r.pos - start);
+}
+
+/// Whether `target` starts an instruction, or is outside the body, where
+/// the verifier rejects any edge to it.
+fn startsAt(starts: []const u64, length: u32, target: i64) bool {
+    if (target < 0 or target >= length) {
+        return true;
+    }
+
+    const t: u32 = @intCast(target);
+    return starts[t / 64] & (@as(u64, 1) << @intCast(t % 64)) != 0;
+}
+
 /// What verifying a byte of a body's code weighs against the budget of a
 /// module written a part at a time: about the garbage, in bytes, it once
 /// made, measured on large ABCs. Kept, so that the parts fall where they
@@ -248,7 +413,7 @@ pub const Verifier = struct {
 pub const VERIFY_COST: u64 = 5;
 
 /// What a body counts for in Verifier.run's budget at least.
-const BODY_COST: u64 = 64;
+pub const BODY_COST: u64 = 64;
 
 /// The length of code from which a split verifier verifies a body across
 /// runs. A shorter one takes a few milliseconds at most however often its

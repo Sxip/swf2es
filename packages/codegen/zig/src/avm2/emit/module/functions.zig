@@ -51,18 +51,29 @@ pub fn functions(self: *ModuleEmitter, budget: u64) Error!bool {
         }
 
         const b: u32 = @intCast(body);
-        const result = results[b];
+        var result = results[b];
+        var decoded: ?*code.Code = null;
+        if (result == code.DEFERRED) {
+            // Verified here, by the decode that writes its IR.
+            decoded = try decoder.decode(b, domain.traits.scopeOf(global));
+            result = decoded.?.@"error".number();
+            self.spent += @max(abc.bodyCode[b].len, code.BODY_COST) * code.VERIFY_COST;
+        }
+
         if (result < 0) {
             try o.text("rt.unverified");
             continue;
         }
 
         if (result > 0) {
-            try self.verifyError(result, global, b, decoder);
+            try self.verifyError(result, global, b, decoder, decoded);
             continue;
         }
 
-        _ = try decoder.decode(b, domain.traits.scopeOf(global));
+        if (decoded == null) {
+            _ = try decoder.decode(b, domain.traits.scopeOf(global));
+        }
+
         try self.entryBody.append(self.persist, b);
         try self.entryStart.append(self.persist, o.len());
         try self.factory(m, global, decoder);
@@ -157,7 +168,7 @@ pub fn nativeArity(self: *ModuleEmitter, m: u32) Error!void {
 /// The factory of method `global`, whose body failed verification with
 /// `err`: the VerifyError with the arguments avmplus' message takes
 /// (module.ts tells which).
-pub fn verifyError(self: *ModuleEmitter, number: i32, global: u32, body: u32, decoder: *BodyDecoder) Error!void {
+pub fn verifyError(self: *ModuleEmitter, number: i32, global: u32, body: u32, decoder: *BodyDecoder, decoded: ?*code.Code) Error!void {
     const o = self.out();
     try o.text("rt.verifyError(");
     try o.uint(@intCast(number));
@@ -166,10 +177,10 @@ pub fn verifyError(self: *ModuleEmitter, number: i32, global: u32, body: u32, de
         .kIllegalOpcodeError => {
             try o.text(", ");
             try self.units(try stack_names.stackName(self.domain, self.methods.gpa, self.index, global), "()");
-            try self.errorNumbers(err, global, body, decoder, 2);
+            try self.errorNumbers(err, global, body, decoder, decoded, 2);
         },
-        .kStackDepthUnbalancedError, .kScopeDepthUnbalancedError => try self.errorNumbers(err, global, body, decoder, 2),
-        .kGetScopeObjectBoundsError, .kInvalidRegisterError => try self.errorNumbers(err, global, body, decoder, 1),
+        .kStackDepthUnbalancedError, .kScopeDepthUnbalancedError => try self.errorNumbers(err, global, body, decoder, decoded, 2),
+        .kGetScopeObjectBoundsError, .kInvalidRegisterError => try self.errorNumbers(err, global, body, decoder, decoded, 1),
         .kIllegalSetDxns, .kIllegalSuperCallError => {
             try o.text(", ");
             try self.units(try stack_names.stackName(self.domain, self.methods.gpa, self.index, global), "()");
@@ -180,10 +191,11 @@ pub fn verifyError(self: *ModuleEmitter, number: i32, global: u32, body: u32, de
     try o.text(")");
 }
 
-/// The `count` numbers verifying `body` again records with `err`, as
-/// arguments; none for another error, or if it records none.
-pub fn errorNumbers(self: *ModuleEmitter, err: C.VerifyError, global: u32, body: u32, decoder: *BodyDecoder, count: u32) Error!void {
-    const result = try decoder.decode(body, self.domain.traits.scopeOf(global));
+/// The `count` numbers verifying `body` records with `err`, as
+/// arguments, from its decode `decoded` or one made again; none for
+/// another error, or if it records none.
+pub fn errorNumbers(self: *ModuleEmitter, err: C.VerifyError, global: u32, body: u32, decoder: *BodyDecoder, decoded: ?*code.Code, count: u32) Error!void {
+    const result = decoded orelse try decoder.decode(body, self.domain.traits.scopeOf(global));
     if (result.@"error" != err or !result.numbered) {
         return;
     }

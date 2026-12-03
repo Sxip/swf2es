@@ -167,7 +167,7 @@ function setUp(c: Codegen) {
   const abc = linkAbcs();
   c.reset();
   assert.equal(c.add(builtinLibrary, true), 0);
-  // Verified, so that a rebuild verifies it again, a part at a time.
+  // Compiled, so that a rebuild verifies and resolves for it again, a part at a time.
   c.compileModule([], 0);
   const kept = c.childDomain(0);
   assert.equal(c.add(abc.builtin, false, kept), 0);
@@ -302,7 +302,7 @@ async function startMove(c: Codegen): Promise<string> {
   assert.fail("no move started");
 }
 
-for (const every of [1, 5, 25]) {
+for (const every of [1, 5, 10]) {
   test(`calls made every ${every} parts of a move are replayed into the spare`, async (t) => {
     const state = instrument(t);
     const c = await createCodegen(module);
@@ -441,9 +441,9 @@ test("a move outrun twice as fast catches up once its slices' overrun grows", as
     const slice = sliced(c, state, ticking());
     progress = slice.progress;
     most = Math.max(most, slice.parts);
-    // Two calls a slice, more than slices of CATCH_UP_Overrun replay at first: caught up after
+    // Four calls a slice, more than slices of CATCH_UP_Overrun replay at first: caught up after
     // some 420 calls, once the later slices have replayed more than the calls make.
-    for (let k = 0; k < 2 && calls < 800; k++) {
+    for (let k = 0; k < 4 && calls < 800; k++) {
       call(c, d, calls++);
     }
   }
@@ -1255,7 +1255,10 @@ test("a stepped revival takes the place of a compaction move already rebuilding"
   const { state, c, twinned, d, e } = await staleChild(t);
   state.want = "move";
   await startMove(c);
-  for (let i = 0; i < 40; i++) {
+  // Until the spare's rebuild has made a few steps, however many parts that takes.
+  const steps = state.rebuildSteps;
+  for (let parts = 0; state.rebuildSteps < steps + 3; parts++) {
+    assert.ok(parts < 1000, "the spare never began to rebuild");
     c.compactStep(NO_TIME);
   }
 

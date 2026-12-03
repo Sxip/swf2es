@@ -1069,8 +1069,11 @@ pub fn nameParts(pool: *const ConstantPool, index: u32) NameParts {
 
 /// Verifying an ABC's methods (code/verifier.zig).
 pub const verifyMethods = verifier.verifyMethods;
+pub const verifyEveryBody = verifier.verifyEveryBody;
 pub const Verifier = verifier.Verifier;
 pub const VERIFY_COST = verifier.VERIFY_COST;
+pub const BODY_COST = verifier.BODY_COST;
+pub const DEFERRED = verifier.DEFERRED;
 
 /// The one decoder of a call, made for ABC `index`: its scratch kept from
 /// one use to the next within the call, and given back with the call's
