@@ -206,8 +206,9 @@ export class WebSocketConnections {
         // AIR offers no extension, answers pings itself, and keeps a text message's bytes as
         // they came, whether they are UTF-8 or not.
         perMessageDeflate: false,
-        // Answered by the "ping" listener, within MAX_BUFFERED: the pinned ws answers without
-        // bound. A bump to ws >= 8.23.0, which bounds them, is planned; it may answer them then.
+        // Answered by the "ping" listener, within MAX_BUFFERED as what the application sends is,
+        // and failed as that is. ws's own bound (maxPendingAutoPongs, from 8.23.0) counts pongs
+        // alone and terminates the connection instead.
         autoPong: false,
         skipUTF8Validation: true,
         maxPayload: this.maxPayload,
