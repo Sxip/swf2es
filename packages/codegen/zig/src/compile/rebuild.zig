@@ -86,6 +86,7 @@ fn freeRebuild(r: *Rebuilding) void {
 }
 
 fn destroyRebuild(r: *Rebuilding) void {
+    r.rebuild.dropVerifier();
     r.rebuild.verifier_arena.deinit();
     const pages = memory.pages();
     if (r.previous_limit) |limit| pages.limit = limit;
@@ -218,10 +219,13 @@ pub fn domainRebuild(stepped: bool) Allocator.Error!bool {
         return true;
     }
 
-    _ = stepRebuild(r, std.math.maxInt(u64)) catch |err| {
+    // In one call, but a step at a time all the same: its verifier ends a
+    // step at each long body, however large the budget.
+    while (!(stepRebuild(r, std.math.maxInt(u64)) catch |err| {
         freeRebuild(r);
         return err;
-    };
+    })) {}
+
     return rebuilt(r);
 }
 

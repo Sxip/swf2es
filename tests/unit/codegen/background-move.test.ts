@@ -30,6 +30,8 @@ type Fault = {
   kind: "panic" | "oom" | "refuse";
   /** Calls of `name` to let by first. */
   skip: number;
+  /** Only once the rebuild's last step left a body's verification under way. */
+  midBody?: boolean;
 };
 
 /**
@@ -37,7 +39,8 @@ type Fault = {
  * takes many steps; compaction wanted as `want` says, a move (with a spare
  * made ahead), in place, or neither; a move's parts made `budget` bytes of
  * garbage where it is set, 1 for a body a part when catch-up replays a
- * compile's verification; and `fault` injected once.
+ * compile's verification; bodies from `split` bytes of code long verified
+ * across parts where it is set, 1 for every body; and `fault` injected once.
  */
 function instrument(t: { mock: { method: typeof import("node:test").mock.method } }) {
   const state = {
@@ -49,6 +52,10 @@ function instrument(t: { mock: { method: typeof import("node:test").mock.method 
     /** Calls of domainLoadAbc, a move's ABCs given to its spare. */
     loadedAbcs: 0,
     budget: null as number | null,
+    split: null as number | null,
+    /** Whether the rebuild's last step left a body's verification under way, and how many did. */
+    midBody: false,
+    midBodySteps: 0,
     /** Parts of verifications catch-up replayed after their first (replayEntryStep). */
     verifyParts: 0,
     /** Whether the spare has a verification under way. */
@@ -96,10 +103,17 @@ function instrument(t: { mock: { method: typeof import("node:test").mock.method 
       "journalBytes",
     ]) {
       exports[name] = (...args: number[]) => {
+        raw.domainSplitLength(state.split ?? 0);
         state.loadedAbcs += name === "domainLoadAbc" ? 1 : 0;
         state.spareCalls += n === 0 ? 0 : 1;
         const fault = state.fault;
-        if (fault && fault.instance === n && fault.name === name && fault.skip-- <= 0) {
+        if (
+          fault &&
+          fault.instance === n &&
+          fault.name === name &&
+          (!fault.midBody || state.midBody) &&
+          fault.skip-- <= 0
+        ) {
           state.fault = null;
           switch (fault.kind) {
             case "panic":
@@ -114,6 +128,16 @@ function instrument(t: { mock: { method: typeof import("node:test").mock.method 
         }
 
         const result = raw[name](...args);
+        if (name === "domainRebuildStep") {
+          const work = Buffer.from(
+            raw.memory.buffer,
+            raw.domainRebuildStepWork(),
+            raw.outputLength(),
+          ).toString("latin1");
+          state.midBody = result === 0 && work.endsWith(" 1");
+          state.midBodySteps += state.midBody ? 1 : 0;
+        }
+
         if (name.startsWith("replayEntryStep")) {
           state.verifyParts += name === "replayEntryStep" ? 1 : 0;
           state.verifying = result === 0;
@@ -519,7 +543,119 @@ test("a reset, or a recovery, while catch-up verifies a compile a part at a time
   assert.deepEqual(outcome(r, f.added), outcome(twinned, e.added));
 });
 
-for (const [name, kind, skip] of [
+/** compactStep with no time, a part a call, until the rebuild has a body's verification under way. */
+function untilMidBody(c: Codegen, state: ReturnType<typeof instrument>): void {
+  for (let parts = 0; !state.midBody; parts++) {
+    assert.ok(parts < 100_000, "the rebuild verified no body across parts");
+    assert.equal(c.compactStep(NO_TIME), "moving");
+  }
+}
+
+test("a move whose rebuild and catch-up verify each body across parts ends as a compiler that never compacted", async (t) => {
+  const state = instrument(t);
+  state.budget = 1;
+  state.split = 1;
+  const c = await createCodegen(module);
+  const twinned = await createCodegen(module);
+  const d = { ...setUp(c), made: [] as number[] };
+  const e = { ...setUp(twinned), made: [] as number[] };
+  let progress = await startMove(c);
+  heavy(c, d);
+  heavy(twinned, e);
+  // Calls while a body's verification is under way, in the rebuild and in catch-up.
+  let calls = 0;
+  while (progress === "moving") {
+    progress = c.compactStep(NO_TIME);
+    if ((state.midBody || state.verifying) && calls < 30) {
+      call(c, d, calls);
+      call(twinned, e, calls++);
+    }
+  }
+
+  assert.equal(progress, "done");
+  assert.deepEqual(c.usage().moves.aborted, NO_ABORTS);
+  assert.equal(calls, 30);
+  assert.ok(state.midBodySteps > 1000, `${state.midBodySteps} steps ended mid-body`);
+  assert.ok(state.verifyParts > 1000, `${state.verifyParts} parts`);
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+  assert.equal(c.add(PANIC), 1107);
+  assert.equal(twinned.add(PANIC), 1107);
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+});
+
+test("a reset, a recovery, or a revival in place while the rebuild verifies a body across parts supersedes the move", async (t) => {
+  const state = instrument(t);
+  state.budget = 1;
+  state.split = 1;
+  for (const what of ["reset", "recovery", "revival"]) {
+    const c = await createCodegen(module);
+    const twinned = await createCodegen(module);
+    const d = { ...setUp(c), made: [] as number[] };
+    const e = { ...setUp(twinned), made: [] as number[] };
+    if (what === "revival") {
+      // A first move lets go of the evicted child's ABCs, which a revival then links again in place.
+      await startMove(c);
+      assert.equal(c.compact(), true);
+    }
+
+    await startMove(c);
+    state.midBody = false;
+    untilMidBody(c, state);
+    switch (what) {
+      case "reset":
+        c.reset();
+        twinned.reset();
+        for (const g of [c, twinned]) {
+          assert.equal(g.add(builtinLibrary, true), 0);
+        }
+        break;
+      case "recovery":
+        assert.equal(c.add(PANIC), 1107);
+        break;
+      case "revival":
+        call(c, d, 2);
+        call(twinned, e, 2);
+        break;
+    }
+
+    assert.equal(c.usage().moves.aborted.superseded, 1, what);
+    assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added), what);
+  }
+});
+
+for (const kind of ["panic", "oom", "refuse"] as const) {
+  test(`a spare's domainRebuildStep that ${kind === "refuse" ? "refuses" : kind === "oom" ? "runs out of memory" : "panics"} with a body's verification under way gives the move up`, async (t) => {
+    const state = instrument(t);
+    state.budget = 1;
+    state.split = 1;
+    const c = await createCodegen(module);
+    const d = { ...setUp(c), made: [] as number[] };
+    state.fault = { instance: 1, name: "domainRebuildStep", kind, skip: 3, midBody: true };
+    let progress = await startMove(c);
+    let calls = 0;
+    while (progress === "moving") {
+      progress = c.compactStep(NO_TIME);
+      if (state.midBody && calls < 7) {
+        call(c, d, calls++);
+      }
+    }
+
+    assert.equal(progress, "none");
+    assert.equal(state.fault, null, "the fault was injected");
+    assert.equal(c.usage().moves.aborted[kind === "refuse" ? "refused" : "spare"], 1);
+    for (; calls < 60; calls++) {
+      call(c, d, calls);
+    }
+
+    state.split = null;
+    await startMove(c);
+    assert.equal(c.compact(), true);
+    assert.equal(c.usage().moves.completed, 1);
+    assert.deepEqual(outcome(c, d.added), await twin(calls));
+  });
+}
+
+for (const [name, kind, skip, split] of [
   ["domainLoad", "refuse", 0],
   ["domainLoad", "panic", 0],
   ["domainLoadAbc", "panic", 1],
@@ -536,12 +672,18 @@ for (const [name, kind, skip] of [
   ["replayEntryStep", "refuse", 0],
   ["domainRestore", "oom", 0],
   ["domainRevive", "panic", 0],
-] as const) {
-  test(`a spare's ${name} that ${kind === "refuse" ? "refuses" : kind === "oom" ? "runs out of memory" : "panics"} gives the move up`, async (t) => {
+  // Mid-body: each body's verification across parts.
+  ["replayEntryStep", "panic", 2, true],
+  ["replayEntryStep", "oom", 2, true],
+  ["replayEntryStep", "refuse", 2, true],
+] as [string, Fault["kind"], number, boolean?][]) {
+  const midBody = split === true;
+  test(`a spare's ${name} that ${kind === "refuse" ? "refuses" : kind === "oom" ? "runs out of memory" : "panics"}${midBody ? " mid-body" : ""} gives the move up`, async (t) => {
     const state = instrument(t);
     // A large compile, its verification replayed in catch-up a body a part.
     const heavied = name.startsWith("replayEntryStep");
     state.budget = heavied ? 1 : null;
+    state.split = midBody ? 1 : null;
     const c = await createCodegen(module);
     const d = { ...setUp(c), made: [] as number[] };
     state.fault = { instance: 1, name, kind, skip };
@@ -572,6 +714,7 @@ for (const [name, kind, skip] of [
       call(c, d, calls);
     }
 
+    state.split = null;
     await startMove(c);
     assert.equal(c.compact(), true);
     assert.equal(c.usage().moves.completed, 1);

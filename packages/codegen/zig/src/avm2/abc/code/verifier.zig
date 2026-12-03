@@ -8,8 +8,10 @@ const Domain = domain_.Domain;
 const traits_ = @import("../../link/traits.zig");
 const Scope = traits_.Scope;
 const TypeId = traits_.TypeId;
+const memory = @import("../../../memory.zig");
 const code = @import("../code.zig");
 const bodyDecoder = code.bodyDecoder;
+const BodyDecoder = code.BodyDecoder;
 
 /// Verify, with types, every method of ABC `index` that its scripts can
 /// run: each script's initializer and methods, then each class's and
@@ -46,6 +48,19 @@ pub const Verifier = struct {
     done: bool = false,
     /// The bytes of code the last run verified, as its budget counts them.
     spent: u64 = 0,
+    /// Whether a long body may be verified across runs (splitIn), its
+    /// walks paused once the run's budget is spent: for the rebuild's and
+    /// catch-up's parts, where one long body would otherwise take far
+    /// longer than a part is meant to. The budget then counts the bytes of
+    /// instructions walked, each walk through one counted again, rather
+    /// than each body's length once: about what its time follows.
+    split: bool = false,
+    /// The decoder of the long body a run verifies, in an arena of its own
+    /// that outlasts the call only while the body is under way.
+    decoder_arena: ?memory.Arena = null,
+    decoder: ?*BodyDecoder = null,
+    /// The body a run left under way, which the next goes on with.
+    under_way: ?u32 = null,
 
     pub fn init(domain: *Domain, gpa: Allocator, index: u32) Allocator.Error!Verifier {
         // Logged before what it resolves, as what it captures is a function's
@@ -67,6 +82,8 @@ pub const Verifier = struct {
 
     /// Verify until done, or until the bodies verified by this call hold
     /// `budget` bytes of code, counting at least BODY_COST a body: whether done.
+    /// A split verifier also stops before a long body that is not a run's
+    /// first, however large the budget, so it is run until done.
     pub fn run(self: *Verifier, budget: u64) Allocator.Error!bool {
         if (self.done) {
             return true;
@@ -77,8 +94,21 @@ pub const Verifier = struct {
         const abc = domain.abcs.get(index);
         const traits = &domain.traits;
         const methods = domain.methodStart.get(index);
-        const decoder = try bodyDecoder(domain, index);
         self.spent = 0;
+        // The long body's decoder let go of on every way out but with the body under way.
+        defer if (self.under_way == null) {
+            self.dropDecoder();
+        };
+        if (self.under_way) |b| {
+            const decoder = self.decoder.?;
+            const result = try decoder.proceed(budget);
+            self.spent += decoder.walked;
+            const verified = result orelse return false;
+            self.under_way = null;
+            self.results[b] = verified.@"error".number();
+            try self.queue.appendSlice(self.gpa, decoder.captured.items);
+        }
+
         while (true) {
             while (self.at < self.queue.items.len) {
                 if (self.spent >= budget) {
@@ -86,16 +116,40 @@ pub const Verifier = struct {
                 }
 
                 const m = self.queue.items[self.at];
-                self.at += 1;
                 const body = abc.methodBody[m - methods];
                 const scope = traits.scopeOf(m);
                 if (body < 0 or scope == null or self.results[@intCast(body)] != -1) {
+                    self.at += 1;
                     continue;
                 }
 
                 const b: u32 = @intCast(body);
-                self.results[b] = (try decoder.decode(b, scope)).@"error".number();
-                self.spent += @max(@as(u64, abc.bodyCode[b].len), BODY_COST);
+                const long = self.split and abc.bodyCode[b].len >= split_length;
+                // A long body starts a run, so that its decoder's scratch is
+                // taken before the call's arena holds more than a little.
+                if (long and self.spent > 0) {
+                    return false;
+                }
+
+                self.at += 1;
+                var decoder: *BodyDecoder = undefined;
+                if (long) {
+                    decoder = try self.ownDecoder();
+                    try decoder.begin(b, scope);
+                    const result = try decoder.proceed(budget - self.spent);
+                    const verified = result orelse {
+                        self.spent += decoder.walked;
+                        self.under_way = b;
+                        return false;
+                    };
+                    self.results[b] = verified.@"error".number();
+                } else {
+                    decoder = try bodyDecoder(domain, index);
+                    self.results[b] = (try decoder.decode(b, scope)).@"error".number();
+                }
+
+                const cost = if (self.split) decoder.walked else abc.bodyCode[b].len;
+                self.spent += @max(cost, BODY_COST);
                 try self.queue.appendSlice(self.gpa, decoder.captured.items);
             }
 
@@ -128,6 +182,42 @@ pub const Verifier = struct {
         return true;
     }
 
+    /// Split this verifier, a long body's decoder's scratch taken from
+    /// `source`: the pages' top, where the call's arena takes its runs, so
+    /// that scratch stays out from among the domain's, as the call's does.
+    pub fn splitIn(self: *Verifier, source: Allocator) void {
+        self.split = true;
+        self.decoder_arena = .init(source);
+    }
+
+    /// Let go of what a split verifier holds past its `gpa`, which a
+    /// verification left before it is done must.
+    pub fn deinit(self: *Verifier) void {
+        self.under_way = null;
+        self.dropDecoder();
+    }
+
+    /// A split verifier's decoder for a long body.
+    fn ownDecoder(self: *Verifier) Allocator.Error!*BodyDecoder {
+        if (self.decoder) |decoder| {
+            return decoder;
+        }
+
+        const domain = self.domain;
+        const gpa = self.decoder_arena.?.allocator();
+        const decoder = try gpa.create(BodyDecoder);
+        decoder.* = try .init(gpa, domain.abcs.get(self.index), domain.abcBuffer.get(self.index), domain, self.index);
+        self.decoder = decoder;
+        return decoder;
+    }
+
+    fn dropDecoder(self: *Verifier) void {
+        self.decoder = null;
+        if (self.decoder_arena) |*arena| {
+            arena.reset();
+        }
+    }
+
     /// A pass over the ABC from its scripts, as each settling of its contested functions starts again.
     fn start(self: *Verifier) Allocator.Error!void {
         const domain = self.domain;
@@ -155,6 +245,15 @@ pub const VERIFY_COST: u64 = 5;
 
 /// What a body counts for in Verifier.run's budget at least.
 const BODY_COST: u64 = 64;
+
+/// The length of code from which a split verifier verifies a body across
+/// runs. A shorter one takes a few milliseconds at most however often its
+/// walks go through it, and decoding it in the call's decoder keeps its
+/// scratch from outlasting the call: each body under way at a call's end
+/// pins scratch that the next calls' arenas are then taken past. The test
+/// builds may ask for less (domainSplitLength), to split short bodies too.
+pub const SPLIT_Length: u32 = 4096;
+pub var split_length: u32 = SPLIT_Length;
 
 /// Verifications of an ABC again as its contested functions' merged scope chains settle, at most.
 const SETTLE_PASSES = 8;

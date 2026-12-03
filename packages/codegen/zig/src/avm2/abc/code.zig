@@ -325,6 +325,24 @@ pub const BodyDecoder = struct {
     savedType: []TypeId = &.{},
     savedFlags: []Flags = &.{},
 
+    // A decode a part at a time (begin, then proceed until it gives the
+    // Code): how far it got. A part pauses only before an instruction,
+    // with all the walk needs here, so the parts walk as one decode does.
+    stage: Stage = .checks,
+    body: u32 = 0,
+    /// The bytes of instructions this part may walk, and has walked, an
+    /// instruction walked again counted again: what a body's verification takes.
+    walkLimit: u64 = std.math.maxInt(u64),
+    walked: u64 = 0,
+    /// A block paused before the instruction at `pausedPc`, entered at `pausedStart`.
+    paused: bool = false,
+    pausedStart: u32 = 0,
+    pausedPc: u32 = 0,
+    /// The next offset of the second pass.
+    secondPc: u32 = 0,
+
+    const Stage = enum { checks, first, second };
+
     /// A decoder of ABC `index` of `domain`, or untyped, with no domain, its
     /// scratch in `gpa`. Operands may read past the code up to the end of
     /// the ABC, as avmplus' do into its padding.
@@ -369,6 +387,13 @@ pub const BodyDecoder = struct {
     /// Decode body `body`, created in scope chain `outer` (empty by default, as
     /// for a script's initializer); the result is valid until the next call.
     pub fn decode(self: *BodyDecoder, body: u32, outer: ?*const Scope) Allocator.Error!*Code {
+        try self.begin(body, outer);
+        return (try self.proceed(std.math.maxInt(u64))).?;
+    }
+
+    /// decode a part at a time: begin body `body`, then proceed until it
+    /// gives the Code, with nothing else decoding in between.
+    pub fn begin(self: *BodyDecoder, body: u32, outer: ?*const Scope) Allocator.Error!void {
         const abc = self.abc;
         const code = &self.code;
         code.@"error" = .none;
@@ -402,66 +427,116 @@ pub const BodyDecoder = struct {
         self.maxStack = abc.bodyMaxStack[body];
         self.localCount = abc.bodyLocalCount[body];
         self.outer = outer orelse &empty_scope;
+        self.body = body;
+        self.stage = .checks;
+        self.paused = false;
+        self.emitPass = false;
         try self.reset();
-        // A rejected body keeps its Code, with the VerifyError and the
-        // instructions decoded so far.
-        self.walk(body) catch |err| switch (err) {
-            error.Verify => return code,
-            error.OutOfMemory => return error.OutOfMemory,
-        };
-        try self.pack();
-        return code;
     }
 
-    /// decode's walks: the checks, the first pass, and the second.
-    fn walk(self: *BodyDecoder, body: u32) Error!void {
-        // As Verifier::verify: frame limits, exception handlers, then parameters.
-        try self.checkFrame(body);
-        try self.checkHandlers();
-        try self.checkParams();
-        if (self.typed) {
-            try self.initTypes();
+    /// Go on with the body begin began, walking `limit` bytes of its
+    /// instructions at most, but at least one instruction: its Code once
+    /// done, or null to go on in the next call.
+    pub fn proceed(self: *BodyDecoder, limit: u64) Allocator.Error!?*Code {
+        self.walkLimit = limit;
+        self.walked = 0;
+        // A rejected body keeps its Code, with the VerifyError and the
+        // instructions decoded so far.
+        self.walk() catch |err| {
+            self.emitPass = false;
+            switch (err) {
+                error.Verify => return &self.code,
+                error.OutOfMemory => return error.OutOfMemory,
+            }
+        };
+        if (self.paused) {
+            return null;
         }
 
-        // Code starting with a label is a block target, so loops may branch to it.
-        // Otherwise the entry block has no target, but a typed walk may need to
-        // walk it again, so its state is kept all the same.
-        self.stack = 0;
-        self.scope = 0;
-        if (self.opAt(0) == .label) {
-            try targets.target(self, -1, 0, 0, 0);
-        } else {
+        try self.pack();
+        return &self.code;
+    }
+
+    /// decode's walks: the checks, the first pass, and the second, each
+    /// going on where a part paused it.
+    fn walk(self: *BodyDecoder) Error!void {
+        if (self.stage == .checks) {
+            // As Verifier::verify: frame limits, exception handlers, then parameters.
+            try self.checkFrame(self.body);
+            try self.checkHandlers();
+            try self.checkParams();
             if (self.typed) {
-                self.entryStack[0] = 0;
-                self.entryScope[0] = 0;
-                try targets.saveEntry(self, 0);
+                try self.initTypes();
             }
 
-            try self.block(0, 0, 0);
+            // Code starting with a label is a block target, so loops may branch to it.
+            // Otherwise the entry block has no target, but a typed walk may need to
+            // walk it again, so its state is kept all the same.
+            self.stack = 0;
+            self.scope = 0;
+            self.stage = .first;
+            if (self.opAt(0) == .label) {
+                try targets.target(self, -1, 0, 0, 0);
+            } else {
+                if (self.typed) {
+                    self.entryStack[0] = 0;
+                    self.entryScope[0] = 0;
+                    try targets.saveEntry(self, 0);
+                }
+
+                try self.block(0, 0, 0);
+                if (self.paused) {
+                    return;
+                }
+            }
         }
 
-        while (self.workCount != 0) {
-            self.workCount -= 1;
-            const start = self.work[self.workCount];
-            self.pending[start] = 0;
-            targets.loadEntry(self, start);
-            try self.block(start, self.entryStack[start], self.entryScope[start]);
+        if (self.stage == .first) {
+            if (try self.unpause()) {
+                return;
+            }
+
+            while (self.workCount != 0) {
+                self.workCount -= 1;
+                const start = self.work[self.workCount];
+                self.pending[start] = 0;
+                targets.loadEntry(self, start);
+                try self.block(start, self.entryStack[start], self.entryScope[start]);
+                if (self.paused) {
+                    return;
+                }
+            }
+
+            if (self.overlap) {
+                return self.fail(.kInvalidBranchTargetError);
+            }
+
+            if (!self.typed) {
+                return;
+            }
+
+            try self.beginSecondPass();
+            self.stage = .second;
         }
 
-        if (self.overlap) {
-            return self.fail(.kInvalidBranchTargetError);
+        try self.secondPass();
+    }
+
+    /// The block a part paused walked on: whether it paused again.
+    fn unpause(self: *BodyDecoder) Error!bool {
+        if (!self.paused) {
+            return false;
         }
 
-        if (self.typed) {
-            try self.secondPass();
-        }
+        self.paused = false;
+        try self.blockFrom(self.pausedStart, self.pausedPc);
+        return self.paused;
     }
 
     /// As the verifier's phase 2: walk the blocks in code order with their
-    /// final entry states, writing the IR.
-    fn secondPass(self: *BodyDecoder) Error!void {
+    /// final entry states, writing the IR. emitPass until it ends.
+    fn beginSecondPass(self: *BodyDecoder) Error!void {
         self.emitPass = true;
-        defer self.emitPass = false;
         self.captured.clearRetainingCapacity();
         self.claims.clearRetainingCapacity();
         const ir = &self.ir;
@@ -489,14 +564,32 @@ pub const BodyDecoder = struct {
             try ir.addHandler(abc.exceptionFrom[h], abc.exceptionTo[h], self.blockOf[to], self.handlerTypeAt(@intCast(i)), self.handlerScopeAt(@intCast(i)));
         }
 
-        var pc: u32 = 0;
-        while (pc < self.length) : (pc += 1) {
+        self.secondPc = 0;
+    }
+
+    fn secondPass(self: *BodyDecoder) Error!void {
+        if (self.paused) {
+            // The block at secondPc, paused, then the ones after it.
+            if (try self.unpause()) {
+                return;
+            }
+
+            self.secondPc += 1;
+        }
+
+        while (self.secondPc < self.length) : (self.secondPc += 1) {
+            const pc = self.secondPc;
             if (pc == 0 or self.known[pc] != 0) {
                 targets.loadEntry(self, pc);
-                try ir.addBlock(pc, self.entryStack[pc], self.entryScope[pc], self.valueType, self.valueFlags);
+                try self.ir.addBlock(pc, self.entryStack[pc], self.entryScope[pc], self.valueType, self.valueFlags);
                 try self.block(pc, self.entryStack[pc], self.entryScope[pc]);
+                if (self.paused) {
+                    return;
+                }
             }
         }
+
+        self.emitPass = false;
     }
 
     /// Write an IR instruction, typed as its destination is now.
@@ -701,16 +794,29 @@ pub const BodyDecoder = struct {
 
     /// Decode and check one block from `start` until it ends or runs into another block.
     pub fn block(self: *BodyDecoder, start: u32, stack: u32, scope: u32) Error!void {
-        const code = &self.code;
         self.stack = stack;
         self.scope = scope;
-        var pc = start;
         // Every way in has its own copies.
         if (self.typed) {
             @memset(self.origin[0..self.frameSize], .none);
         }
 
+        return self.blockFrom(start, start);
+    }
+
+    /// block, from `from` on: pausing before an instruction once the part
+    /// has walked its walkLimit.
+    fn blockFrom(self: *BodyDecoder, start: u32, from: u32) Error!void {
+        const code = &self.code;
+        var pc = from;
         while (true) {
+            if (self.walked >= self.walkLimit) {
+                self.paused = true;
+                self.pausedStart = start;
+                self.pausedPc = pc;
+                return;
+            }
+
             if (pc >= self.length) {
                 return self.fail(.kCannotFallOffMethodError);
             }
@@ -760,6 +866,7 @@ pub const BodyDecoder = struct {
 
             // Targets get the state after the instruction, as in the verifier.
             const next = self.slotNext[pc];
+            self.walked += next - pc;
             const now_stack = self.stack;
             const now_scope = self.scope;
             if (operands == .branch) {

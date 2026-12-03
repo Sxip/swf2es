@@ -25,6 +25,8 @@ pub const StepWork = struct {
     verify_cost: u64 = 0,
     replays: u32 = 0,
     kept: u32 = 0,
+    /// Whether it ended with a body's verification under way, to go on in the next.
+    mid_body: bool = false,
 };
 /// The last step's work.
 pub var last_step: StepWork = .{};
@@ -121,6 +123,7 @@ pub const Rebuild = struct {
     pub fn step(self: *Rebuild, budget: u64) Allocator.Error!bool {
         var work: StepWork = .{};
         defer if (options.checks) {
+            work.mid_body = if (self.verifier) |v| v.under_way != null else false;
             last_step = work;
         };
         const dom = self.dom;
@@ -135,7 +138,10 @@ pub const Rebuild = struct {
             const e = self.entry;
             const at = if (e < dom.logKind.len) dom.logAt.get(e) else count;
             while (self.next < at) : (self.next += 1) {
-                if (spent >= budget or stops(&work, .link)) {
+                // An ABC longer than what is left starts a step of its own,
+                // rather than add its linking to a step's full budget.
+                const length = dom.abcs.get(self.next).length;
+                if (spent >= budget or (spent > 0 and length > budget - spent) or stops(&work, .link)) {
                     return false;
                 }
 
@@ -143,10 +149,10 @@ pub const Rebuild = struct {
                     return self.fail();
                 }
 
-                spent += dom.abcs.get(self.next).length;
+                spent += length;
                 if (options.checks) {
                     work.abcs += 1;
-                    work.bytes += dom.abcs.get(self.next).length;
+                    work.bytes += length;
                 }
             }
 
@@ -208,6 +214,7 @@ pub const Rebuild = struct {
                 }
 
                 self.verifier = try code.Verifier.init(fresh, self.verifier_arena.allocator(), abc);
+                self.verifier.?.splitIn(memory.pages().topAllocator());
                 const done = try self.verifier.?.run(@max((budget - spent) / code.VERIFY_COST, 1));
                 if (options.checks) {
                     work.verify_cost += self.verifier.?.spent * code.VERIFY_COST;
@@ -240,9 +247,17 @@ pub const Rebuild = struct {
         return true;
     }
 
+    /// Let go of the verification under way, if any.
+    pub fn dropVerifier(self: *Rebuild) void {
+        if (self.verifier) |*verifier| {
+            verifier.deinit();
+            self.verifier = null;
+        }
+    }
+
     fn fail(self: *Rebuild) bool {
         self.failed = true;
-        self.verifier = null;
+        self.dropVerifier();
         self.done = true;
         return true;
     }
