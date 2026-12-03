@@ -16,9 +16,9 @@ npm install @swf2es/web
 <script type="module">
   import { configure } from "@swf2es/web"; // defines <swf2es-player>
 
-  // Optional: compiled modules are kept in IndexedDB for the next visit,
-  // 64 MB at most by default; `cache: false` keeps none.
-  configure({ cache: { maxBytes: 32 * 1024 * 1024 } });
+  // Optional: compiled modules are kept in IndexedDB for the next visit in
+  // 64 MiB by default; a large game may want more, and `cache: false` keeps none.
+  configure({ cache: { maxBytes: 256 * 1024 * 1024 } });
 
   const movie = document.getElementById("movie");
   movie.addEventListener("error", (e) => console.error(e.detail.error));

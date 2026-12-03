@@ -93,7 +93,8 @@ first player loads:
   import { configure } from "@swf2es/web";
 
   configure({
-    cache: { maxBytes: 32 * 1024 * 1024 }, // compiled modules kept: 64 MB by default
+    // Optional: room for a large game's compiled modules (64 MiB by default).
+    cache: { maxBytes: 256 * 1024 * 1024 },
   });
 
   const movie = document.getElementById("movie");
@@ -113,7 +114,7 @@ named `swf2es-modules`), so that the next visit reads them rather than
 compiling them again: in headless Chrome a SWF that only traces loaded in
 156 ms rather than 184 on a repeat visit, as3pb in 185 rather than 254, and
 a large application's module took 250 ms to compile against 10 to read.
-They are written once the page is idle, and take at most 64 MB,
+They are written once the page is idle, and take at most 64 MiB,
 the least recently used going first; `cache: { maxBytes }` sets another
 limit. A browser that keeps nothing for the page just means no cache, and
 the SWF compiles as on a first visit: a private window, Safari clearing the
