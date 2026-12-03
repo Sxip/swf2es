@@ -25,7 +25,7 @@
 // is swf.ts's.
 
 import type { Codegen } from "@swf2es/codegen";
-import { type ActionList, ClipEvent, isAs3, type Swf, tags } from "@swf2es/format";
+import { type ActionList, ClipEvent, isAs3, type Swf } from "@swf2es/format";
 import { avm1 } from "@swf2es/runtime";
 import { type BitmapStore, symbolStore } from "../bitmap/bitmap.js";
 import { decodeInBrowser, type ImageDecode } from "../bitmap/images.js";
@@ -904,31 +904,31 @@ export class Avm1 implements Movie, FocusState, BitmapHost, BindingHost {
    * before its first frame (installImports).
    */
   async importAssets(swf: Swf, library: Library, url: string, root: MovieClip): Promise<void> {
-    this.installImports(library, swf, await this.imports.gather(swf, url), root);
+    this.installImports(library, await this.imports.gather(swf, url), root);
   }
 
   /**
-   * What `library`'s SWF, `file`, imports, gathered: each SWF it comes from
-   * adopted once, with its blocks, and what that one imports, but no root
-   * of it made; then the importer given its fonts and the characters it
-   * names, whose clips play their own SWF's actions. `root` is the
-   * importer's root clip, which the imported SWFs' #initclip runs on.
+   * What `library`'s SWF imports, gathered: each SWF it comes from adopted
+   * once, with its blocks, and what that one imports, but no root of it
+   * made; then the importer given its fonts and the characters it names,
+   * whose clips play their own SWF's actions. `root` is the importer's
+   * root clip, which the imported SWFs' #initclip runs on.
    *
    * As Flash reads an imported SWF whole where the importer's tags reach
    * its ImportAssets, before it goes on (the corpus's
-   * do_init_action_child): the importer's #initclip before that tag in its
-   * first frame runs first, then the imported SWF's, every frame's, on the
-   * importer's root, then the importer's own after the tag. Its exports
-   * are its own code's to attach, and none of its frames plays.
+   * do_init_action_child): the importer's first-frame #initclip before
+   * each such tag runs first, then the imported SWF's, every frame's, on
+   * the importer's root, and the importer's own after its last import as
+   * its frame comes. Its exports are its own code's to attach, and none
+   * of its frames plays.
    */
-  installImports(library: Library, file: Swf, gathered: Gathered[], root: MovieClip): void {
+  installImports(library: Library, gathered: Gathered[], root: MovieClip): void {
     const importer = this.swfs.get(library);
-    const at = file.tags.find((t) => t.code === tags.ImportAssets || t.code === tags.ImportAssets2);
-    if (importer && at) {
-      this.initsBefore(root, importer, at.offset);
-    }
+    for (const { from, assets, at } of gathered) {
+      if (importer) {
+        this.initsBefore(root, importer, at);
+      }
 
-    for (const { from, assets } of gathered) {
       if (!this.swfs.has(from.library)) {
         const imported = from.swf;
         const list = from.library.actions ?? null;
@@ -947,7 +947,7 @@ export class Avm1 implements Movie, FocusState, BitmapHost, BindingHost {
 
         this.adopt(swf);
         readRootFrames(imported, swf);
-        this.installImports(from.library, imported, from.imports, root);
+        this.installImports(from.library, from.imports, root);
         for (const frame of [...swf.frames.keys()].sort((a, b) => a - b)) {
           this.frameDefinitions(root, swf, frame);
         }

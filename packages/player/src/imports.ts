@@ -17,6 +17,8 @@ export interface Imported {
 export interface ImportTag {
   url: string;
   assets: { id: number; name: string }[];
+  /** Where the tag's body is in the importer's bytes, which its #initclip is ordered by. */
+  at: number;
 }
 
 /** The imports of `swf`, at `base`, in tag order; one of no URL fetches nothing (the corpus's empty_url). */
@@ -26,7 +28,7 @@ function importsOf(swf: Swf, base: string): ImportTag[] {
     if (tag.code === tags.ImportAssets || tag.code === tags.ImportAssets2) {
       const { url, assets } = readImports(swf.bytes, tag);
       if (url !== "") {
-        wanted.push({ url: resolve(base, url), assets });
+        wanted.push({ url: resolve(base, url), assets, at: tag.offset });
       }
     }
   }
@@ -34,10 +36,11 @@ function importsOf(swf: Swf, base: string): ImportTag[] {
   return wanted;
 }
 
-/** One import of a SWF: what was made of the SWF it names, and the characters it takes. */
+/** One import of a SWF: what was made of the SWF it names, the characters it takes and where its tag is. */
 export interface ImportEdge<T> {
   from: T;
   assets: ImportTag["assets"];
+  at: number;
 }
 
 /**
@@ -116,7 +119,7 @@ export function walkImports<R extends { swf: Swf }, T>(
       }
 
       done.set(asked.url, it);
-      edges.push({ from: it, assets: asked.assets });
+      edges.push({ from: it, assets: asked.assets, at: asked.at });
     }
 
     return edges;

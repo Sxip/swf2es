@@ -460,7 +460,7 @@ export class MovieLoads {
         readRootFrames(file, swf);
         this.movie.fill(target, swf);
         // Given what it imports once it has its clip, which their #initclip runs on.
-        this.movie.installImports(library, file, arrived.imports, target);
+        this.movie.installImports(library, arrived.imports, target);
         // A level's new root has the player's version, as the main timeline has, then the URL's
         // query as its variables, as a movie's parameters.
         if (face !== undefined) {

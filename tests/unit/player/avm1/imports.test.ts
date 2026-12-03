@@ -235,3 +235,27 @@ test("an import that failed to come is asked for again by the next movie that im
   assert.equal((await imports.gather(importer, "file:///t/c.swf")).length, 1);
   assert.equal(reads, 2);
 });
+
+test("each import's #initclip runs after the importer's before its tag, and before those after it", async () => {
+  const library = (name: string) =>
+    movie([
+      w.sprite(2, 1, [w.showFrame(), w.end()]),
+      w.exportAssets([[2, name]]),
+      init(2, `trace("${name} init");`),
+    ]);
+  const root = movie([
+    w.sprite(5, 1, [w.showFrame(), w.end()]),
+    init(5, `trace("a init");`),
+    w.importAssets("x.swf", [[9, "x"]]),
+    w.sprite(6, 1, [w.showFrame(), w.end()]),
+    init(6, `trace("b init");`),
+    w.importAssets("y.swf", [[10, "y"]]),
+    w.sprite(7, 1, [w.showFrame(), w.end()]),
+    init(7, `trace("c init");`),
+    as1(`trace("root frame");`),
+  ]);
+  const { player, lines } = importing(root, { "x.swf": library("x"), "y.swf": library("y") });
+  await player.start();
+
+  assert.deepEqual(lines, ["a init", "x init", "b init", "y init", "c init", "root frame"]);
+});
