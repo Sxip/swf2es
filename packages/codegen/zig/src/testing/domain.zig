@@ -197,7 +197,7 @@ pub fn domainVerifyAll(dom: *Domain, gpa: Allocator) Allocator.Error![]const u8 
 
     const index = dom.abcs.len - 1;
     const abc = dom.abcs.get(index);
-    const results = try code.verifyMethods(dom, index);
+    const results = try code.verifyEveryBody(dom, index);
     var out: std.ArrayList(u8) = .empty;
     var verified: u32 = 0;
     for (results, 0..) |result, b| {
@@ -227,7 +227,7 @@ pub fn domainEmit(dom: *Domain, gpa: Allocator, body: u32) Allocator.Error![]con
 
     const index = dom.abcs.len - 1;
     const abc = dom.abcs.get(index);
-    const results = try code.verifyMethods(dom, index);
+    const results = try code.verifyEveryBody(dom, index);
     if (body >= results.len) {
         return "not verified";
     }
@@ -258,7 +258,7 @@ pub fn domainIr(dom: *Domain, gpa: Allocator, body: u32) Allocator.Error![]const
 
     const index = dom.abcs.len - 1;
     const abc = dom.abcs.get(index);
-    const results = try code.verifyMethods(dom, index);
+    const results = try code.verifyEveryBody(dom, index);
     if (body >= results.len) {
         return "not verified";
     }
@@ -330,7 +330,7 @@ pub fn domainCheckIr(dom: *Domain, gpa: Allocator) Allocator.Error![]const u8 {
 
     const index = dom.abcs.len - 1;
     const abc = dom.abcs.get(index);
-    const results = try code.verifyMethods(dom, index);
+    const results = try code.verifyEveryBody(dom, index);
     var decoder: BodyDecoder = try .init(gpa, abc, dom.abcBuffer.get(index), dom, index);
     var bodies: u32 = 0;
     var rows: u32 = 0;
@@ -435,7 +435,7 @@ fn irAll(dom: *Domain, gpa: Allocator, limit: u64, parts: *u64) Allocator.Error!
 
     const index = dom.abcs.len - 1;
     const abc = dom.abcs.get(index);
-    const results = try code.verifyMethods(dom, index);
+    const results = try code.verifyEveryBody(dom, index);
     var decoder: BodyDecoder = try .init(gpa, abc, dom.abcBuffer.get(index), dom, index);
     var out: std.Io.Writer.Allocating = .init(gpa);
     const w = &out.writer;

@@ -595,6 +595,34 @@ test("a closure is named by its debug name, <anonymous> if empty, else by its in
   ]);
 });
 
+test("a closure made where code read in order has none is compiled", { skip }, () => {
+  // The jump lands on the pushbyte's operand, a newfunction of method 1;
+  // read in order from 0, the code is a pushbyte, a bkpt and a pop. The
+  // compile leaves bodies that make no closure to be verified as it
+  // decodes them, so the script's must still be verified first, for the
+  // closure's scope chain: otherwise nothing would run method 1.
+  const code = [0xd0, 0x30, JUMP, ...s24(1), PUSHBYTE, 0x40, 1, POP, 0x47];
+  const body = { maxStack: 1, localCount: 1, maxScopeDepth: 1 };
+  const bytes = abc(
+    { strings: ["closure", ""] },
+    tables({
+      methods: [{}, { name: 1 }],
+      scripts: [{ init: 0 }],
+      bodies: [
+        { ...body, method: 0, code },
+        { ...body, method: 1, code: [0x47] },
+      ],
+    }),
+  );
+  testing.domainReset(50);
+  testing.domainAdd(new Uint8Array(readFileSync(new URL("builtin.abc", generated))), true);
+  testing.domainModule("");
+  assert.equal(testing.domainAdd(bytes, false), 0);
+  const js = testing.domainModule("") as string;
+  assert.ok(js.includes("function $_Function$sclosure("), "the closure compiled");
+  assert.ok(!js.includes("rt.unverified"), "no method left unverified");
+});
+
 test("an ABC compiled again gives the same module", { skip }, () => {
   testing.domainReset(50);
   const first = module("builtin.abc", true);

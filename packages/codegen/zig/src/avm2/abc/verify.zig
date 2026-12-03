@@ -204,7 +204,7 @@ pub fn verifyAt(bd: *BodyDecoder, pc: u32, opcode: Op) Error!void {
 
     const stackBefore = bd.stack;
     bd.stack = @intCast(bd.stack - pops + pushes);
-    if (bd.emitPass and !bd.emitted) {
+    if (bd.emitPass and bd.writesIr and !bd.emitted) {
         try emitGeneric(bd, pc, opcode, a, b, stackBefore, scopeBefore, @intCast(pops));
     }
 }

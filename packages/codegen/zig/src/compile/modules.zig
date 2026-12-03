@@ -274,7 +274,15 @@ fn emitEach(dom: *Domain, gpa: Allocator, bodies: []const u8, reuse: bool, index
         }
 
         const method = abc.bodyMethod[body];
-        if (results[body] != 0 or abc.methodFlags[method].native) {
+        const result = results[body];
+        if ((result != 0 and result != code.DEFERRED) or abc.methodFlags[method].native) {
+            continue;
+        }
+
+        const global = dom.methodStart.get(index) + method;
+        // A body left DEFERRED is verified here, as the module's compile verifies it.
+        const decoded = try decoder.decode(body, dom.traits.scopeOf(global));
+        if (result == code.DEFERRED and decoded.@"error" != .none) {
             continue;
         }
 
@@ -282,8 +290,6 @@ fn emitEach(dom: *Domain, gpa: Allocator, bodies: []const u8, reuse: bool, index
             emitter.renew();
         }
 
-        const global = dom.methodStart.get(index) + method;
-        _ = try decoder.decode(body, dom.traits.scopeOf(global));
         const out = emitter.out();
         out.reset();
         emitter.methods.map.reset();
