@@ -1268,21 +1268,27 @@ would take a decoder, its scratch and a run at the pages' top for each
 long body, given back only once the call ends (433 MB for a script of
 1,000 bodies of 4 and 5 KB, against 16 MB unsplit). With parts of some 5
 ms at most, two of the host's bounds changed: catch-up outrun past
-CATCH_UP_Slices goes on until 25 ms from a slice's start rather than 50,
-and a move's rebuild goes on until 9 ms into a slice given any time
-(REBUILD_Floor), where a busy page's 6 ms slices would each take one
-part and the move would go on for some 220 loads rather than 155, the
-dead ABCs it is to let go of kept meanwhile. On the same real content,
-one revival every 4 loads, interleaved with the build before: busy
-slices, the largest call from 35.6 and 36.0 ms to 11.3 and 11.6, the
-largest slice from 35.6 and 36.0 to 26.1 and 25.4 ms, slices' p99 from
-27 to 15 ms and those over 16 ms from 96 and 97 to 14 and 17, the first
-move over loads 12 to 163 against 12 to 166, 3 moves and 106 MB at the
-end on both, 17.5 s of background work against 17.1; idle slices, the
-largest call from 37.4 ms to 12.6, the largest slice from 83 to 56 ms,
-slices' p99 from 75 to 54. Moved at once (one slice a move), 41 rebuilds
-each, CPU 63.2 s against 61.8 and memory as before. The floor is linking
-one large ABC, which a part does whole: some 10 to 13 ms.
+CATCH_UP_Slices starts parts until 25 ms from a slice's start, and only
+past twice as many until 50, as it did from the first, so that the usual
+worst slice is half as long but catch-up still keeps up with a host that
+spends up to half its time compiling; and a move's rebuild starts parts
+until 9 ms into a slice given any time (REBUILD_Floor), the slice so
+taking 9 ms and a part, where a busy page's 6 ms slices would each take
+one part and the move would go on for some 220 loads rather than 155,
+the dead ABCs it is to let go of kept meanwhile. Both go past the
+deadline only while it goes below 0 as the time passes its end; one that
+stops at 0, as an IdleDeadline does, ends each slice there. On the same
+real content, one revival every 4 loads, interleaved with the build
+before: busy slices, the largest call from 35.6 and 36.0 ms to 11.3 and
+11.6, the largest slice from 35.6 and 36.0 to 26.1 and 25.4 ms, slices'
+p99 from 27 to 15 ms and those over 16 ms from 96 and 97 to 14 and 17,
+the first move over loads 12 to 163 against 12 to 166, 3 moves and 106
+MB at the end on both, 17.5 s of background work against 17.1; idle
+slices, the largest call from 37.4 ms to 12.6, the largest slice from 83
+to 56 ms, slices' p99 from 75 to 54. Moved at once (one slice a move),
+41 rebuilds each, CPU 63.2 s against 61.8 and memory as before. The
+floor is linking one large ABC, which a part does whole: some 10 to 13
+ms.
 
 **Release mode, decided.** The user's decision after stage 5: the
 release ships in ReleaseSafe. About 180 KB gzipped is fine, so section
