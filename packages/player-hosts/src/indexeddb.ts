@@ -14,6 +14,14 @@ export interface IndexedDbModuleCacheOptions {
   indexedDB?: IDBFactory;
   /** How long to wait for the database to open, in ms, before doing without it. */
   openTimeout?: number;
+  /**
+   * How long, in ms from the start of the database's opening, a get waits
+   * for it: a get later than that while it is still opening is a miss, so
+   * that a database whose opening hangs costs a load no more. One made
+   * anew, as on a page's first visit, holds nothing: a get waits for none.
+   * A put waits up to openTimeout.
+   */
+  readWait?: number;
   /** How long, in ms, to do without a database that did not open before trying again. */
   retryAfter?: number;
 }
@@ -38,7 +46,9 @@ interface Entry {
 }
 
 /**
- * A ModuleCache kept in IndexedDB, opened on its first use. A get marks its
+ * A ModuleCache kept in IndexedDB, which starts opening as it is made, so
+ * that a host that makes it as a load starts has it open by the load's
+ * first get, and tries again on a later use if that failed. A get marks its
  * module used; a put evicts the least recently used until the modules fit
  * in `maxBytes`, and stores nothing larger than that, once the page is
  * idle: a large module's write that a load's next get waited behind took
@@ -51,24 +61,47 @@ export function indexedDbModuleCache(
     name = "swf2es-modules",
     maxBytes = 256 * 1024 * 1024,
     openTimeout = 2000,
+    readWait = 50,
     retryAfter = 30_000,
   } = options;
   let opened: Promise<IDBDatabase> | null = null;
+  // The database once `opened` has it, for the gets after readWait.
+  let ready: IDBDatabase | null = null;
+  // The database, or null if it is still opening readWait ms on, or is
+  // new, as on a page's first visit, and so holds nothing to wait for.
+  let readable: Promise<IDBDatabase | null> = Promise.resolve(null);
   // When a database that did not open may be tried again.
   let retryAt = 0;
   const database = () => {
     if (opened === null || (retryAt !== 0 && Date.now() >= retryAt)) {
       retryAt = 0;
-      const attempt = open(options.indexedDB ?? globalThis.indexedDB, name, openTimeout);
+      ready = null;
+      let made = () => {};
+      const empty = new Promise<null>((resolve) => {
+        made = () => resolve(null);
+      });
+      const attempt = open(options.indexedDB, name, openTimeout, made);
       opened = attempt;
+      readable = Promise.race([
+        attempt,
+        empty,
+        new Promise<null>((resolve) => setTimeout(resolve, readWait, null)),
+      ]);
+      // A get or a put hears of a failure; nothing else need.
+      readable.catch(() => {});
       attempt.then(
         (db) => {
+          if (opened === attempt) {
+            ready = db;
+          }
+
           // Another tab opening a later version: let go, and open again
           // next time, unless this was let go of already for another.
           db.onversionchange = () => {
             db.close();
             if (opened === attempt) {
               opened = null;
+              ready = null;
             }
           };
         },
@@ -82,10 +115,16 @@ export function indexedDbModuleCache(
 
     return opened;
   };
+  database().catch(() => {});
 
   return {
     async get(key) {
-      const db = await database();
+      database();
+      const db = ready ?? (await readable);
+      if (db === null) {
+        return undefined;
+      }
+
       const stored = await request<unknown>(db.transaction(MODULES).objectStore(MODULES).get(key));
       const module = stored as CachedModule | undefined;
       if (
@@ -161,6 +200,7 @@ export function indexedDbModuleCache(
     close() {
       const was = opened;
       opened = null;
+      ready = null;
       was?.then((db) => db.close()).catch(() => {});
     },
   };
@@ -175,15 +215,32 @@ function idle(f: () => void): void {
   }
 }
 
-/** The database, made if new; rejected if it does not open within `timeout` ms, as when another tab blocks an upgrade. */
-function open(factory: IDBFactory, name: string, timeout: number): Promise<IDBDatabase> {
+/**
+ * The database, made if new, which `made` is told of before it opens;
+ * rejected if it does not open within `timeout` ms, as when another tab
+ * blocks an upgrade, or if the page may have none: no IndexedDB, or one
+ * that throws, as where site data is blocked.
+ */
+function open(
+  given: IDBFactory | undefined,
+  name: string,
+  timeout: number,
+  made: () => void,
+): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
+    let opening: IDBOpenDBRequest;
+    try {
+      opening = (given ?? globalThis.indexedDB).open(name, VERSION);
+    } catch (error) {
+      reject(error);
+      return;
+    }
+
     let late = false;
     const timer = setTimeout(() => {
       late = true;
       reject(new Error(`IndexedDB ${name} did not open`));
     }, timeout);
-    const opening = factory.open(name, VERSION);
     opening.onupgradeneeded = () => {
       // An older version's modules are another format's: dropped.
       const db = opening.result;
@@ -193,6 +250,7 @@ function open(factory: IDBFactory, name: string, timeout: number): Promise<IDBDa
 
       db.createObjectStore(MODULES);
       db.createObjectStore(ENTRIES, { keyPath: "key" }).createIndex(USED, USED);
+      made();
     };
     opening.onsuccess = () => {
       clearTimeout(timer);

@@ -1,0 +1,154 @@
+// The IndexedDB module cache where the page's IndexedDB does not serve: a
+// database whose opening never settles, one that throws, as where site
+// data is blocked, and none at all. Each is a miss, and none holds a load
+// back: a player given such a cache loads the libraries in about the time
+// one without a cache takes, compiling every module. Its work with a real
+// database is checked in Chrome (tests/player/module-cache.ts).
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { type Codegen, createCodegen } from "@swf2es/codegen";
+import {
+  type IndexedDbModuleCacheOptions,
+  indexedDbModuleCache,
+} from "@swf2es/player-hosts/indexeddb";
+import type { ModuleCache } from "../../../packages/player/dist/hosts.js";
+import { builtinLibrary, playerglobalLibrary } from "../../../packages/player/dist/index.js";
+import { Scripting } from "../../../packages/player/dist/scripting.js";
+
+const wasm = await WebAssembly.compile(
+  await readFile(fileURLToPath(import.meta.resolve("@swf2es/codegen/codegen.wasm"))),
+);
+
+/** IDBFactory, which node does not declare. */
+type Factory = NonNullable<IndexedDbModuleCacheOptions["indexedDB"]>;
+
+/** An IndexedDB whose opening never succeeds nor fails, as a browser's bug may leave it. */
+const hanging = { open: () => ({}) } as unknown as Factory;
+
+/** An IndexedDB that refuses, as a browser does for a page that may keep no site data. */
+const refusing = {
+  open: () => {
+    throw new DOMException("The user denied permission to access the database.", "SecurityError");
+  },
+} as unknown as Factory;
+
+const entry = { module: "m", log: "", lengths: [1, 0] as [number, number] };
+
+/** What `promise` settled to, and after how many ms. */
+async function timed<T>(promise: Promise<T>): Promise<{ ms: number; value?: T; error?: unknown }> {
+  const start = performance.now();
+  try {
+    const value = await promise;
+    return { ms: performance.now() - start, value };
+  } catch (error) {
+    return { ms: performance.now() - start, error };
+  }
+}
+
+test("a database whose opening hangs is a miss after readWait, and a put gives up at openTimeout", async () => {
+  const cache = indexedDbModuleCache({ indexedDB: hanging, readWait: 50, openTimeout: 300 });
+  const first = await timed(cache.get("a"));
+  assert.equal(first.error, undefined);
+  assert.equal(first.value, undefined);
+  assert.ok(first.ms < 250, `the first get took ${first.ms} ms`);
+  // readWait counts from the opening's start: a later get waits no more.
+  const second = await timed(cache.get("b"));
+  assert.equal(second.value, undefined);
+  assert.ok(second.ms < 20, `a later get took ${second.ms} ms`);
+
+  const put = await timed(cache.put("a", entry));
+  assert.ok(put.error instanceof Error, "the put did not fail");
+  assert.ok(put.ms < 1000, `the put took ${put.ms} ms`);
+  cache.close();
+});
+
+test("a database being made anew is a miss at once, before it opens", async () => {
+  // Made, its upgrade run, and then slow to open: a first visit's has nothing to read.
+  const making = {
+    open: () => {
+      const store = { createIndex() {} };
+      const db = { objectStoreNames: [], createObjectStore: () => store };
+      const request: { result: unknown; onupgradeneeded?: () => void } = { result: db };
+      setTimeout(() => request.onupgradeneeded?.(), 5);
+      return request;
+    },
+  } as unknown as Factory;
+  const cache = indexedDbModuleCache({ indexedDB: making, readWait: 5000, openTimeout: 200 });
+  const got = await timed(cache.get("a"));
+  assert.equal(got.error, undefined);
+  assert.equal(got.value, undefined);
+  assert.ok(got.ms < 100, `the get took ${got.ms} ms`);
+  // Its put waits for the opening, which fails here.
+  assert.ok((await timed(cache.put("a", entry))).error instanceof Error);
+  cache.close();
+});
+
+test("an IndexedDB that throws, or none, is a miss at once", async () => {
+  const had = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+  assert.equal(had, undefined, "node has an IndexedDB of its own now");
+  for (const [name, factory] of [
+    ["refusing", refusing],
+    ["missing", undefined],
+  ] as const) {
+    const cache = indexedDbModuleCache({ indexedDB: factory });
+    for (const key of ["a", "b"]) {
+      const got = await timed(cache.get(key));
+      assert.ok(got.error !== undefined || got.value === undefined, `${name}: a hit`);
+      assert.ok(got.ms < 50, `${name}: a get took ${got.ms} ms`);
+    }
+
+    const put = await timed(cache.put("a", entry));
+    assert.ok(put.error !== undefined, `${name}: the put did not fail`);
+    assert.ok(put.ms < 50, `${name}: the put took ${put.ms} ms`);
+    cache.close();
+  }
+});
+
+/** A compiler stamped with an identity, so that the player asks its cache, which counts its compiles. */
+async function counted(): Promise<{ codegen: Codegen; compiled: () => number }> {
+  const made = await createCodegen(wasm);
+  const codegen: Codegen = Object.create(made, { identity: { value: "test-identity" } });
+  let count = 0;
+  for (const name of ["compileModule", "compileModuleLogged"] as const) {
+    const compile = made[name].bind(made) as (hashes: string[], index: number) => never;
+    codegen[name] = (hashes: string[], index: number) => {
+      count++;
+      return compile(hashes, index);
+    };
+  }
+
+  return { codegen, compiled: () => count };
+}
+
+/** How long the libraries took to load with `cache`, and how many modules compiled. */
+async function loadLibraries(cache: ModuleCache | null) {
+  const { codegen, compiled } = await counted();
+  const s = new Scripting(codegen, { print: () => {}, moduleCache: cache });
+  const start = performance.now();
+  await s.loadLibraries([builtinLibrary, playerglobalLibrary]);
+  return { ms: performance.now() - start, compiled: compiled() };
+}
+
+test("a player whose cache cannot open loads in normal time, compiling", async () => {
+  // Warm, so that neither run below pays for the first.
+  await loadLibraries(null);
+  const plain = await loadLibraries(null);
+  assert.equal(plain.compiled, 2);
+  for (const [name, factory] of [
+    ["hanging", hanging],
+    ["refusing", refusing],
+    ["missing", undefined],
+  ] as const) {
+    // The default openTimeout, 2 s, which the gets once waited for.
+    const cache = indexedDbModuleCache({ indexedDB: factory });
+    const loaded = await loadLibraries(cache);
+    assert.equal(loaded.compiled, plain.compiled, name);
+    assert.ok(
+      loaded.ms < plain.ms + 500,
+      `${name}: ${Math.round(loaded.ms)} ms against ${Math.round(plain.ms)} without a cache`,
+    );
+    cache.close();
+  }
+});
