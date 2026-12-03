@@ -184,12 +184,15 @@ the offset's size both ways. At high qualities the rect is less than the
 passes' reach, and cuts what they spread. A blur is a box of fractional width, its end pixels weighted by their
 part, run along x and then y `quality` times, each value truncated to
 8 bits. A glow's alpha is that blur of the source's alpha (of 255 less
-it, for an inner one), truncated, times strength to 255 and alpha, over
-or under the source as the display's are; inner, the source keeps its
-alpha and the glow lies on its straight colour, the glow's colour times
-that alpha in 255ths and the source's times what is left in 256ths,
-truncated, premultiplied again rounding, and knocked out the glow's
-alpha is times the source's, rounded; a shadow samples it from its
+it, for an inner one), truncated, times strength to 255, truncated, and
+alpha, rounded, over or under the source as the display's are; inner,
+the source keeps its alpha and the glow lies on its straight colour by
+its own alpha, not that times the source's, the glow's colour times that
+alpha in 255ths rounded and the source's times what is left in 256ths
+truncated, premultiplied again rounding, so that a full glow over a
+half-transparent source is the glow's colour alone
+(`inner-glow-transparent`); knocked out the glow's alpha is times the
+source's, rounded; a shadow samples it from its
 offset between pixels, linearly with weights in 256ths. A colour matrix
 maps straight colour, rounded, the pixels about what the source has
 premultiplied truncated and the rest of the rect the map of a
@@ -290,8 +293,10 @@ much of them it covers, run `quality` times each way and truncated to 8
 bits each time, so that blur 2.5 weighs 0.3, 0.4 and 0.3, and the filter
 reaches quality × blur / 2 pixels out. A glow is the object's alpha so
 blurred, times strength (clamped to 1) and alpha, in its colour, drawn
-behind the object, or, inner, one less that inside it over the object;
-knocked out, the object is left out. A drop shadow is a glow from
+behind the object, or, inner, one less that inside it over the object,
+times its alpha, and the object's colour under it times one less the
+glow's own alpha, not that times the object's; knocked out, the object
+is left out. A drop shadow is a glow from
 distance × (cos, sin) of its angle back, and with `hideObject` drawn
 alone. A bevel is the object's alpha so blurred, read at its offset on
 and back, as applyFilter has it, each pixel evaluated once at its centre;

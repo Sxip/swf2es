@@ -815,4 +815,17 @@ export const filterCases: PlayerCase[] = [
     tolerance: 4,
     maxOutliers: 0,
   },
+  {
+    // Inner glows over partly transparent pixels, on the stage and by applyFilter
+    // (scripts/InnerGlowTransparent.as): kept with the object, the glow takes the place of its
+    // straight colour by the glow's own alpha, and the object keeps its alpha.
+    name: "inner-glow-transparent",
+    swf: (abc) => bare(abc, 2, "InnerGlowTransparent", 700, 280),
+    script: "InnerGlowTransparent",
+    frames: 2,
+    capture: [2],
+    // The glows' rounding.
+    tolerance: 4,
+    maxOutliers: 0,
+  },
 ];

@@ -405,8 +405,8 @@ fn pack(a: f64, r: f64, g: f64, b: f64) u32 {
     return (int(a) << 24) | (int(r) << 16) | (int(g) << 8) | int(b);
 }
 
-/// A glow or a shadow: the moved blur times strength (to 255) and alpha, in
-/// its colour; behind the source, or inside it, or alone.
+/// A glow or a shadow: the moved blur times strength (to 255) and alpha,
+/// rounded, in its colour; behind the source, or atop it, or alone.
 fn glow(pixels: []u32, moved: []const u8, p: *const LayerParams) void {
     const cr = float((p.color >> 16) & 0xff);
     const cg = float((p.color >> 8) & 0xff);
@@ -428,7 +428,8 @@ fn glow(pixels: []u32, moved: []const u8, p: *const LayerParams) void {
         const sr = float((s >> 16) & 0xff);
         const sg = float((s >> 8) & 0xff);
         const sb = float(s & 0xff);
-        const raw = @floor(min(255, @floor(float(blur_a) * p.strength)) * p.alpha);
+        // The alpha's product rounds, where the strength's truncates (adl).
+        const raw = round(min(255, @floor(float(blur_a) * p.strength)) * p.alpha);
         const ga = if (inner) round((raw * sa) / 255) else raw;
         const gr = (cr * ga) / 255;
         const gg = (cg * ga) / 255;
@@ -443,13 +444,14 @@ fn glow(pixels: []u32, moved: []const u8, p: *const LayerParams) void {
             og = (gg * (255 - sa)) / 255;
             ob = (gb * (255 - sa)) / 255;
         } else if (inner and !knockout and !hide) {
-            // Over the source's straight colour by the glow's own alpha, the glow's in 255ths and
-            // the source's in 256ths, truncated; the source keeps its alpha.
+            // Over the source's straight colour by the glow's own alpha, the glow's rounded and the
+            // source's in 256ths truncated, then premultiplied by the source's alpha, which it keeps:
+            // a full glow over a half-transparent source is the glow's colour alone (adl).
             const keep = 256 - raw;
             const u = unmultiply(s);
             const mix = struct {
                 fn of(c: f64, r: f64, straight: u32, k: f64) f64 {
-                    return @floor((c * r) / 255 + (float(straight) * k) / 256);
+                    return round((c * r) / 255) + @floor((float(straight) * k) / 256);
                 }
             }.of;
             px.* = premultiply(pack(sa, mix(cr, raw, (u >> 16) & 0xff, keep), mix(cg, raw, (u >> 8) & 0xff, keep), mix(cb, raw, u & 0xff, keep)));
