@@ -2323,3 +2323,65 @@ test("an imported symbol is constructed as the class its own SWF binds, its butt
     player.destroy();
   }
 });
+
+test("an import whose code fails to verify or throws is left out, and its importer plays on", {
+  skip,
+}, async () => {
+  const compile = compiler(out);
+  const throwing = as3Swf([
+    square(1, 0x3366cc),
+    w.exportAssets([[1, "Thrown"]]),
+    w.doAbc(
+      compile(
+        "ImportThrows",
+        `package {
+          public class Thrown {}
+        }
+        throw new Error("library script");`,
+      ),
+    ),
+  ]);
+  const corrupt = as3Swf([
+    square(1, 0x3366cc),
+    w.exportAssets([[1, "Corrupt"]]),
+    w.doAbc(new Uint8Array([16, 0, 46, 0, 0, 0, 0, 0, 0, 0, 0, 255])),
+  ]);
+  const main = as3Swf([
+    w.importAssets("throwing.swf", [[5, "Thrown"]]),
+    w.importAssets("corrupt.swf", [[6, "Corrupt"]]),
+    w.doAbc(
+      compile(
+        "ImportingFailedMain",
+        `package {
+          import flash.display.MovieClip;
+          public class Main extends MovieClip {
+            public function Main() { trace("main"); }
+          }
+        }`,
+      ),
+    ),
+    w.symbolClass([[0, "Main"]]),
+  ]);
+  const lines: string[] = [];
+  const errors: string[] = [];
+  const { scripting } = await importingVm(
+    { "throwing.swf": throwing, "corrupt.swf": corrupt },
+    {
+      print: (line) => lines.push(line),
+      onUncaught: (error) =>
+        errors.push(
+          error instanceof Error ? String(error) : scripting.rt.toString(error as avm2.Value),
+        ),
+    },
+  );
+  const player = new Player(main, scripting);
+  try {
+    await player.start();
+    player.tick();
+    assert.deepEqual(lines, ["main"]);
+    assert.equal(errors.length, 2, errors.join("\n"));
+    assert.ok(errors.some((error) => error.includes("library script")));
+  } finally {
+    player.destroy();
+  }
+});

@@ -31,7 +31,9 @@ export class Imports {
 
   /**
    * The imports of `swf`, at `url`, into `domain`, done before its code
-   * links: its library given their fonts and the characters it names.
+   * links: its library given their fonts and the characters it names. One
+   * that fails to link is left out, its error reported, and the importer
+   * plays on without it.
    */
   async resolve(swf: Swf, library: Library, domain: avm2.Domain, url: string): Promise<void> {
     if (!definesImports(swf)) {
@@ -96,7 +98,12 @@ export class Imports {
     }
   }
 
-  /** The SWF at `url` linked into `domain`, after what it imports. */
+  /**
+   * The SWF at `url` linked into `domain`, after what it imports. One that
+   * fails to verify, or whose scripts throw, is reported and stays out for
+   * every later import into the domain too: linked again, it would fail
+   * the same way, or define its classes twice.
+   */
   private async link(
     url: string,
     swf: Swf,
@@ -105,14 +112,19 @@ export class Imports {
   ): Linking {
     const library = readLibrary(swf);
     library.domain = domain;
-    await this.take(library, imports);
-    await decodeImages(library, this.s.decodeImage);
-    // Its classes are the importer's to use, as a shared library's are: its
-    // scripts run, its symbols bound, but no root of it is made.
-    if (isAs3(swf)) {
-      const run = await this.s.code.link(swf, domain, url, library);
-      run();
-      this.s.bind(swf, library);
+    try {
+      await this.take(library, imports);
+      await decodeImages(library, this.s.decodeImage);
+      // Its classes are the importer's to use, as a shared library's are: its
+      // scripts run, its symbols bound, but no root of it is made.
+      if (isAs3(swf)) {
+        const run = await this.s.code.link(swf, domain, url, library);
+        run();
+        this.s.bind(swf, library);
+      }
+    } catch (error) {
+      this.s.reportUncaught(error);
+      return null;
     }
 
     return { url, swf, library, exports: exportsOf(swf, library) };
