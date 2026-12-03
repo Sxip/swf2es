@@ -275,7 +275,12 @@ Then:
   free runs by length.
 - `domainRebuildPhases` and `domainRebuildStepWork`: a rebuild one kind of
   work a step (linking, verifying, replaying the log), and what the last
-  step did, for a pause to be split by kind and its longest step found.
+  step did, for a pause to be split by kind and its longest step found,
+  and whether it left a body's verification under way.
+- `domainSplitLength` and `domainIrAllParted`: the length of code from
+  which the rebuild's and catch-up's verifiers verify a body across parts,
+  down to every body, and every body's IR decoded a given number of bytes
+  walked a part, for the parts to be held to one decode.
 - `domainPinPolicy`: the rebuild policy's memory size pinned, so that its
   answers follow the weights alone; the parity harness pins it where the
   reference can, as a change to the allocator changes memory's layout.
@@ -1170,8 +1175,9 @@ rebuild.
 *Background moves.* Until M2, the player compacts with `compactStep`,
 which moves the domain a part at a time while loads go on (section 7's
 journal replayed into the spare once it has rebuilt; see
-docs/architecture/compiler.md). The spare rebuilds in parts of 256 KB of
-garbage (`domainRebuildBudget`), which cost no more in all. A compile's
+docs/architecture/compiler.md). The spare rebuilds in parts of 128 KB of
+garbage (`domainRebuildBudget`; 256 KB until long methods were verified
+across parts, see below), which cost no more in all. A compile's
 verification of an ABC replayed in catch-up, which took as long as the
 compile's own (165 ms for a 2.3 MB ABC on the same real content, with
 #1248's hashing), was the part that could not be split until catch-up
@@ -1218,8 +1224,8 @@ slice of its own each 100 ms, so its first move swaps some 75 loads
 sooner (memory at most 16.9 MB before it against 19.1 and 21.8), the
 next under way at the end of the 300 loads.
 
-What a move can still block for is one part: a rebuild's reattach of a
-large ABC, or one large method's verification, 35 to 41 ms on that
+What a move could still block for was one part: a rebuild's reattach of
+a large ABC, or one large method's verification, 35 to 41 ms on that
 content, and the replayed add of a large ABC, given a slice of its own.
 Catch-up no longer finishes in one slice once it has been outrun for 64
 slices, as it did: with parts this small, a busy page outrunning it by
@@ -1233,6 +1239,45 @@ Busy slices again with that bound, one run each: the largest call 59 ms
 before against 38 after (a rebuild part), slices' p99.9 59 against 36
 ms and none over 50 ms where there were 5, 17.3 s of background work
 against 17.5, 12 rebuilds and 106 MB at the end on both.
+
+Of the one part a move could block for, the verification was most: a
+body of some 400 KB of code took 35 ms, one of 224 KB 27 ms, and one of
+28 KB whose walks go round its loops many times 19 ms. The rebuild's and catch-up's verifiers now verify a
+body of 4 KB of code or more (`SPLIT_Length`) across parts: BodyDecoder
+pauses before an instruction once a part's budget of bytes walked is
+spent (`begin`, `proceed`) and goes on from there in the next, in its
+first pass's worklist, its walks again through a block, or its second
+pass; the budget counts each walk through an instruction again, which
+its time follows, where a body's length counted it once. Such a body
+starts a part, its decoder's scratch taken from the pages' top as the
+call's arena is, so that it stays out from among the domain's while it
+is under way: kept across calls in the domain's arena, it pinned 4 to 6
+MB of the spare's memory, as the bodies' scratch is some 50 bytes a byte
+of code. A shorter body is decoded whole, as before, in a few
+milliseconds at most. The reattach no longer links an ABC after others
+in the same part when it would take the part past its budget, and the
+part budget went from 256 to 128 KB, the floor now the link of one large
+ABC alone. IR and output are the same however the parts fall
+(`domainIrAllParted`, `tests/unit/codegen/decode-parts.test.ts`, and
+the stepped fuzz down to an instruction a part, with panics in a part
+that has a body under way).
+
+A rebuild in one call (`compact`, a revival not stepped, recovery) runs
+its steps until done, as its verifier now ends one at each long body. On
+the same real content, one revival every 4 loads, interleaved with the
+build before: idle slices, the largest call from 38.8 ms (a rebuild
+part; catch-up's 37 to 38) to 13.4 and 14.1, catch-up's largest 8 to 10
+ms, slices' p99 from 73 to 55 ms and their largest from 80 and 85 to 58
+and 60, memory at the end as before; busy slices, the largest call from
+33 and 37 ms to 11.5 and 21.5, slices' p99 from 27 to 11 and 12 ms and
+those over 16 ms from 92 and 96 to 11 and 12. A busy page's move now
+keeps to its 6 ms slices, where each part ran past them before, about 9
+ms of work a slice against 7: the first move went on for some 220 loads
+rather than 155, and its catch-up, outrun past CATCH_UP_Slices, ended in
+6 or 7 slices of 50 ms, its bound, where the largest had been 37 ms.
+Moved at once (one slice a move), 41 rebuilds each, CPU 63.2 s against
+61.8 and memory as before. The floor is linking one large ABC, which a
+part does whole: some 10 to 13 ms.
 
 **Release mode, decided.** The user's decision after stage 5: the
 release ships in ReleaseSafe. About 180 KB gzipped is fine, so section

@@ -89,7 +89,9 @@ three, with the same VerifyError numbers:
    domain are journaled as for recovery from a panic (`createCodegen`'s
    journal) and replayed into the spare once it has rebuilt, a compile's
    verification a part at a time as the rebuild's are
-   (`replayEntryStepped`, `replayEntryStep`), the calls after it waiting;
+   (`replayEntryStepped`, `replayEntryStep`), the calls after it waiting,
+   and a long method's verification in both across parts, its decoder
+   paused before an instruction and going on from there in the next;
    caught up, the spare takes the old instance's place, and the snapshot
    and the calls since are the checkpoint and journal recovery starts
    from. A revival
