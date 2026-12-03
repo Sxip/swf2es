@@ -3,52 +3,63 @@
 // fonts in its fields' reach and the characters it names under its own ids.
 // Many SWFs of a game import the same library, so each URL is fetched and
 // read once, and linked once into a domain and the domains under it.
-import { isAs3, type Swf } from "@swf2es/format";
+import { definesImports, isAs3, type Swf } from "@swf2es/format";
 import type { avm2 } from "@swf2es/runtime";
 import { decodeImages } from "../bitmap/images.js";
 import { type Library, readLibrary } from "../display/timeline.js";
 import type { FetchRequest } from "../hosts.js";
-import { exportsOf, type Imported, importsOf, readImported, take } from "../imports.js";
+import {
+  exportsOf,
+  type ImportEdge,
+  type Imported,
+  readImported,
+  readImportGraph,
+  take,
+  walkImports,
+} from "../imports.js";
 import type { Scripting } from "../scripting.js";
+
+type Linking = Promise<Imported | null>;
 
 export class Imports {
   /** Each URL's SWF, read once, null for one that failed or is no SWF. */
   private readonly swfs = new Map<string, Promise<Swf | null>>();
   /** Each URL's SWF linked into a domain, which the domains under it share. */
-  private readonly linked = new WeakMap<avm2.Domain, Map<string, Promise<Imported | null>>>();
+  private readonly linked = new WeakMap<avm2.Domain, Map<string, Linking>>();
 
   constructor(private readonly s: Scripting) {}
 
   /**
    * The imports of `swf`, at `url`, into `domain`, done before its code
-   * links: its library given their fonts and the characters it names. One
-   * of a SWF that imports this one, `chain` of them, is left out.
+   * links: its library given their fonts and the characters it names.
    */
-  async resolve(
-    swf: Swf,
-    library: Library,
-    domain: avm2.Domain,
-    url: string,
-    chain: ReadonlySet<string> = new Set(),
-  ): Promise<void> {
-    const wanted = importsOf(swf, url);
-    if (wanted.length === 0) {
+  async resolve(swf: Swf, library: Library, domain: avm2.Domain, url: string): Promise<void> {
+    if (!definesImports(swf)) {
       return;
     }
 
-    const through = new Set(chain).add(url);
-    const imported = await Promise.all(
-      wanted.map((asked) =>
-        through.has(asked.url) ? null : this.link(asked.url, domain, through),
-      ),
+    const made = (at: string) => this.linkedIn(domain, at);
+    const graph = await readImportGraph(
+      swf,
+      url,
+      async (at) => {
+        const read = await this.read(at);
+        return read && { swf: read };
+      },
+      (at) => made(at) !== undefined,
     );
-    for (let i = 0; i < wanted.length; i++) {
-      const from = imported[i];
-      const asked = wanted[i];
-      if (from && asked) {
-        take(library, from, asked.assets);
+    const edges = walkImports(swf, url, graph, made, (at, read, imports) => {
+      let urls = this.linked.get(domain);
+      if (!urls) {
+        urls = new Map();
+        this.linked.set(domain, urls);
       }
-    }
+
+      const linking = this.link(at, read.swf, domain, imports);
+      urls.set(at, linking);
+      return linking;
+    });
+    await this.take(library, edges);
   }
 
   /** The SWF at `url`, fetched and read once whatever imports it, AVM1 movies' imports too. */
@@ -62,12 +73,8 @@ export class Imports {
     return swf;
   }
 
-  /** The SWF at `url` linked into `domain`, or into a domain above it, once. */
-  private link(
-    url: string,
-    domain: avm2.Domain,
-    chain: ReadonlySet<string>,
-  ): Promise<Imported | null> {
+  /** The SWF at `url` as linked into `domain`, or a domain above it; undefined for none. */
+  private linkedIn(domain: avm2.Domain, url: string): Linking | undefined {
     for (let d: avm2.Domain | null = domain; d; d = d.parent) {
       const known = this.linked.get(d)?.get(url);
       if (known) {
@@ -75,30 +82,30 @@ export class Imports {
       }
     }
 
-    let urls = this.linked.get(domain);
-    if (!urls) {
-      urls = new Map();
-      this.linked.set(domain, urls);
-    }
-
-    const linking = this.linkNew(url, domain, chain);
-    urls.set(url, linking);
-    return linking;
+    return undefined;
   }
 
-  private async linkNew(
-    url: string,
-    domain: avm2.Domain,
-    chain: ReadonlySet<string>,
-  ): Promise<Imported | null> {
-    const swf = await this.read(url);
-    if (!swf) {
-      return null;
+  /** `library` given what each import took, of those that linked. */
+  private async take(library: Library, edges: ImportEdge<Linking>[]): Promise<void> {
+    const imported = await Promise.all(edges.map((edge) => edge.from));
+    for (let i = 0; i < edges.length; i++) {
+      const from = imported[i];
+      if (from) {
+        take(library, from, edges[i].assets);
+      }
     }
+  }
 
+  /** The SWF at `url` linked into `domain`, after what it imports. */
+  private async link(
+    url: string,
+    swf: Swf,
+    domain: avm2.Domain,
+    imports: ImportEdge<Linking>[],
+  ): Linking {
     const library = readLibrary(swf);
     library.domain = domain;
-    await this.resolve(swf, library, domain, url, chain);
+    await this.take(library, imports);
     await decodeImages(library, this.s.decodeImage);
     // Its classes are the importer's to use, as a shared library's are: its
     // scripts run, its symbols bound, but no root of it is made.

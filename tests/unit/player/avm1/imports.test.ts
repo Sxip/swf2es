@@ -65,3 +65,67 @@ test("an imported clip is attached by its name under the importer's id and plays
   assert.deepEqual(fetched, ["file:///t/lib/box.swf"]);
   assert.deepEqual(lines, ["movieclip", "box b"]);
 });
+
+const movie = (tags: Uint8Array[]) =>
+  w.swf({
+    version: 8,
+    width: 10,
+    height: 10,
+    frameCount: 1,
+    tags: [...tags, w.showFrame(), w.end()],
+  });
+
+/** A player of `swf`, at file:///t/test.swf, whose fetches find `files` by their names there. */
+function importing(swf: Uint8Array, files: Record<string, Uint8Array>) {
+  const lines: string[] = [];
+  const fetched: string[] = [];
+  const avm1 = new Avm1(codegen, {
+    print: (line) => lines.push(line),
+    realTime: null,
+    audio: null,
+    url: "file:///t/test.swf",
+    fetch: (request) => {
+      fetched.push(request.url);
+      const bytes = files[request.url.slice("file:///t/".length)];
+      return Promise.resolve(
+        bytes ? { bytes, status: 200, headers: [] } : { bytes: null, status: 404, headers: [] },
+      );
+    },
+  });
+  return { player: new Player(swf, null, avm1), lines, fetched };
+}
+
+/** Whether `promise` settles within two seconds. */
+function settles(promise: Promise<unknown>): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise.then(() => true),
+    new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), 2000);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+test("two libraries that import each other are each fetched once and the importer starts", async () => {
+  const b = movie([
+    w.importAssets("c.swf", [[20, "c"]]),
+    w.sprite(2, 1, [as1(`trace("b " + this._name);`), w.showFrame(), w.end()]),
+    w.exportAssets([[2, "b"]]),
+  ]);
+  const c = movie([
+    w.importAssets("b.swf", [[21, "b"]]),
+    w.sprite(2, 1, [as1(`trace("c " + this._name);`), w.showFrame(), w.end()]),
+    w.exportAssets([[2, "c"]]),
+  ]);
+  const root = movie([
+    w.importAssets("b.swf", [[9, "b"]]),
+    w.importAssets("c.swf", [[10, "c"]]),
+    as1(`attachMovie("b", "one", 1); attachMovie("c", "two", 2); trace("started");`),
+  ]);
+  const { player, lines, fetched } = importing(root, { "b.swf": b, "c.swf": c });
+
+  assert.equal(await settles(player.start()), true, "start() never resolved");
+  player.tick();
+  assert.deepEqual(fetched.sort(), ["file:///t/b.swf", "file:///t/c.swf"]);
+  assert.deepEqual(lines, ["started", "b one", "c two"]);
+});

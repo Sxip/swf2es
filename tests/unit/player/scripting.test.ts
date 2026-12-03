@@ -8,7 +8,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createCodegen } from "@swf2es/codegen";
-import { zlibCompress } from "@swf2es/format";
+import { readSwf, zlibCompress } from "@swf2es/format";
 import { avm2 } from "@swf2es/runtime";
 import { containerEngine } from "../../../oracle/oracle.ts";
 import type {
@@ -16,6 +16,7 @@ import type {
   MovieClip,
   TextObject,
 } from "../../../packages/player/dist/display/display.js";
+import { readLibrary } from "../../../packages/player/dist/display/timeline.js";
 import type {
   AirApplication,
   SocketEndpoints,
@@ -2131,4 +2132,112 @@ test("a SWF's imports are fetched and linked before its code, their fonts and cl
   } finally {
     player.destroy();
   }
+});
+
+/** An AS3 SWF of `tags` and one frame, 20 by 20. */
+function as3Swf(tags: Uint8Array[]): Uint8Array {
+  return w.swf({
+    width: 20,
+    height: 20,
+    frameCount: 1,
+    tags: [w.fileAttributes(true), ...tags, w.showFrame(), w.end()],
+  });
+}
+
+/** A VM at http://a.test/main.swf, whose fetches find `files` by their names there; 404 for others. */
+async function importingVm(
+  files: Record<string, Uint8Array>,
+  options: ConstructorParameters<typeof Scripting>[1] = {},
+): Promise<{ scripting: Scripting; fetched: string[] }> {
+  const fetched: string[] = [];
+  const scripting = new Scripting(await createCodegen(wasm), {
+    print: () => {},
+    url: "http://a.test/main.swf",
+    fetch: (request) => {
+      fetched.push(request.url);
+      const bytes = files[request.url.slice("http://a.test/".length)];
+      return Promise.resolve(
+        bytes ? { bytes, status: 200, headers: [] } : { bytes: null, status: 404, headers: [] },
+      );
+    },
+    ...options,
+  });
+  await scripting.loadLibraries(libraryAbcs(`${out}libraries/`));
+  return { scripting, fetched };
+}
+
+/** Whether `promise` settles within ten seconds. */
+function settlesSoon(promise: Promise<unknown>): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise.then(() => true),
+    new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), 10_000);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+test("two libraries that import each other are linked once each, and the importer starts", {
+  skip,
+}, async () => {
+  const b = as3Swf([
+    w.importAssets("c.swf", [[20, "C"]]),
+    square(1, 0x3366cc),
+    w.sprite(2, 1, [w.place({ depth: 1, character: 1 }), w.showFrame(), w.end()]),
+    w.exportAssets([[2, "B"]]),
+  ]);
+  const c = as3Swf([
+    w.importAssets("b.swf", [[21, "B"]]),
+    square(1, 0xcc6633),
+    w.sprite(2, 1, [w.place({ depth: 1, character: 1 }), w.showFrame(), w.end()]),
+    w.exportAssets([[2, "C"]]),
+  ]);
+  const main = as3Swf([
+    w.importAssets("b.swf", [[5, "B"]]),
+    w.importAssets("c.swf", [[6, "C"]]),
+    w.place({ depth: 1, character: 5 }),
+    w.place({ depth: 2, character: 6 }),
+  ]);
+  const { scripting, fetched } = await importingVm({ "b.swf": b, "c.swf": c });
+  const player = new Player(main, scripting);
+  try {
+    assert.equal(await settlesSoon(player.start()), true, "start() never resolved");
+    assert.deepEqual(fetched.sort(), ["http://a.test/b.swf", "http://a.test/c.swf"]);
+    for (const depth of [1, 2]) {
+      const clip = player.root.depths.get(depth) as MovieClip;
+      assert.equal(clip.depths.get(1)?.character?.type, "shape");
+    }
+  } finally {
+    player.destroy();
+  }
+});
+
+test("two imports into one domain at once, each of a library that imports the other, both finish", {
+  skip,
+}, async () => {
+  const b = as3Swf([
+    w.importAssets("c.swf", [[20, "C"]]),
+    square(1, 0x3366cc),
+    w.exportAssets([[1, "B"]]),
+  ]);
+  const c = as3Swf([
+    w.importAssets("b.swf", [[21, "B"]]),
+    square(1, 0xcc6633),
+    w.exportAssets([[1, "C"]]),
+  ]);
+  const { scripting } = await importingVm({ "b.swf": b, "c.swf": c });
+  const resolve = (bytes: Uint8Array, url: string) => {
+    const swf = readSwf(bytes);
+    const library = readLibrary(swf);
+    return scripting.imports
+      .resolve(swf, library, scripting.mainDomain, url)
+      .then(() => library.characters.get(5)?.type);
+  };
+  const both = Promise.all([
+    resolve(as3Swf([w.importAssets("b.swf", [[5, "B"]])]), "http://a.test/x.swf"),
+    resolve(as3Swf([w.importAssets("c.swf", [[5, "C"]])]), "http://a.test/y.swf"),
+  ]);
+
+  assert.equal(await settlesSoon(both), true, "the imports never finished");
+  assert.deepEqual(await both, ["shape", "shape"]);
 });

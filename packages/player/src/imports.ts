@@ -34,6 +34,97 @@ export function importsOf(swf: Swf, base: string): ImportTag[] {
   return wanted;
 }
 
+/** One import of a SWF: what was made of the SWF it names, and the characters it takes. */
+export interface ImportEdge<T> {
+  from: T;
+  assets: ImportTag["assets"];
+}
+
+/**
+ * Every SWF the imports of `swf`, at `url`, reach, each read once by
+ * `read`, by URL; `known` names one already made, whose imports are not
+ * followed. A read waits on nothing but its own fetch, never on another
+ * import's being made; one that fails is left out.
+ */
+export async function readImportGraph<R extends { swf: Swf }>(
+  swf: Swf,
+  url: string,
+  read: (url: string) => Promise<R | null>,
+  known: (url: string) => boolean,
+): Promise<Map<string, R>> {
+  const found = new Map<string, R>();
+  const seen = new Set([url]);
+  const follow = async (from: Swf, at: string): Promise<void> => {
+    await Promise.all(
+      importsOf(from, at).map(async (asked) => {
+        if (seen.has(asked.url) || known(asked.url)) {
+          return;
+        }
+
+        seen.add(asked.url);
+        const next = await read(asked.url);
+        if (next) {
+          found.set(asked.url, next);
+          await follow(next.swf, asked.url);
+        }
+      }),
+    );
+  };
+  await follow(swf, url);
+
+  return found;
+}
+
+/**
+ * The imports of `swf`, at `url`, made in dependency order from the graph
+ * readImportGraph read: each SWF once, by `make`, from what its own
+ * imports made, or taken from `made`, where it already is. An import of a
+ * SWF up the chain, which imports the one importing it, is left out.
+ *
+ * The walk is synchronous, so `make` is called for a SWF only once its
+ * imports' have been, and what it returns, a promise where making waits,
+ * can wait only on what was made before it. No wait reaches back to a
+ * SWF still being made, in this walk or another sharing `made`'s cache, so
+ * a cycle of imports cannot deadlock.
+ */
+export function walkImports<R extends { swf: Swf }, T>(
+  swf: Swf,
+  url: string,
+  graph: ReadonlyMap<string, R>,
+  made: (url: string) => T | undefined,
+  make: (url: string, read: R, imports: ImportEdge<T>[]) => T,
+): ImportEdge<T>[] {
+  const chain = new Set([url]);
+  const done = new Map<string, T>();
+  const visit = (from: Swf, at: string): ImportEdge<T>[] => {
+    const edges: ImportEdge<T>[] = [];
+    for (const asked of importsOf(from, at)) {
+      if (chain.has(asked.url)) {
+        continue;
+      }
+
+      let it = done.get(asked.url) ?? made(asked.url);
+      if (it === undefined) {
+        const read = graph.get(asked.url);
+        if (!read) {
+          continue;
+        }
+
+        chain.add(asked.url);
+        it = make(asked.url, read, visit(read.swf, asked.url));
+        chain.delete(asked.url);
+      }
+
+      done.set(asked.url, it);
+      edges.push({ from: it, assets: asked.assets });
+    }
+
+    return edges;
+  };
+
+  return visit(swf, url);
+}
+
 /** An imported SWF's bytes read; null for no SWF, which Flash plays on without (the corpus's avm1_non_swf_import). */
 export function readImported(bytes: Uint8Array): Swf | null {
   try {
