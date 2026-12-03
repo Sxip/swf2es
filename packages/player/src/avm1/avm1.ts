@@ -155,7 +155,7 @@ function ownsSound(library: Library, sound: SoundCharacter): boolean {
     return true;
   }
 
-  for (const from of new Set(library.origins?.values())) {
+  for (const from of library.origins?.values() ?? []) {
     if (from.characters.get(sound.id) === sound) {
       return true;
     }
