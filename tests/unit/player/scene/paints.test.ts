@@ -202,3 +202,79 @@ test("bytes a texture set again keeps go once it stops changing, and spare ones 
   assert.equal(textures.heldBytes, 0);
   assert.notEqual(textures.bytes(256, handle.id), larger);
 });
+
+/** A red to blue gradient fill, and a part of a shape painted with it. */
+function gradientPart() {
+  const fill = {
+    type: "gradient" as const,
+    radial: false,
+    linearRgb: false,
+    focal: 0,
+    spread: 0,
+    matrix: { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 },
+    stops: [
+      { ratio: 0, color: 0xffff0000 },
+      { ratio: 255, color: 0xff0000ff },
+    ],
+  };
+  return { paint: fill, mesh: null, region: null } as unknown as Parameters<
+    Paints["paintTexture"]
+  >[0];
+}
+
+/** A red offset of `rAdd`, which clamps the gradient's red stop. */
+const tint = (rAdd: number) => ({
+  rMul: 1,
+  gMul: 1,
+  bMul: 1,
+  aMul: 1,
+  rAdd,
+  gAdd: 0,
+  bAdd: 0,
+  aAdd: 0,
+});
+
+test("a gradient keeps a ramp for each transform its stops take while drawn, past its eight", () => {
+  const textures = new Textures();
+  const paints = new Paints(textures);
+  const part = gradientPart();
+  // Ten instances of one fill in one frame: none may be let go of, as a draw to come names each.
+  const handles = Array.from({ length: 10 }, (_, i) => {
+    const h = paints.paintTexture(part, tint(10 + i));
+    assert.ok(h);
+    textures.use(h.id);
+    return h;
+  });
+  assert.ok(handles.every((h) => textures.alive(h)));
+  assert.equal(new Set(handles.map((h) => h.id)).size, 10);
+
+  // Drawn in the next frame by its spans, unchanged: still kept beside a new transform a frame.
+  frame(textures);
+  for (let f = 0; f < 12; f++) {
+    for (const h of handles) {
+      textures.use(h.id);
+    }
+
+    const t = paints.paintTexture(part, tint(100 + f));
+    assert.ok(t);
+    textures.use(t.id);
+    frame(textures);
+  }
+
+  assert.ok(handles.every((h) => textures.alive(h)));
+});
+
+test("a gradient drawn alone again and again with no frame keeps no more than eight ramps", () => {
+  const textures = new Textures();
+  const paints = new Paints(textures);
+  const part = gradientPart();
+  // BitmapData.draw on a hidden page: each a pass of its own, executed, and no frame ends.
+  for (let i = 0; i < 100; i++) {
+    const h = paints.paintTexture(part, tint(10 + i));
+    assert.ok(h);
+    textures.use(h.id);
+    textures.executed();
+  }
+
+  assert.ok(textures.count <= 8, `${textures.count} textures`);
+});

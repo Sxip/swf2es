@@ -14,9 +14,25 @@ transform, concatenated from the stage down, in its row, and its
 programs apply it to the straight colour of each vertex or texel, so the
 geometries a character's instances, a font's text and instances in step
 share draw under any transform unchanged (`shared-colors`). A glyph's
-colour goes into its row too. A gradient there is
-transformed pixel by pixel, which clamps after the ramp where Flash clamps
-its stops, so the two part only where a transformed stop is clamped.
+colour goes into its row too. A gradient's row would transform it pixel
+by pixel, clamping after the ramp where Flash clamps its stops: the two
+agree but where a transformed stop is clamped, where a fade by an alpha
+offset of -128 would flatten the fainter half of a gradient to nothing,
+and a brightness offset its brighter half to white; and spanned in linear
+light, where the colour changes at all, by up to 18 a channel. There the
+part is so drawn from a ramp of its stops transformed, kept by the
+transform as by the region, in a row of its own with no colour
+(`gradient-color-transforms`: linear and radial fills, a gradient line,
+cached, an ancestor's transform, and an alpha mask's own alpha offset,
+which drew nothing before). A fill shared by many instances, as a
+character's or `Graphics.copyFrom`'s is, may so keep a ramp for each
+transform: past eight a fill, the least lately drawn are let go of, but
+never one a draw not yet executed names (`Registry.usedSinceDrawn`, which
+frames and BitmapData.draw's passes end), whose id a texture added after
+would take, nor one the last frame drew, whose draws its spans copy
+(`gradient-color-transform-copies`). BitmapData.draw run on a hidden page,
+drawing no frames, so keeps eight. Linear light is
+`gradient-linear-color-transforms`.
 
 A filtered object is the exception: adl colours the bitmap its filters
 make, the glow and the shadow too, not what they are run on. Its
@@ -184,12 +200,15 @@ the offset's size both ways. At high qualities the rect is less than the
 passes' reach, and cuts what they spread. A blur is a box of fractional width, its end pixels weighted by their
 part, run along x and then y `quality` times, each value truncated to
 8 bits. A glow's alpha is that blur of the source's alpha (of 255 less
-it, for an inner one), truncated, times strength to 255 and alpha, over
-or under the source as the display's are; inner, the source keeps its
-alpha and the glow lies on its straight colour, the glow's colour times
-that alpha in 255ths and the source's times what is left in 256ths,
-truncated, premultiplied again rounding, and knocked out the glow's
-alpha is times the source's, rounded; a shadow samples it from its
+it, for an inner one), truncated, times strength to 255, truncated, and
+alpha, rounded, over or under the source as the display's are; inner,
+the source keeps its alpha and the glow lies on its straight colour by
+its own alpha, not that times the source's, the glow's colour times that
+alpha in 255ths rounded and the source's times what is left in 256ths
+truncated, premultiplied again rounding, so that a full glow over a
+half-transparent source is the glow's colour alone
+(`inner-glow-transparent`); knocked out the glow's alpha is times the
+source's, rounded; a shadow samples it from its
 offset between pixels, linearly with weights in 256ths. A colour matrix
 maps straight colour, rounded, the pixels about what the source has
 premultiplied truncated and the rest of the rect the map of a
@@ -290,8 +309,10 @@ much of them it covers, run `quality` times each way and truncated to 8
 bits each time, so that blur 2.5 weighs 0.3, 0.4 and 0.3, and the filter
 reaches quality × blur / 2 pixels out. A glow is the object's alpha so
 blurred, times strength (clamped to 1) and alpha, in its colour, drawn
-behind the object, or, inner, one less that inside it over the object;
-knocked out, the object is left out. A drop shadow is a glow from
+behind the object, or, inner, one less that inside it over the object,
+times its alpha, and the object's colour under it times one less the
+glow's own alpha, not that times the object's; knocked out, the object
+is left out. A drop shadow is a glow from
 distance × (cos, sin) of its angle back, and with `hideObject` drawn
 alone. A bevel is the object's alpha so blurred, read at its offset on
 and back, as applyFilter has it, each pixel evaluated once at its centre;

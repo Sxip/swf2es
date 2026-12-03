@@ -40,6 +40,7 @@ import { concatColorInto, IDENTITY_COLOR, sameColor } from "../display/color.js"
 import { Container } from "../display/container.js";
 import { blendsBelow, CLEAN, type DisplayObject } from "../display/displayobject.js";
 import { concat, invert, shifted } from "../display/geometry.js";
+import { transformsStops } from "../display/gradients.js";
 import { bitmapScale, drawnRect, outsideMaskMap, placeQuad } from "../display/plane.js";
 import { type Slice, sliceDrawn, sliceLayers } from "../display/scale9.js";
 import { cached, framePassed, ShapeObject } from "../display/shapeobject.js";
@@ -70,7 +71,7 @@ import { Paints, paintSampler } from "./paints.js";
 import { Parts } from "./parts.js";
 import { Planes, planeUnchanged } from "./planes.js";
 import { bindCanvasPointer } from "./pointer.js";
-import { unsupported } from "./shapes.js";
+import { type PartPaint, unsupported } from "./shapes.js";
 import { type Context, clean, type ObjectSpan, Spans } from "./spans.js";
 import { StaleShapes } from "./stale-shapes.js";
 import {
@@ -1026,6 +1027,10 @@ export class RenderView implements Drawer {
     let lineBy: number[] | null = null;
     let row = -1;
     let lineRow = -1;
+    // Its rows in no colour, for gradients that take the colour transform into their stops.
+    let plainRow = -1;
+    let plainLineRow = -1;
+    let plainStretchRow = -1;
     // Lines that scale both ways, stroked through the transform's settled stretch, which every
     // angle and instance shares (display/stretch.ts), and placed by the rest of it.
     let stretch: Linear | null | undefined;
@@ -1073,14 +1078,19 @@ export class RenderView implements Drawer {
           }
 
           const textured = part.paint !== null || part.mesh !== null;
-          const texture = textured ? this.paints.paintTexture(part) : null;
+          const stopColor = this.stopColor(part, color);
+          const texture = textured ? this.paints.paintTexture(part, stopColor) : null;
           // Its bitmap still to come, which no flag will tell of.
           if (textured && !texture) {
             this.unkept++;
             continue;
           }
 
-          if (row < 0) {
+          if (stopColor) {
+            if (plainRow < 0) {
+              plainRow = this.rows.addPlaced(this.places, at + 6, null);
+            }
+          } else if (row < 0) {
             row = this.rows.addPlaced(this.places, at + 6, color);
           }
 
@@ -1090,7 +1100,7 @@ export class RenderView implements Drawer {
 
           this.scene.draw(
             part.handle.id,
-            row,
+            stopColor ? plainRow : row,
             NORMAL,
             texture?.id ?? -1,
             texture ? paintSampler(part, smoothing) : 0,
@@ -1179,10 +1189,17 @@ export class RenderView implements Drawer {
           const { part, handle } = drawnPieces[j];
           // Kept while drawn, even with no texture yet, as a fill's part is.
           this.geometries.use(handle.id);
-          const texture = part.paint ? this.paints.paintTexture(part) : null;
+          const stopColor = this.stopColor(part, color);
+          const texture = part.paint ? this.paints.paintTexture(part, stopColor) : null;
           if (part.paint && !texture) {
             this.unkept++;
             continue;
+          }
+
+          if (stopColor && by && plainStretchRow < 0) {
+            plainStretchRow = this.rows.addPlaced(this.turn, 0, null);
+          } else if (stopColor && !by && plainLineRow < 0) {
+            plainLineRow = this.rows.addTranslated(this.places, at + 6, null);
           }
 
           if (texture) {
@@ -1191,7 +1208,7 @@ export class RenderView implements Drawer {
 
           this.scene.draw(
             handle.id,
-            placed,
+            stopColor ? (by ? plainStretchRow : plainLineRow) : placed,
             NORMAL,
             texture?.id ?? -1,
             texture ? paintSampler(part, smoothing) : 0,
@@ -1763,6 +1780,20 @@ export class RenderView implements Drawer {
     this.walk(o, null, false);
   }
 
+  /**
+   * `color` where a part's paint is a gradient whose stops it must be taken
+   * into, as Flash transforms a gradient's stops and then spans the ramp
+   * between them (transformsStops); else null, the part drawn in it.
+   */
+  private stopColor(part: PartPaint, color: ColorTransform | null): ColorTransform | null {
+    const paint = part.paint;
+    return color &&
+      paint?.type === "gradient" &&
+      transformsStops(paint.stops, paint.linearRgb, color)
+      ? color
+      : null;
+  }
+
   /** `parent` and `child` concatenated into depth `depth`'s colour slot, made once and kept. */
   private concatAt(depth: number, parent: ColorTransform, child: ColorTransform): ColorTransform {
     let slot = this.colorSlots[depth];
@@ -2235,6 +2266,8 @@ export class RenderView implements Drawer {
     } finally {
       allowResets(true);
       this.restorePass(stage);
+      // What the pass named is drawn: none of it is named by a draw to come (usedSinceDrawn).
+      this.textures.executed();
     }
   }
 
