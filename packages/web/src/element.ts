@@ -666,6 +666,12 @@ export class Swf2esPlayerElement extends ElementBase {
       }
 
       const swf = readSwf(bytes);
+      // The module cache's database opens while the compiler and the
+      // libraries load: open by the first read, or, hanging, a miss.
+      if (isAs3(swf)) {
+        moduleCacheOptions();
+      }
+
       // A SWF that names what only AIR has plays as an AIR application, as
       // adl would run it, rather than fail as Flash Player's plugin does.
       if (!session.air && !configuration().air && isAs3(swf) && namesAir(swf)) {

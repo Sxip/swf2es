@@ -106,10 +106,13 @@ export interface Configuration {
   relativeUrls?: RelativeUrls;
   /**
    * Whether the modules the compiler writes are kept in IndexedDB for the
-   * page's next visit, which then links them without compiling: off by
-   * default, as a first visit is some 9% slower for the writes.
+   * page's next visit, which then reads them rather than compiling them:
+   * on by default, in at most 64 MB, the least recently used going first.
+   * `{ maxBytes }` keeps them in another size; false keeps none, for a
+   * page whose storage or consent policy wants that. A browser that keeps
+   * no site data, or a database that fails or is slow to open, is no cache.
    */
-  cache?: boolean;
+  cache?: boolean | { maxBytes?: number };
   /**
    * The API version the SWFs the element plays next run at, where an
    * element has no `apiversion` attribute: "latest", the default, sees
@@ -328,14 +331,37 @@ export function socketHost(): SocketHost | undefined {
   };
 }
 
-/** What Scripting is given for `cache`: one IndexedDB module cache, shared by every player on the page. */
+/**
+ * The module cache's size where `cache` gives none: less than the 256 MB
+ * of indexedDbModuleCache's own default, as it fills a visitor's browser
+ * unasked; a large application's main module is some 16 MB.
+ */
+const CACHE_BYTES = 64 * 1024 * 1024;
+
+/**
+ * What Scripting is given for `cache`: one IndexedDB module cache, shared
+ * by every player on the page, which starts opening its database when
+ * first asked for.
+ */
 export function moduleCacheOptions(): { moduleCache?: ModuleCache } {
-  if (!config.cache || typeof indexedDB === "undefined") {
+  const cache = config.cache ?? true;
+  if (cache === false || !hasIndexedDb()) {
     return {};
   }
 
-  moduleCache ??= indexedDbModuleCache();
+  moduleCache ??= indexedDbModuleCache({
+    maxBytes: (typeof cache === "object" ? cache.maxBytes : undefined) ?? CACHE_BYTES,
+  });
   return { moduleCache };
+}
+
+/** Whether the page has IndexedDB, which a browser that blocks site data may answer by throwing. */
+function hasIndexedDb(): boolean {
+  try {
+    return typeof indexedDB !== "undefined" && indexedDB !== null;
+  } catch {
+    return false;
+  }
 }
 
 /**

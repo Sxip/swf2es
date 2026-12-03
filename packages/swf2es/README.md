@@ -22,7 +22,9 @@ same URL, so that the page has one copy:
 <script type="module">
   import { configure, watchFlash } from "https://unpkg.com/swf2es@0.1.43";
 
-  configure({ cache: true }); // keep compiled modules in IndexedDB
+  // Compiled modules are kept in IndexedDB for the next visit, 64 MB at
+  // most by default; `cache: false` keeps none.
+  configure({ cache: { maxBytes: 32 * 1024 * 1024 } });
   watchFlash(); // the page's Flash <object> and <embed> tags become players
 </script>
 ```

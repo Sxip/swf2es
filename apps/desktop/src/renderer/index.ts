@@ -24,7 +24,9 @@ const desktop = window.swf2esDesktop;
 let airLaunch: AirLaunch | null = null;
 
 configure({
-  cache: true,
+  // Modules in four times a web page's 64 MB: the app was installed to
+  // play SWFs, large ones among them.
+  cache: { maxBytes: 256 * 1024 * 1024 },
   fileHost: shellFiles(desktop.files),
   sockets: shellSocketHost(desktop.sockets),
   webSockets: shellWebSocketHost(desktop.webSockets),

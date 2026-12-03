@@ -177,11 +177,17 @@ which the desktop app and the site's player set to `"movie"` (above); and
 libraries once, and each player instantiates the compiled module
 and reads the same bytes. A player has a Codegen of its own: Scripting
 resets the compiler it is given, and its domains' numbers are its own,
-so two players on one instance would take each other's over. `cache:
-true` gives every player one IndexedDB module cache
-(`player-hosts/indexeddb`, see [Caching modules](modules.md#caching-modules)); it
-is off by default, as the player's is, a first visit being slower for
-the writes.
+so two players on one instance would take each other's over. `cache`,
+on by default, gives every player one IndexedDB module cache
+(`player-hosts/indexeddb`, see [Caching modules](modules.md#caching-modules)),
+in 64 MB rather than the cache's own 256, as the page fills a visitor's
+browser unasked; `{ maxBytes }` sets another size, which the desktop app
+sets to 256 MB, and `false` keeps none. The element makes it, and so starts
+opening its database, once it has read an AS3 SWF, while codegen.wasm and
+the libraries load. In headless Chrome a first visit loaded no slower for
+it, its writes waiting for the page to be idle, and a repeat visit loaded
+a SWF that only traces in 156 ms rather than 184, and as3pb in 185 rather
+than 254.
 
 ## Workers in the page
 
