@@ -1121,8 +1121,9 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
       throw error;
     }
 
-    // Parts that block the host for little, the rebuild's and catch-up's verifications alike: a
-    // part's time is its garbage's, but for one large method's verification.
+    // Parts that block the host for little, the rebuild's and catch-up's verifications alike, a
+    // long method's verification across parts too: a part's time is about its budget's, but for
+    // linking one large ABC, which a part does whole.
     into.domainRebuildBudget(MOVE_PartBudget);
     move = {
       into,
@@ -2184,8 +2185,11 @@ const IN_PLACE_Live = 4 << 20;
 // The weight of an ABC's byte a revival links again, before its compiles:
 // the compiler's own ABC_Weight (zig/src/avm2/link/domain.zig).
 const REVIVED_Weight = 3;
-/** The garbage a part of a move's rebuild, and of a verification its catch-up replays, makes at most (domainRebuildBudget). */
-const MOVE_PartBudget = 256 << 10;
+/**
+ * The garbage a part of a move's rebuild, and of a verification its catch-up replays, makes at
+ * most (domainRebuildBudget): some 5 ms of verifying. Halving it from 256 KiB cost no time in all.
+ */
+const MOVE_PartBudget = 128 << 10;
 /** The slices compactStep catches a move up in before it goes on past their deadlines (see compactStep). */
 const CATCH_UP_Slices = 32;
 /** How long a slice catches up for at least after CATCH_UP_Slices, from its start, in milliseconds. */
