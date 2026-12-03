@@ -3,6 +3,7 @@
 // codegen.wasm, constructed on the root with the timeline's children in
 // place, its frame scripts run in frame order.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -2410,4 +2411,43 @@ test("an imported SWF that failed to come is fetched again, one that came is not
   assert.equal(swf?.header.version, 10);
   assert.equal(await scripting.imports.read("http://a.test/lib.swf"), swf);
   assert.equal(fetched.length, 2);
+});
+
+test("the main SWF's code, not an import linked before it, is what workers are handed up to", {
+  skip,
+}, async () => {
+  const compile = compiler(out);
+  const library = as3Swf([
+    square(1, 0x3366cc),
+    w.exportAssets([[1, "Box"]]),
+    w.doAbc(compile("ImportedForWorkers", `package { public class Shared {} }`)),
+  ]);
+  const abc = compile(
+    "ImportingWorkerMain",
+    `package {
+      import flash.display.MovieClip;
+      import flash.system.WorkerDomain;
+      public class Main extends MovieClip {
+        public function Main() { trace(WorkerDomain.isSupported); }
+      }
+    }`,
+  );
+  const main = as3Swf([
+    w.importAssets("lib.swf", [[5, "Box"]]),
+    w.doAbc(abc),
+    w.symbolClass([[0, "Main"]]),
+  ]);
+  const { scripting } = await importingVm(
+    { "lib.swf": library },
+    { workerHost: { start: () => assert.fail("no worker is started") } },
+  );
+  const player = new Player(main, scripting);
+  try {
+    await player.start();
+    const handed = scripting.code.handedModules();
+    assert.ok(handed, "nothing is handed");
+    assert.ok(handed.hashes.includes(createHash("sha256").update(abc).digest("hex")));
+  } finally {
+    player.destroy();
+  }
 });
