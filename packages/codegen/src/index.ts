@@ -1407,12 +1407,12 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
       return "none";
     }
   };
-  // Whether the move's next part replays a call that takes long in one:
-  // the add of a large ABC, which parses and links it. A compile's
+  // The length of the ABC whose add the move's next part replays if that
+  // takes long in one call, parsing and linking it, else 0. A compile's
   // verification is replayed a part at a time.
   const longNext = (m: Move) => {
     const entry = m.phase === "catch up" ? m.entries[m.replayed] : undefined;
-    return entry?.kind === "add" && entry.abc.length > LARGE_Add;
+    return entry?.kind === "add" && entry.abc.length > LARGE_Add ? entry.abc.length : 0;
   };
   // What compactStep starts, as compact decides, but that a large domain
   // moves rather than rebuild in place, which would take one call.
@@ -1802,15 +1802,32 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
       }
 
       const start = deadline.timeRemaining();
-      for (let parts = 1; ; parts++) {
+      let read = start;
+      let unchanged = 0;
+      for (;;) {
         const progress = moveUnit(m);
         if (progress !== "moving") {
           return progress;
         }
 
-        // A part that takes long in one call starts a slice of its own,
-        // so that it adds to no other part's time.
-        if (longNext(m)) {
+        // SLICE_Parts bounds a deadline that has stopped telling time, one
+        // that reads the same however many parts it is asked after.
+        // Counting every part instead would cut slices of parts of a few
+        // microseconds, as catch-up replays a compile's log, at a few
+        // milliseconds.
+        const left = deadline.timeRemaining();
+        unchanged = left === read ? unchanged + 1 : 0;
+        read = left;
+        if (unchanged >= SLICE_Parts) {
+          return "moving";
+        }
+
+        // A part that takes long in one call starts a slice of its own, so
+        // that it adds to no other part's time, unless this one has the
+        // time left for it: ending a slice tens of milliseconds early at
+        // each large add left catch-up behind the host's loads.
+        const adding = longNext(m);
+        if (adding > 0 && !(left > adding / ADD_Rate)) {
           return "moving";
         }
 
@@ -1819,12 +1836,7 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
         // That and catch-up's overrun go past the deadline only where it
         // tells the time past it, below 0: an IdleDeadline stops at 0. Not
         // by its falling, as a coarse clock reads the same across short
-        // parts. SLICE_Parts bounds a deadline that never falls further.
-        if (parts >= SLICE_Parts) {
-          return "moving";
-        }
-
-        const left = deadline.timeRemaining();
+        // parts.
         const telling = left < 0;
         const overrun =
           m.phase === "catch up" &&
@@ -2234,13 +2246,18 @@ const CATCH_UP_OverrunLate = 50;
  */
 const REBUILD_Floor = 9;
 /**
- * The parts a slice makes at most, however its deadline reads: far more than the floor and the
- * overrun take, a part being some 0.1 to 5 ms, so that only a deadline that stops telling time,
- * below 0, meets it.
+ * The parts a slice makes at most while its deadline reads the same: more than a coarse clock's
+ * tick holds of the shortest parts, a few microseconds each, so that only a deadline that stops
+ * telling time meets it.
  */
 const SLICE_Parts = 1000;
-/** The length of an ABC whose add, replayed, starts a slice of its own: some 4 ms of parsing and linking. */
+/** The length of an ABC whose add, replayed, starts a slice of its own unless the slice has time left for it: some 4 ms of parsing and linking. */
 const LARGE_Add = 256 << 10;
+/**
+ * The bytes of a large add's ABC a slice reckons a millisecond of its time to replay: half
+ * LARGE_Add's rate, so that one made within a slice still ends before its deadline.
+ */
+const ADD_Rate = LARGE_Add / 4 / 2;
 /** The drops and evictions after a move given up as failed before compactStep starts another. */
 const RETRY_Lettings = 16;
 /** How many SWFs whose blocks or units are compiled codegen holds a copy of at most. */

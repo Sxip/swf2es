@@ -64,6 +64,8 @@ function instrument(t: { mock: { method: typeof import("node:test").mock.method 
     spareCalls: 0,
     /** Calls of a spare's domainRebuildStep. */
     rebuildSteps: 0,
+    /** spareCalls as of a spare's last domainAdd, that call counted. */
+    spareAddAt: 0,
     /** Entries replayed into the newest instance, a move's spare while one is under way. */
     spareReplays: 0,
   };
@@ -110,6 +112,7 @@ function instrument(t: { mock: { method: typeof import("node:test").mock.method 
         raw.domainSplitLength(state.split ?? 0);
         state.loadedAbcs += name === "domainLoadAbc" ? 1 : 0;
         state.spareCalls += n === 0 ? 0 : 1;
+        state.spareAddAt = n !== 0 && name === "domainAdd" ? state.spareCalls : state.spareAddAt;
         const fault = state.fault;
         if (
           fault &&
@@ -522,6 +525,62 @@ test("a deadline that stays below 0 ends a slice at SLICE_Parts parts", async (t
 
   assert.ok(most <= 1000, `${most} parts in a slice`);
 });
+
+test("a deadline that falls by less than a part's time a part is not cut at SLICE_Parts parts", async (t) => {
+  const state = instrument(t);
+  state.budget = 1;
+  const c = await createCodegen(module);
+  const d = { ...setUp(c), made: [] as number[] };
+  await startMove(c);
+  heavy(c, d);
+  let most = 0;
+  let progress = "moving";
+  for (let k = 0; k < 400 && progress === "moving"; k++) {
+    // 20 ms, a microsecond a part, as catch-up replays a compile's log.
+    let reads = 0;
+    const slice = sliced(c, state, { timeRemaining: () => 20 - reads++ / 1000 });
+    progress = slice.progress;
+    most = Math.max(most, slice.parts);
+  }
+
+  assert.equal(progress, "done");
+  assert.ok(most > 1000, `${most} parts in a slice`);
+});
+
+// playerglobal's 266 KB, over LARGE_Add, take some 8 ms of a slice's time (ADD_Rate).
+for (const [given, own] of [
+  [100, false],
+  [5, true],
+] as const) {
+  test(`a large ABC's add, replayed in a slice with ${given} ms, ${own ? "starts" : "shares"} it`, async (t) => {
+    const state = instrument(t);
+    const c = await createCodegen(module);
+    const d = { ...setUp(c), made: [] as number[] };
+    await startMove(c);
+    // An entry before it, so that the add is not the first part of the catch-up's first slice.
+    call(c, d, 1);
+    assert.equal(c.add(playerglobalLibrary, true, d.kept), 0);
+    d.added++;
+    let first: boolean | null = null;
+    let progress = "moving";
+    for (let k = 0; k < 10_000 && progress === "moving"; k++) {
+      const before = state.spareCalls;
+      let reads = 0;
+      progress = sliced(c, state, { timeRemaining: () => given - reads++ / 100 }).progress;
+      if (first === null && state.spareAddAt > before) {
+        first = state.spareAddAt === before + 1;
+      }
+    }
+
+    assert.equal(progress, "done");
+    assert.equal(first, own);
+    const twinned = await createCodegen(module);
+    const e = { ...setUp(twinned), made: [] as number[] };
+    call(twinned, e, 1);
+    assert.equal(twinned.add(playerglobalLibrary, true, e.kept), 0);
+    assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added + 1));
+  });
+}
 
 test("a move's rebuild goes on until REBUILD_Floor into a slice given time, past its deadline", async (t) => {
   const state = instrument(t);
