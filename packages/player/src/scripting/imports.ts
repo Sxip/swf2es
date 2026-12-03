@@ -77,9 +77,14 @@ export class Imports {
 
   /** The SWF at `url`, fetched and read once whatever imports it, AVM1 movies' imports too. */
   read(url: string): Promise<Swf | null> {
-    const kept = this.swfs.get(url)?.deref();
+    const kept = this.swfs.get(url);
+    const swf = kept?.deref();
+    if (swf) {
+      return Promise.resolve(swf);
+    }
+
     if (kept) {
-      return Promise.resolve(kept);
+      this.swfs.delete(url);
     }
 
     let reading = this.reading.get(url);
@@ -193,6 +198,8 @@ export class Imports {
       body: null,
       purpose: "content",
     };
+    // No Loader's close ends it, only the VM's end: its fetch is cut off as
+    // the VM is destroyed (fetchWhile under Scripting's stopped signal).
     const result = await fetch(request, new AbortController().signal).catch(() => null);
     return result?.bytes ? readImported(result.bytes) : null;
   }

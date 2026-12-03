@@ -2451,3 +2451,28 @@ test("the main SWF's code, not an import linked before it, is what workers are h
     player.destroy();
   }
 });
+
+test("an import's fetch under way is cut off as its VM is destroyed", { skip }, async () => {
+  let signal: AbortSignal | null = null;
+  const scripting = new Scripting(await createCodegen(wasm), {
+    print: () => {},
+    url: "http://a.test/main.swf",
+    fetch: (_, given) => {
+      signal = given;
+      return new Promise((_resolve, reject) => {
+        given.addEventListener("abort", () => reject(new Error("aborted")));
+      });
+    },
+  });
+  await scripting.loadLibraries(libraryAbcs(`${out}libraries/`));
+  const player = new Player(as3Swf([w.importAssets("lib.swf", [[5, "Box"]])]), scripting);
+  const started = player.start();
+  for (let i = 0; i < 10 && !signal; i++) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+
+  assert.ok(signal, "the import was not fetched");
+  player.destroy();
+  assert.equal((signal as AbortSignal).aborted, true);
+  assert.equal(await settlesSoon(started.catch(() => {})), true);
+});
