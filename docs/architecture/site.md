@@ -117,7 +117,7 @@ the pages, with Pagefind's index for the search, into
   browser, the renderer, the SWF's header and the last errors: never the
   SWF, nor a local file's name.
 - **No sockets**: a static site has no WebSocket relay. Compiled modules
-  are kept in IndexedDB (`cache: true`).
+  are kept in IndexedDB (`cache`, on by default).
 - **The demos** are built from the repository's sources as the site is:
   `demos/Bounce.as` compiled by ASC in the oracle's image, an AVM1 SWF
   whose actions `tests/avm1-script.ts` writes, and the player benchmark's

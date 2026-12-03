@@ -863,6 +863,59 @@ writeFileSync(`${site}detect.html`, detectPage("", false));
 writeFileSync(`${site}detect-off.html`, detectPage(", { plugin: false }", false));
 writeFileSync(`${site}detect-pinned.html`, detectPage("", true));
 
+// A page whose IndexedDB does not serve, as its query names: an opening that never settles
+// ("hanging"), an open that throws ("refusing") or an indexedDB that does ("blocked"), as where
+// site data is blocked, none ("missing"), or the cache configured off ("off"). cacheRun plays
+// scripted.swf and tells how long it took to load.
+writeFileSync(
+  `${site}cache.html`,
+  `<!doctype html>
+<html>
+<head><meta charset="utf-8">
+<script type="importmap">${JSON.stringify(importMap)}</script>
+<script>
+const mode = new URLSearchParams(location.search).get("idb");
+const denied = () => new DOMException("The user denied permission to access the database.", "SecurityError");
+switch (mode) {
+  case "hanging":
+    IDBFactory.prototype.open = () => ({});
+    break;
+  case "refusing":
+    IDBFactory.prototype.open = () => { throw denied(); };
+    break;
+  case "blocked":
+    Object.defineProperty(window, "indexedDB", { get() { throw denied(); }, configurable: true });
+    break;
+  case "missing":
+    Object.defineProperty(window, "indexedDB", { value: undefined, configurable: true });
+    break;
+}
+</script>
+<script type="module">
+import { configure } from "@swf2es/web";
+if (mode === "off") {
+  configure({ cache: false });
+}
+
+window.cacheRun = async () => {
+  const element = document.createElement("swf2es-player");
+  element.setAttribute("src", "/web-test/scripted.swf");
+  const start = performance.now();
+  document.body.append(element);
+  try {
+    await element.ready;
+  } catch (e) {
+    return { ms: performance.now() - start, played: false, error: String(e) };
+  }
+
+  return { ms: performance.now() - start, played: !!element.player?.scripting, error: null };
+};
+</script>
+</head>
+<body></body>
+</html>`,
+);
+
 type Evaluate = <R>(expression: string) => Promise<{ value?: R; exception: string | null }>;
 type Send = <R>(method: string, params?: object) => Promise<R>;
 
@@ -1270,7 +1323,7 @@ check(
   },
 );
 
-check("with cache, the players keep their modules in IndexedDB", async (evaluate) => {
+check("by default, the players keep their modules in IndexedDB", async (evaluate) => {
   assert.ok((await call<string[]>(evaluate, "databases()")).includes("swf2es-modules"));
 });
 
@@ -4025,6 +4078,65 @@ const detected = await withPage(
   },
 );
 
+// The module cache is on by default, and a page whose IndexedDB does not serve plays as one
+// without it, in its time: an opening that never settles is a miss, not two seconds' wait for it.
+const uncached = await withPage(
+  "cacheRun",
+  async (evaluate, send) => {
+    interface Run {
+      ms: number;
+      played: boolean;
+      error: string | null;
+    }
+
+    const run = async (idb: string): Promise<Run> => {
+      const origin = await call<string>(evaluate, "location.origin");
+      await send("Page.navigate", { url: `${origin}/web-test/cache.html?idb=${idb}` });
+      for (let i = 0; i < 600; i++) {
+        if ((await evaluate<boolean>("typeof cacheRun === 'function'")).value) {
+          return call<Run>(evaluate, "cacheRun()");
+        }
+
+        await new Promise((done) => setTimeout(done, 100));
+      }
+
+      throw new Error(`cache.html?idb=${idb} did not define cacheRun`);
+    };
+    // The first warms the browser's caches; the second is the time to beat.
+    await run("off");
+    const off = await run("off");
+    assert.equal(off.error, null);
+    let failed = 0;
+    for (const idb of ["hanging", "refusing", "blocked", "missing"]) {
+      const name = `a page whose IndexedDB is ${idb} plays in its time without the cache`;
+      try {
+        const r = await run(idb);
+        assert.equal(r.error, null);
+        assert.ok(r.played, "no VM played the SWF");
+        assert.ok(
+          r.ms < off.ms + 1000,
+          `loaded in ${Math.round(r.ms)} ms against ${Math.round(off.ms)} with the cache off`,
+        );
+        console.log(`ok ${name}`);
+      } catch (e) {
+        failed++;
+        console.log(`not ok ${name}\n  ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+
+    return failed;
+  },
+  false,
+  {
+    page: "web-test/cache.html?idb=off",
+    mounts: [
+      ["/web-test/", site],
+      ["/web-src/", here],
+      ["/libraries/", `${out}libraries/`],
+    ],
+  },
+);
+
 let fillFailures = 0;
 let fillReference: Image | null = null;
 // Drawn by the render module; where the page cannot compile it (blocked, a CSP without
@@ -4390,7 +4502,8 @@ for (const [name, src, attributes, unmute] of [
   }
 }
 
-const failed = failures + unisolated + detected + fillFailures + bitmapFailures + unmuteFailures;
+const failed =
+  failures + unisolated + detected + uncached + fillFailures + bitmapFailures + unmuteFailures;
 if (failed > 0) {
   console.log(`${failed} checks failed`);
   process.exitCode = 1;

@@ -173,13 +173,30 @@ cannot be compiled in its place: its entry is deleted, and the load fails.
 
 The IndexedDB cache keeps each module's size and last use in a store of
 their own, so that eviction, of the least recently used once the modules
-pass `maxBytes` (256 MiB by default, counted as UTF-16), reads no module.
-It writes a module once the page is idle: a write that a load's next read
+pass `maxBytes` (256 MiB by default, 64 MiB as `@swf2es/web` makes it,
+counted as UTF-16), reads no module. It writes a module once the page is
+idle, or, where it cannot tell (Safari has no `requestIdleCallback`), a
+second after the last get or put: a write that a load's next read
 waited behind took that read from 4 to 45 ms. A get that cannot mark its
 module used still returns it. A later version opened in another tab
 closes its connection, and the next call opens it again; `close` lets a
-host do the same. A database that did not open within `openTimeout`, or
+host do the same, and so does a connection the browser closes, as Safari
+may a page's in the background or as the site's data is cleared. A
+database that did not open within `openTimeout`, or
 failed to, is done without for `retryAfter` (30 s), then tried again.
+
+The cache starts opening its database as it is made, which `@swf2es/web`
+does once it has read a SWF that needs the VM, and a get waits for the
+opening only until `readWait` (50 ms) after it began: one later than that, while the
+database is still opening, is a miss, so that a database whose opening
+never settles, as some browsers' bugs have left one, holds no load back by
+more, and in practice by nothing, its opening having had the time codegen
+and the libraries took to load. A database being made, as on a page's
+first visit, holds nothing, and a get waits for none. A put waits for
+`openTimeout`. In headless Chrome a repeat visit's database opened in 4 to
+6 ms, some 10 ms before the first get; a first visit's took about 31 ms to
+make. An IndexedDB missing, or whose `open` throws, as a page that may keep
+no site data has it, is a miss at once.
 
 Measured in headless Chrome on a large real-world SWF (one ABC of 1.2 MB,
 a module of 8.17 million characters), medians of seven runs, to its first
