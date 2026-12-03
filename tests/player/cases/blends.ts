@@ -1325,8 +1325,8 @@ export const blendCases: PlayerCase[] = [
     tolerance: 3,
     maxOutliers: 0,
     gap:
-      "a glow's clear edge and the gap between a cached clip's fills read as the invert left " +
-      "them, and edges between pixels or turned, which adl draws otherwise even in a normal clip",
+      "the gap between a cached clip's fills read as the invert left it, and edges between " +
+      "pixels or turned, which adl draws otherwise even in a normal clip",
   },
   {
     name: "blend-fresh-stack-gap",

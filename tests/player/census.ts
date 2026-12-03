@@ -22,6 +22,7 @@ import {
   HOLD_POP,
   HOLD_PUSH,
   LAYER,
+  LAYER_FILTERED,
   LAYER_POP,
   LAYER_PUSH,
   MIRROR,
@@ -181,7 +182,7 @@ function commandLabels(input: CensusInput, counts: Counts): string[] {
         labels.push("mask ends");
         break;
       case LAYER_PUSH: {
-        const filtered = ops[at + 2] === 1;
+        const filtered = (ops[at + 2] & LAYER_FILTERED) !== 0;
         open.push(filtered);
         labels.push(
           input.direct.has(k)
@@ -314,7 +315,7 @@ function blendLayers(
         const from = ops[at + 1];
         note(`L${params[from + 2]}x${params[from + 3]}`);
         stack.push({
-          filtered: ops[at + 2] === 1,
+          filtered: (ops[at + 2] & LAYER_FILTERED) !== 0,
           refiltered: false,
           direct: input.direct.has(k),
           area: params[from + 2] * params[from + 3],

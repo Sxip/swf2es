@@ -26,16 +26,21 @@ import {
   KERNEL,
   Keeps,
   LAYER_END,
+  LAYER_FILTERED,
   LAYER_POP,
   LAYER_PUSH,
+  LAYER_SOLID,
   MASK_BEGIN,
   MASK_POP,
   MASK_USE,
   MULTIPLY,
   measureLayers,
+  modeWithBelow,
+  NO_WHOLE,
   NORMAL,
   operandBelow,
   operandMode,
+  operandSolid,
   plan,
   ROW_FLOATS,
   Rows,
@@ -1074,4 +1079,65 @@ test("a whole layer covers Flash's bitmap of its object in stage pixels, kept un
   filteredRect(area, 0, 0, target, out, 0, WHOLE_ALIASED, objects);
   assert.deepEqual([...objects], [-12, 6, 72, 18]);
   assert.deepEqual(wholeBitmap(0.5, 0.5, 2, 2, WHOLE_SMOOTH), [0, 0, 3, 3]);
+});
+
+test("a solid layer covers the stage pixels its object's edges lie on, padded", () => {
+  const out = new Int32Array(4);
+  // 4 samples a stage pixel each way, as a capture draws.
+  const target = { width: 400, height: 400, scale: 4, resolution: 4 };
+  // From 15.3 to 25.3 stage pixels across, 15.6 to 25.6 down, padded 3: 12 to 28 and 12 to 28,
+  // where a layer not solid runs out to the samples the edges lie on, 12.25 to 28.5 and 12.5 to
+  // 28.75.
+  const area = Float64Array.of(15.3 * 4, 15.6 * 4, 25.3 * 4, 25.6 * 4);
+  filteredRect(area, 0, 3, target, out, 0, NO_WHOLE, null, true);
+  assert.deepEqual([...out], [48, 48, 64, 64]);
+  filteredRect(area, 0, 3, target, out, 0);
+  assert.deepEqual([...out], [49, 50, 65, 65]);
+  // On whole pixels, as not solid.
+  filteredRect(Float64Array.of(40, 40, 80, 80), 0, 3, target, out, 0, NO_WHOLE, null, true);
+  assert.deepEqual([...out], [28, 28, 64, 64]);
+});
+
+test("a solid layer says so on its push, a kept or held one in its mode operand", () => {
+  const geometries = new Geometries();
+  const rows = new Rows();
+  const at = rows.add(1, 0, 0, 1, 0, 0, null);
+  const square = spanning(geometries, 4, 4, 24, 24);
+  const target = { width: 200, height: 200, scale: 1, resolution: 1 };
+  /**
+   * The ops of a frame of filtered layers padded 2, solid or not, in alpha
+   * mode: one being kept, drawn in place, one held, and a kept output.
+   */
+  const planned = (solid: boolean): number[][] => {
+    const scene = new SceneList();
+    for (const keep of [1, -1]) {
+      const layer = scene.layerBegin(0, keep);
+      scene.draw(square, at, 0);
+      scene.padLayer(layer, 2, solid);
+      scene.layerEnd(ALPHA, -1, 0);
+    }
+
+    scene.keptLayer(0, ALPHA, -1, 40, 4, 20, 20, solid);
+    measureLayers(scene, rows, geometries, target);
+    const commands = new Commands();
+    plan(scene, 0xffffffff, commands);
+    return ops(commands);
+  };
+
+  for (const solid of [false, true]) {
+    const planOps = planned(solid);
+    const push = planOps.find(([op]) => op === LAYER_PUSH);
+    assert.ok(push);
+    assert.equal(push[2], LAYER_FILTERED | (solid ? LAYER_SOLID : 0));
+    for (const operation of [HELD, COMPOSITE]) {
+      const composite = planOps.find(([op]) => op === operation);
+      assert.ok(composite);
+      assert.equal(operandMode(composite[2]), ALPHA);
+      assert.equal(operandSolid(composite[2]), solid);
+      assert.equal(operandBelow(composite[2]), 0);
+    }
+  }
+
+  assert.equal(operandBelow(modeWithBelow(NORMAL, BELOW_INVERTED, true)), BELOW_INVERTED);
+  assert.equal(operandMode(modeWithBelow(SCREEN, BELOW_INVERTED, true)), SCREEN);
 });

@@ -6,8 +6,10 @@ import {
   HELD,
   HOLD_POP,
   HOLD_PUSH,
+  LAYER_FILTERED,
   LAYER_POP,
   LAYER_PUSH,
+  LAYER_SOLID,
   modeWithBelow,
   RUN,
   STENCIL_POP,
@@ -139,7 +141,11 @@ function emit(scene: SceneList, from: number, to: number, out: Commands, stage: 
           out.push(
             HELD,
             heldAt[i],
-            modeWithBelow(scene.geometry[end], scene.below[scene.geometry[i]]),
+            modeWithBelow(
+              scene.geometry[end],
+              scene.below[scene.geometry[i]],
+              scene.solids[scene.geometry[i]] === 1,
+            ),
             scene.row[end],
           );
           if (stage) {
@@ -162,7 +168,11 @@ function emit(scene: SceneList, from: number, to: number, out: Commands, stage: 
         out.push(
           LAYER_PUSH,
           layerParams(out, scene, scene.geometry[i]),
-          scene.pads[scene.geometry[i]] >= 0 ? 1 : scene.groups[scene.geometry[i]] ? 2 : 0,
+          scene.pads[scene.geometry[i]] >= 0
+            ? LAYER_FILTERED | (scene.solids[scene.geometry[i]] ? LAYER_SOLID : 0)
+            : scene.groups[scene.geometry[i]]
+              ? 2
+              : 0,
           scene.fresh[scene.geometry[i]] | (scene.below[scene.geometry[i]] << 1),
         );
         break;
@@ -184,7 +194,11 @@ function emit(scene: SceneList, from: number, to: number, out: Commands, stage: 
           out.push(
             COMPOSITE,
             out.param5(r[at], r[at + 1], r[at + 2], r[at + 3], scene.texture[i]),
-            modeWithBelow(scene.blend[i], scene.below[scene.geometry[i]]),
+            modeWithBelow(
+              scene.blend[i],
+              scene.below[scene.geometry[i]],
+              scene.solids[scene.geometry[i]] === 1,
+            ),
             scene.row[i],
           );
           noteClearing(out, scene.blend[i]);

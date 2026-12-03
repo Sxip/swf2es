@@ -55,6 +55,8 @@ export interface KeptOutput {
   x: number;
   y: number;
   pad: number;
+  /** Whether its layer was the bitmap of its filters (SceneList.solids). */
+  solid: boolean;
   area: Float64Array;
   rect: Int32Array;
 }
@@ -152,6 +154,7 @@ export class FilterLayers {
         x: 0,
         y: 0,
         pad: 0,
+        solid: false,
         area: new Float64Array(4),
         rect: new Int32Array(4),
       };
@@ -188,7 +191,7 @@ export class FilterLayers {
       moved[2] = k.area[2] + x - k.x;
       moved[3] = k.area[3] + y - k.y;
       const rect = this.keptRect;
-      filteredRect(moved, 0, k.pad, target, rect, 0, whole);
+      filteredRect(moved, 0, k.pad, target, rect, 0, whole, null, k.solid);
       same =
         rect[2] === k.rect[2] &&
         rect[3] === k.rect[3] &&

@@ -699,4 +699,29 @@ export const filterCases: PlayerCase[] = [
     tolerance: 8,
     maxOutliers: 60,
   },
+  {
+    // The clear pixels of the bitmap adl draws a display object's filters into, cleared by a child
+    // in alpha mode and read through over an inverted shape (scripts/FilterBitmapClear.as).
+    name: "filter-bitmap-clear",
+    swf: (abc) => bare(abc, 4, "FilterBitmapClear", 280, 200),
+    script: "FilterBitmapClear",
+    frames: 4,
+    capture: [1, 4],
+    tolerance: 3,
+    maxOutliers: 0,
+  },
+  {
+    // The same between pixels, as a SWF of 5 frames has it.
+    name: "filter-bitmap-clear-fractional",
+    swf: (abc) => bare(abc, 5, "FilterBitmapClear", 280, 120),
+    script: "FilterBitmapClear",
+    frames: 4,
+    capture: [1, 4],
+    tolerance: 3,
+    maxOutliers: 0,
+    gap:
+      "adl leaves out the pixels a filtered object's right and bottom edges only enter before it " +
+      "filters it, its bitmap running from the pixel its left edge lies on to the one its right " +
+      "edge lies on, where swf2es filters them, though its bitmap is as wide as adl's",
+  },
 ];

@@ -300,6 +300,7 @@ export function measureLayers(
           layer * 4,
           scene.wholes[layer],
           scene.objects,
+          scene.solids[layer] === 1,
         );
         areas.top = n - 4;
         const r = scene.layers;
@@ -351,7 +352,11 @@ export function measureLayers(
  * padded; nothing where it has no size then; its edges snapped to the
  * pixels they lie on. Into `out` from `to`: x, y, width, height, of no
  * size for nothing. A whole layer's object, uncut, goes into `objects` at
- * `to` too (SceneList.objects).
+ * `to` too (SceneList.objects). The bitmap of a display object's filters
+ * (`solid`, SceneList.solids) runs from the stage pixel its object's left
+ * edge lies on to the one its right edge lies on, as adl's does, which
+ * leaves out a pixel the right edge only enters: the padding, a pixel at
+ * least, covers it.
  */
 export function filteredRect(
   area: ArrayLike<number>,
@@ -362,6 +367,7 @@ export function filteredRect(
   to: number,
   whole = NO_WHOLE,
   objects: Float64Array | null = null,
+  solid = false,
 ): void {
   const res = target.resolution;
   let x0 = area[at] / res;
@@ -402,6 +408,13 @@ export function filteredRect(
     y0 = Math.max(oy0, 0) / res - pad;
     x1 = Math.min(ox1, target.width) / res + pad;
     y1 = Math.min(oy1, target.height) / res + pad;
+  } else if (solid) {
+    // On the stage pixels its edges lie on, whatever the stage's scale; cut to the target only after.
+    const k = target.scale;
+    x0 = Math.max(Math.floor(area[at] / k + TEXEL_SNAP) * k, 0) / res - pad;
+    y0 = Math.max(Math.floor(area[at + 1] / k + TEXEL_SNAP) * k, 0) / res - pad;
+    x1 = Math.min(Math.floor(area[at + 2] / k + TEXEL_SNAP) * k, target.width) / res + pad;
+    y1 = Math.min(Math.floor(area[at + 3] / k + TEXEL_SNAP) * k, target.height) / res + pad;
   } else {
     // Each edge moved in alone, as Bounds.fitBounds does: an area off the target turns inside out,
     // and its padding may yet give it a size.

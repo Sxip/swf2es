@@ -940,7 +940,16 @@ export class RenderView implements Drawer {
       if (output?.reused) {
         const k = output.handle as KeepHandle;
         const rect = this.filterLayers.keptRect;
-        this.scene.keptLayer(k.id, inner, layerRow, rect[0], rect[1], rect[2], rect[3]);
+        this.scene.keptLayer(
+          k.id,
+          inner,
+          layerRow,
+          rect[0],
+          rect[1],
+          rect[2],
+          rect[3],
+          output.solid,
+        );
         this.keeps.use(k.id);
         hidden = true;
       } else {
@@ -1461,10 +1470,11 @@ export class RenderView implements Drawer {
         this.drawRoot !== null,
         this.textureLimit,
       );
-      this.scene.padLayer(layer, fitted.padding);
+      this.scene.padLayer(layer, fitted.padding, fitted.solid);
       this.scene.layerEnd(inner, layerRow, this.filterLayers.chainOf(fitted, this.filters));
       if (output) {
         output.pad = fitted.padding;
+        output.solid = fitted.solid;
         this.filterLayers.ranLayer(output, layer);
       }
     }

@@ -578,10 +578,17 @@ const layerColor = (row: string) => `  if (${row} >= 0 && front.a > 0.0) {
 export const FRESH = 64;
 
 /**
+ * Added to a composite's uMode where the layer is the bitmap of its
+ * filters (SceneList.solids), whose clear pixels BLEND_FRONT draws as it
+ * draws the rest.
+ */
+export const SOLID_FRONT = 128;
+
+/**
  * What a blend program's uMode has, times this, for how it reads what is
  * below it in a layer drawn for its blend mode alone (SceneList.below).
  */
-export const BELOW_STEP = 128;
+export const BELOW_STEP = 256;
 
 /** A composited layer's pixel, `front`, coloured by its row's colour transform where it has one (uRow not -1). */
 export const LAYER_COLOR = layerColor("uRow");
@@ -608,10 +615,14 @@ export const LAYER_COLOR = layerColor("uRow");
  * where it can (uMode / BELOW_STEP, SceneList.below): an invert's as white,
  * a subtract's as black, an erase's or alpha's as clear, at its alpha, in
  * any mode, normal too, for which GL's blending cannot read it. Where
- * `front` is clear the pixel keeps what it holds.
+ * `front` is clear the pixel keeps what it holds, and alpha leaves it be,
+ * as Flash draws a shape, but not where `front` is the bitmap of a display
+ * object's filters (SOLID_FRONT added to uMode): adl draws that bitmap's
+ * clear pixels as it does the rest.
  */
 const BLEND_FRONT = `  int mode = uMode & ${FRESH - 1};
   bool fresh = (uMode & ${FRESH}) != 0;
+  bool solid = (uMode & ${SOLID_FRONT}) != 0;
   int below = uMode / ${BELOW_STEP};
   if (below == 0 && (mode == ${NORMAL} || mode == ${LAYER} || mode == ${SCREEN} || mode == ${ADD})) {
     finalColor = front;
@@ -624,7 +635,7 @@ const BLEND_FRONT = `  int mode = uMode & ${FRESH - 1};
     return;
   }
 
-  if (below != 0 && front.a == 0.0) {
+  if (below != 0 && front.a == 0.0 && !solid) {
     finalColor = back;
     return;
   }
@@ -663,7 +674,7 @@ const BLEND_FRONT = `  int mode = uMode & ${FRESH - 1};
       );
       return;
     case ${ALPHA}:
-      finalColor = drawn(front.a > 0.0 ? back * front.a : back, fresh);
+      finalColor = drawn(front.a > 0.0 || solid ? back * front.a : back, fresh);
       return;
     case ${ERASE}:
       finalColor = drawn(back * (1.0 - front.a), fresh);

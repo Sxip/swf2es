@@ -211,6 +211,14 @@ export class SceneList {
    */
   below = new Uint8Array(16);
   /**
+   * Whether each filtered layer, or kept output, covers the bitmap Flash
+   * draws its object's filters into, as their padding is that bitmap's on
+   * every side: its clear pixels are then that bitmap's, which an alpha
+   * blend clears what is below by and a blend over a fresh layer reads it
+   * through (programs.ts, BLEND_FRONT), as it does a pixel it draws.
+   */
+  solids = new Uint8Array(16);
+  /**
    * Each whole layer's object, Flash's bitmap of it, uncut by the target:
    * x, y, width and height in target pixels, as measureLayers finds it.
    */
@@ -332,7 +340,8 @@ export class SceneList {
 
   /**
    * Kept output `keep` composited again over the rectangle x y width height
-   * of the target, in blend mode `mode`, coloured by `row`.
+   * of the target, in blend mode `mode`, coloured by `row`, the bitmap of
+   * its filters where `solid` (solids).
    */
   keptLayer(
     keep: number,
@@ -342,8 +351,10 @@ export class SceneList {
     y: number,
     width: number,
     height: number,
+    solid = false,
   ): void {
     const layer = this.newLayer(-1, keep);
+    this.solids[layer] = solid ? 1 : 0;
     this.layerRect(layer, x, y, width, height);
     this.push(KEPT, layer, row, mode, keep, 0);
   }
@@ -357,6 +368,7 @@ export class SceneList {
       this.groups = grow(this.groups);
       this.fresh = grow(this.fresh);
       this.below = grow(this.below);
+      this.solids = grow(this.solids);
       const objects = new Float64Array(this.objects.length * 2);
       objects.set(this.objects);
       this.objects = objects;
@@ -372,15 +384,21 @@ export class SceneList {
     this.groups[layer] = 0;
     this.fresh[layer] = 0;
     this.below[layer] = 0;
+    this.solids[layer] = 0;
     this.keeps[layer] = keep;
     this.parents[layer] = this.open.at(-1) ?? -1;
     this.layerRect(layer, 0, 0, 0, 0);
     return layer;
   }
 
-  /** Filtered layer `layer` padded by `padding` after all, as its filters were fitted once it was drawn. */
-  padLayer(layer: number, padding: number): void {
+  /**
+   * Filtered layer `layer` padded by `padding` after all, as its filters
+   * were fitted once it was drawn, the bitmap of its filters where `solid`
+   * (solids).
+   */
+  padLayer(layer: number, padding: number, solid = false): void {
     this.pads[layer] = padding;
+    this.solids[layer] = solid ? 1 : 0;
   }
 
   /** The layer begun last ended: filtered by `chain` (or -1), composited in `mode`, coloured by `row`. */
