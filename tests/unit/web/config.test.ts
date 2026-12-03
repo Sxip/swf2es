@@ -110,7 +110,7 @@ test("the module cache is on by default in 64 MiB, and takes the size it is give
     ] as const) {
       const config = await freshConfig(copy);
       config.configure({ cache });
-      const made = config.moduleCacheOptions().moduleCache as { maxBytes: number } | undefined;
+      const made = config.moduleCacheOptions(true).moduleCache as { maxBytes: number } | undefined;
       sizes.push(made === undefined ? false : made.maxBytes);
     }
 
@@ -119,7 +119,38 @@ test("the module cache is on by default in 64 MiB, and takes the size it is give
 
     // None where the page has no IndexedDB.
     delete global.indexedDB;
-    assert.equal((await freshConfig("none")).moduleCacheOptions().moduleCache, undefined);
+    assert.equal((await freshConfig("none")).moduleCacheOptions(true).moduleCache, undefined);
+  } finally {
+    delete global.indexedDB;
+  }
+});
+
+test("a player whose element opts out gets no cache, and opens no database for it", async () => {
+  const global = globalThis as { indexedDB?: unknown };
+  let opens = 0;
+  global.indexedDB = {
+    open: () => {
+      opens++;
+      return {};
+    },
+  };
+  try {
+    const config = await freshConfig("opted-out");
+    assert.equal(config.moduleCacheOptions(false).moduleCache, undefined);
+    assert.equal(opens, 0);
+
+    // The page's other players share one cache, which the opted-out one never saw.
+    const shared = config.moduleCacheOptions(true).moduleCache;
+    assert.ok(shared);
+    assert.equal(config.moduleCacheOptions(true).moduleCache, shared);
+    assert.equal(config.moduleCacheOptions(false).moduleCache, undefined);
+    assert.equal(opens, 1);
+
+    // The page's false holds whatever the element says.
+    const off = await freshConfig("page-off");
+    off.configure({ cache: false });
+    assert.equal(off.moduleCacheOptions(true).moduleCache, undefined);
+    assert.equal(opens, 1);
   } finally {
     delete global.indexedDB;
   }

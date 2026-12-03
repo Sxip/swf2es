@@ -4,7 +4,8 @@
 // boots and draws, that the tags' parameters carry over, ExternalInterface
 // both ways and its allowScriptAccess="never", that two players share one
 // compile of codegen.wasm and one copy of the libraries and keep their
-// modules in the configured IndexedDB cache, that the element
+// modules in the configured IndexedDB cache, which one with cache="false"
+// neither uses nor makes, that the element
 // follows its size and the device's pixels, and that destroy lets go of
 // everything: 20 elements made and destroyed leave no player, codegen,
 // socket or audio context alive, and the heap no larger than a bound.
@@ -914,6 +915,78 @@ window.cacheRun = async () => {
 </head>
 <body></body>
 </html>`,
+);
+
+// Players in the markup alone, as a page that loads the browser build from one tag has them,
+// with no script to configure them: one that opts out of the module cache by its attribute
+// ("off"), or that one and one that does not ("mixed"). attrRun tells, once they play, which
+// have a cache, how often the page opened a database, and the databases it has.
+const cacheAttributePage = (players: string) => `<!doctype html>
+<html>
+<head><meta charset="utf-8">
+<script type="importmap">${JSON.stringify(importMap)}</script>
+<script>
+window.opens = 0;
+const open = IDBFactory.prototype.open;
+IDBFactory.prototype.open = function (...args) {
+  window.opens++;
+  return open.apply(this, args);
+};
+</script>
+<script type="module">
+import "@swf2es/web";
+
+window.attrRun = async () => {
+  const players = [...document.querySelectorAll("swf2es-player")];
+  await Promise.all(players.map((p) => p.ready));
+  return {
+    players: players.map((p) => ({
+      id: p.id,
+      played: !!p.player?.scripting,
+      cached: !!p.player?.scripting?.moduleCache,
+    })),
+    opens: window.opens,
+    databases: (await indexedDB.databases()).map((d) => d.name),
+  };
+};
+
+// What the cache holds: the modules a player wrote, once the page was idle.
+window.cachedModules = () =>
+  new Promise((resolve) => {
+    const request = indexedDB.open("swf2es-modules");
+    request.onsuccess = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains("entries")) {
+        db.close();
+        resolve(0);
+        return;
+      }
+
+      const count = db.transaction("entries").objectStore("entries").count();
+      count.onsuccess = () => {
+        db.close();
+        resolve(count.result);
+      };
+      count.onerror = () => resolve(-1);
+    };
+    request.onerror = () => resolve(-1);
+  });
+</script>
+</head>
+<body>${players}</body>
+</html>`;
+writeFileSync(
+  `${site}cache-attr-off.html`,
+  cacheAttributePage(
+    `<swf2es-player id="off" cache="false" src="/web-test/scripted.swf"></swf2es-player>`,
+  ),
+);
+writeFileSync(
+  `${site}cache-attr-mixed.html`,
+  cacheAttributePage(
+    `<swf2es-player id="off" cache="false" src="/web-test/scripted.swf"></swf2es-player>
+<swf2es-player id="on" src="/web-test/scripted.swf"></swf2es-player>`,
+  ),
 );
 
 type Evaluate = <R>(expression: string) => Promise<{ value?: R; exception: string | null }>;
@@ -4117,6 +4190,67 @@ const uncached = await withPage(
           r.ms < off.ms + 1000,
           `loaded in ${Math.round(r.ms)} ms against ${Math.round(off.ms)} with the cache off`,
         );
+        console.log(`ok ${name}`);
+      } catch (e) {
+        failed++;
+        console.log(`not ok ${name}\n  ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+
+    interface AttrRun {
+      players: { id: string; played: boolean; cached: boolean }[];
+      opens: number;
+      databases: string[];
+    }
+
+    const attrRun = async (page: string): Promise<AttrRun> => {
+      const origin = await call<string>(evaluate, "location.origin");
+      await send("Page.navigate", { url: `${origin}/web-test/${page}` });
+      for (let i = 0; i < 600; i++) {
+        if ((await evaluate<boolean>("typeof attrRun === 'function'")).value) {
+          return call<AttrRun>(evaluate, "attrRun()");
+        }
+
+        await new Promise((done) => setTimeout(done, 100));
+      }
+
+      throw new Error(`${page} did not define attrRun`);
+    };
+    // Off before mixed, while no page in this profile has made the database.
+    const attributeChecks: [string, () => Promise<void>][] = [
+      [
+        'a player in the markup with cache="false" plays and makes no module cache',
+        async () => {
+          const r = await attrRun("cache-attr-off.html");
+          assert.deepEqual(r.players, [{ id: "off", played: true, cached: false }]);
+          assert.equal(r.opens, 0);
+          assert.ok(!r.databases.includes("swf2es-modules"), `databases: ${r.databases}`);
+        },
+      ],
+      [
+        'beside a player with cache="false", one without keeps its modules in the cache',
+        async () => {
+          const r = await attrRun("cache-attr-mixed.html");
+          assert.deepEqual(r.players, [
+            { id: "off", played: true, cached: false },
+            { id: "on", played: true, cached: true },
+          ]);
+          assert.equal(r.opens, 1);
+          assert.ok(r.databases.includes("swf2es-modules"), `databases: ${r.databases}`);
+          // Written once the page is idle: the libraries' modules at least.
+          let modules = 0;
+          for (let i = 0; i < 100 && modules <= 0; i++) {
+            await new Promise((done) => setTimeout(done, 100));
+            modules = await call<number>(evaluate, "cachedModules()");
+          }
+
+          assert.ok(modules > 0, `the cache holds ${modules} modules`);
+        },
+      ],
+    ];
+    for (const [name, run] of attributeChecks) {
+      try {
+        await run();
         console.log(`ok ${name}`);
       } catch (e) {
         failed++;

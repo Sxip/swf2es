@@ -110,8 +110,10 @@ export interface Configuration {
    * on by default, in at most 64 MiB, the least recently used going first.
    * `{ maxBytes }` keeps them in another size, as a large game's may want
    * (one that is not a positive number is the default); false keeps none,
-   * for a page whose storage or consent policy wants that. A browser that keeps
-   * no site data, or a database that fails or is slow to open, is no cache.
+   * for a page whose storage or consent policy wants that, and holds over
+   * every element; an element's `cache="false"` keeps none for its own SWFs
+   * alone. A browser that keeps no site data, or a database that fails or
+   * is slow to open, is no cache.
    */
   cache?: boolean | { maxBytes?: number };
   /**
@@ -342,11 +344,13 @@ const CACHE_BYTES = 64 * 1024 * 1024;
 /**
  * What Scripting is given for `cache`: one IndexedDB module cache, shared
  * by every player on the page, which starts opening its database when
- * first asked for.
+ * first asked for. A player whose element says no (`allowed` false, its
+ * `cache="false"`) gets none and leaves the database unmade, the others
+ * keeping theirs.
  */
-export function moduleCacheOptions(): { moduleCache?: ModuleCache } {
+export function moduleCacheOptions(allowed: boolean): { moduleCache?: ModuleCache } {
   const cache = config.cache ?? true;
-  if (cache === false || !hasIndexedDb()) {
+  if (!allowed || cache === false || !hasIndexedDb()) {
     return {};
   }
 

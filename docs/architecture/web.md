@@ -11,7 +11,7 @@ Flash read them in `attributes.ts`: `src`,
 `width` and `height` (a number is pixels, as an `<embed>`'s, anything
 else a CSS length), `flashvars`, `scale`, `salign`, `wmode`, `bgcolor`,
 `base`, `allowscriptaccess`, `allownetworking` and `quality`, and
-`workers`, `unmuteprompt` and `relativeurls` of its own ([Workers in the page](#workers-in-the-page)). Its
+`workers`, `unmuteprompt`, `relativeurls` and `cache` of its own ([Workers in the page](#workers-in-the-page)). Its
 JavaScript side is `load(url | ArrayBuffer | Uint8Array)`, which plays a SWF in place of the
 one playing; `ready`, which resolves once the SWF loading plays and
 rejects with what kept it from playing; `destroy()`; and the events
@@ -187,7 +187,16 @@ starts opening its database, once it has read a SWF that needs the VM,
 while codegen.wasm and the libraries load. In headless Chrome a first visit loaded no slower for
 it, its writes waiting for the page to be idle, and a repeat visit loaded
 a SWF that only traces in 156 ms rather than 184, and as3pb in 185 rather
-than 254.
+than 254. An element with `cache="false"` neither makes the cache nor
+gives it to its Scripting (`moduleCacheOptions(false)`), so its SWFs
+neither read nor write it and no database opens on its account, while
+the page's other players share the one theirs made: a page whose players
+are in its markup starts them as the module loads, before its scripts
+could configure them, and a storage or consent policy still needs a way
+out. No value of the attribute overrides a page's `cache: false`. The
+opt-out is per element only: a module script has no `currentScript` to
+carry an attribute on its tag, and a query on its URL would load a second
+copy of the module beside the one the page imports.
 
 ## Workers in the page
 

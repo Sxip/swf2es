@@ -33,7 +33,9 @@ defines the element:
 The module exports what `@swf2es/web` does; import it from the same URL
 to call `configure` or `watchFlash`, so that the page has one copy.
 Players in the markup start as it loads, before such a script runs, so a
-page that configures its players adds them from that script. Until
+page that configures its players adds them from that script; one that
+only keeps them out of the module cache can give each `cache="false"`
+instead ([below](#embed-a-swf-in-a-page)). Until
 1.0 a minor release may break a page, so pin a version: on unpkg at least
 the minor one (`swf2es@0.1` redirects to the newest 0.1 release, whose
 files then load together); on jsDelivr the exact one
@@ -121,7 +123,14 @@ the SWF compiles as on a first visit: a private window, Safari clearing the
 storage of a site not visited for days, third-party storage blocked for a
 page in another site's frame, or a database that fails or is slow to open.
 `cache: false` keeps none, for a site whose storage or consent policy needs
-that.
+that. A page whose players are in its markup, as one that loads the
+browser build from a CDN, may start them before any of its scripts could
+configure them, so `cache="false"` on an element does the same for that
+player alone: it neither reads nor writes the cache, and opens no
+database on its account, while the page's other players share theirs.
+The attribute is read when a movie loads. Only `"false"` means anything:
+`cache="true"` does not turn the cache back on where `configure` set it
+off.
 
 `configure({ libraries: { builtin, playerglobal } })` takes URLs of
 other ABCs to load in place of the shipped ones, each optional: a page
@@ -140,7 +149,8 @@ before enabling it again. Replacing or destroying the player stops its
 tracks, including a permission request that finishes later.
 
 The element also takes `salign`, `wmode`, `bgcolor`, `base`, `quality`,
-`allownetworking` and `relativeurls`. As in Flash's plug-in, relative
+`allownetworking`, `relativeurls` and `cache`
+([above](#embed-a-swf-in-a-page)). As in Flash's plug-in, relative
 URLs resolve against the page, or against `base`, where `base="."` is
 the SWF's directory and any other value is relative to the page. A player page
 that shows SWFs from elsewhere sets `relativeurls="movie"` on the
