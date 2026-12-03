@@ -1290,6 +1290,27 @@ to 56 ms, slices' p99 from 75 to 54. Moved at once (one slice a move),
 floor is linking one large ABC, which a part does whole: some 10 to 13
 ms.
 
+Two of a slice's own ends cut catch-up short where the deadline still
+had time. SLICE_Parts counted every part, and catch-up's parts replaying
+a compile's log take a few microseconds each, so it ended some 100
+catch-up slices a run a few milliseconds in; it now counts only the
+parts across which the deadline reads the same, which only a deadline
+that has stopped telling time reaches. And the replayed add of a large
+ABC ended its slice wherever it came, some 30 ms early on average; it
+now starts a slice of its own only where the slice has less time left
+than half LARGE_Add's rate gives it (ADD_Rate). On the same real content,
+idle slices, one revival every 4 loads, interleaved with v0.1.42: 16
+moves and 7 revivals left to moves in both runs, as v0.1.42's run that
+kept every move within its 4 loads (its other run, 1 slice later, made
+11 and 2); peak memory of both instances 360.7 MB against 358.8 to
+364.7, memory over the loads alike, the largest slice 57 and 62 ms
+against 133 and 179. Before, the moves' slices stopping at their
+deadlines where v0.1.42's ran past them, the move over loads 19 to 22
+took 43 slices rather than 39, so it missed the revival at load 23 and
+the moves that followed every 4 loads (10 to 12 moves, peaks up to 420
+MB). Busy slices as before: 3 moves, 106.4 MB at the end, the largest
+slice 26 ms against v0.1.42's 59 and 62.
+
 **Release mode, decided.** The user's decision after stage 5: the
 release ships in ReleaseSafe. About 180 KB gzipped is fine, so section
 7's bound of twice AssemblyScript's size and its 1.15 bound on compile
