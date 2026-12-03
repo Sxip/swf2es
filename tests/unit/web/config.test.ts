@@ -84,3 +84,43 @@ test("both proxies serve their own sockets, and an embedder's sockets take the p
   assert.equal(socketHost()?.secure, undefined);
   configure({ sockets: undefined, socketProxy: undefined, secureSocketProxy: undefined });
 });
+
+/** A fresh copy of config.js, whose module cache is made once a page. */
+async function freshConfig(
+  copy: string,
+): Promise<typeof import("../../../packages/web/dist/config.js")> {
+  const url = new URL("../../../packages/web/dist/config.js", import.meta.url);
+  url.search = copy;
+  return import(url.href);
+}
+
+test("the module cache is on by default in 64 MiB, and takes the size it is given", async () => {
+  const global = globalThis as { indexedDB?: unknown };
+  // One that never opens: only the size it is made with is asked.
+  global.indexedDB = { open: () => ({}) };
+  try {
+    const sizes: (number | undefined | false)[] = [];
+    for (const [copy, cache] of [
+      ["default", undefined],
+      ["true", true],
+      ["sized", { maxBytes: 300 * 1024 * 1024 }],
+      ["nan", { maxBytes: Number.NaN }],
+      ["zero", { maxBytes: 0 }],
+      ["off", false],
+    ] as const) {
+      const config = await freshConfig(copy);
+      config.configure({ cache });
+      const made = config.moduleCacheOptions().moduleCache as { maxBytes: number } | undefined;
+      sizes.push(made === undefined ? false : made.maxBytes);
+    }
+
+    const mib = 1024 * 1024;
+    assert.deepEqual(sizes, [64 * mib, 64 * mib, 300 * mib, 64 * mib, 64 * mib, false]);
+
+    // None where the page has no IndexedDB.
+    delete global.indexedDB;
+    assert.equal((await freshConfig("none")).moduleCacheOptions().moduleCache, undefined);
+  } finally {
+    delete global.indexedDB;
+  }
+});

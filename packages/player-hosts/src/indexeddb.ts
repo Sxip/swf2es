@@ -8,7 +8,10 @@ import type { CachedModule, ModuleCache } from "@swf2es/player";
 export interface IndexedDbModuleCacheOptions {
   /** The database's name. */
   name?: string;
-  /** About how many bytes the modules may take, as UTF-16; the least recently used go first. */
+  /**
+   * About how many bytes the modules may take, as UTF-16; the least
+   * recently used go first. One that is not a positive number is the default.
+   */
   maxBytes?: number;
   /** The IndexedDB to use: the global one by default. */
   indexedDB?: IDBFactory;
@@ -28,10 +31,14 @@ export interface IndexedDbModuleCacheOptions {
 
 /** A ModuleCache that a host can close, letting go of its database. */
 export interface IndexedDbModuleCache extends ModuleCache {
+  /** About how many bytes the modules may take: maxBytes, or its default. */
+  readonly maxBytes: number;
   /** Close the database; a later get or put opens it again. */
   close(): void;
 }
 
+/** The modules' size where maxBytes gives none. */
+const MAX_BYTES = 256 * 1024 * 1024;
 /**
  * How long, in ms, after its last get or put the cache writes, where the
  * page cannot say it is idle (Safari has no requestIdleCallback): a load's
@@ -67,11 +74,13 @@ export function indexedDbModuleCache(
 ): IndexedDbModuleCache {
   const {
     name = "swf2es-modules",
-    maxBytes = 256 * 1024 * 1024,
     openTimeout = 2000,
     readWait = 50,
     retryAfter = 30_000,
   } = options;
+  // NaN, 0 or less would evict every other module at each put.
+  const maxBytes =
+    options.maxBytes !== undefined && options.maxBytes > 0 ? options.maxBytes : MAX_BYTES;
   // When the last get or put came, for idle where the page cannot tell.
   let used = 0;
   let opened: Promise<IDBDatabase> | null = null;
@@ -136,6 +145,7 @@ export function indexedDbModuleCache(
   database().catch(() => {});
 
   return {
+    maxBytes,
     async get(key) {
       used = Date.now();
       database();

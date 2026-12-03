@@ -107,9 +107,10 @@ export interface Configuration {
   /**
    * Whether the modules the compiler writes are kept in IndexedDB for the
    * page's next visit, which then reads them rather than compiling them:
-   * on by default, in at most 64 MB, the least recently used going first.
-   * `{ maxBytes }` keeps them in another size; false keeps none, for a
-   * page whose storage or consent policy wants that. A browser that keeps
+   * on by default, in at most 64 MiB, the least recently used going first.
+   * `{ maxBytes }` keeps them in another size, as a large game's may want
+   * (one that is not a positive number is the default); false keeps none,
+   * for a page whose storage or consent policy wants that. A browser that keeps
    * no site data, or a database that fails or is slow to open, is no cache.
    */
   cache?: boolean | { maxBytes?: number };
@@ -332,9 +333,9 @@ export function socketHost(): SocketHost | undefined {
 }
 
 /**
- * The module cache's size where `cache` gives none: less than the 256 MB
+ * The module cache's size where `cache` gives none: less than the 256 MiB
  * of indexedDbModuleCache's own default, as it fills a visitor's browser
- * unasked; a large application's main module is some 16 MB.
+ * unasked; a large application's main module is some 16 MiB.
  */
 const CACHE_BYTES = 64 * 1024 * 1024;
 
@@ -349,8 +350,10 @@ export function moduleCacheOptions(): { moduleCache?: ModuleCache } {
     return {};
   }
 
+  const asked = typeof cache === "object" ? cache.maxBytes : undefined;
+  // NaN, 0 or less would evict every other module at each write.
   moduleCache ??= indexedDbModuleCache({
-    maxBytes: (typeof cache === "object" ? cache.maxBytes : undefined) ?? CACHE_BYTES,
+    maxBytes: asked !== undefined && asked > 0 ? asked : CACHE_BYTES,
   });
   return { moduleCache };
 }

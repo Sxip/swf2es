@@ -202,6 +202,17 @@ test("without requestIdleCallback, a put is written once a second has passed wit
   cache.close();
 });
 
+test("maxBytes that is not a positive number is the default", () => {
+  assert.equal(indexedDbModuleCache({ indexedDB: hanging, maxBytes: 1234 }).maxBytes, 1234);
+  for (const maxBytes of [undefined, 0, -1, Number.NaN]) {
+    assert.equal(
+      indexedDbModuleCache({ indexedDB: hanging, maxBytes }).maxBytes,
+      256 * 1024 * 1024,
+      String(maxBytes),
+    );
+  }
+});
+
 test("a database whose opening hangs is a miss after readWait, and a put gives up at openTimeout", async () => {
   const cache = indexedDbModuleCache({ indexedDB: hanging, readWait: 50, openTimeout: 300 });
   const first = await timed(cache.get("a"));
