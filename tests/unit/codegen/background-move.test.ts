@@ -442,7 +442,7 @@ test("a move outrun twice as fast catches up once its slices' overrun grows", as
     progress = slice.progress;
     most = Math.max(most, slice.parts);
     // Four calls a slice, more than slices of CATCH_UP_Overrun replay at first: caught up after
-    // some 420 calls, once the later slices have replayed more than the calls make.
+    // some 410 calls, once the later slices have replayed more than the calls make.
     for (let k = 0; k < 4 && calls < 800; k++) {
       call(c, d, calls++);
     }
