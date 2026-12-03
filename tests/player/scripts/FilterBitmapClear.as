@@ -10,13 +10,21 @@ package
 	// a clip drawn as a layer, a filtered child in alpha mode clears what is
 	// under all of that bitmap, and a child over an inverted shape drawn as
 	// it is reads it as white under all of it. Each cell over grey in alpha
-	// mode, then over an inverted square over black and over white; those
-	// marked changing are drawn again each frame, the rest kept from the
-	// second on. In a SWF of 5 frames the cells are placed between pixels,
-	// where adl's bitmap of their filters runs from the pixel the object's
-	// left edge lies on to the one its right edge lies on, padded.
+	// mode, then over an inverted square over black and over white, then
+	// drawn as it is over white; those marked changing are drawn again each
+	// frame, the rest kept from the second on. In a SWF of 5 frames the
+	// cells are placed between pixels, where adl's bitmap of their filters
+	// starts on the pixel the object's left edge lies on and is as many
+	// pixels wide as the object, rounded up, padded; in one of 6, children
+	// in alpha mode scaled or turned, whose edges adl draws a little apart
+	// from swf2es.
 	public class FilterBitmapClear extends MovieClip
 	{
+		// The cells a SWF of 4, 5 or 6 frames draws.
+		private static const WHOLE:int = 0;
+		private static const FRACTIONAL:int = 1;
+		private static const TURNED:int = 2;
+
 		// The changing cells' children, with their colour and shape.
 		private var _changing:Array = [];
 
@@ -67,9 +75,9 @@ package
 		}
 
 		// A filtered child of a square, or an L where `notched`, at x, y in
-		// its clip, moved by `offset` across and twice that down and scaled
-		// by `scale`; with a child of its own in layer mode where `nested`,
-		// which draws its filters' bitmap in place.
+		// its clip, moved by `offset` across and twice that down, scaled by
+		// `scale` and turned by `rotation`; with a child of its own in layer
+		// mode where `nested`, which draws its filters' bitmap in place.
 		private function filtered(p:Array, color:uint, x:Number, y:Number):Sprite
 		{
 			var s:Sprite = new Sprite();
@@ -90,6 +98,7 @@ package
 			s.x = x + p[4];
 			s.y = y + p[4] * 2;
 			s.scaleX = s.scaleY = p[5];
+			s.rotation = p.length > 8 ? p[8] : 0;
 			return s;
 		}
 
@@ -104,10 +113,20 @@ package
 		}
 
 		// Each cell in alpha mode: kind, blur, quality, notched, offset,
-		// scale, nested, changing.
-		private function clearedCells(fractional:Boolean):Array
+		// scale, nested, changing, and rotation if any. Scaled or turned,
+		// the bitmap is as many pixels wide as the object, rounded up, from
+		// the pixel its left edge lies on.
+		private function clearedCells(set:int):Array
 		{
-			if (fractional)
+			if (set == TURNED)
+			{
+				return [
+						["glow", 4, 1, false, 0, 0.55, false, false],
+						["glow", 4, 1, false, 0, 1, false, false, 30],
+					];
+			}
+
+			if (set == FRACTIONAL)
 			{
 				return [
 						["glow", 4, 1, false, 0.3, 1, false, false],
@@ -140,9 +159,14 @@ package
 		}
 
 		// Each cell over an inverted square, which a later blend reads as white.
-		private function readCells(fractional:Boolean):Array
+		private function readCells(set:int):Array
 		{
-			if (fractional)
+			if (set == TURNED)
+			{
+				return [];
+			}
+
+			if (set == FRACTIONAL)
 			{
 				return [
 						["glow", 4, 1, false, 0.3, 1, false, false],
@@ -159,10 +183,25 @@ package
 				];
 		}
 
+		// Each cell drawn as it is over white, 10.9 pixels or 5.9 wide: a
+		// blur whose bitmap ends a pixel past the one its right edge lies on.
+		private function plainCells(set:int):Array
+		{
+			if (set != WHOLE)
+			{
+				return [];
+			}
+
+			return [
+					["blur", 2, 1, false, 0, 1.09, false, false],
+					["blur", 4, 1, false, 0, 0.59, false, false],
+				];
+		}
+
 		public function FilterBitmapClear()
 		{
-			var fractional:Boolean = totalFrames == 5;
-			var cleared:Array = clearedCells(fractional);
+			var set:int = totalFrames - 4;
+			var cleared:Array = clearedCells(set);
 			var i:int = 0;
 			for (var c:int = 0; c < cleared.length; c++)
 			{
@@ -173,7 +212,7 @@ package
 				layer.addChild(child);
 			}
 
-			var read:Array = readCells(fractional);
+			var read:Array = readCells(set);
 			i = Math.ceil(i / 7) * 7;
 			for (var g:int = 0; g < 2; g++)
 			{
@@ -188,6 +227,14 @@ package
 					var top:Sprite = filtered(read[r], 0xc08040, 17, 15);
 					over.addChild(top);
 				}
+			}
+
+			var plain:Array = plainCells(set);
+			for (var n:int = 0; n < plain.length; n++)
+			{
+				var ground:Sprite = cellAt(i++);
+				rect(graphics, 0xffffff, ground.x, ground.y, 40, 40);
+				ground.addChild(filtered(plain[n], 0x000000, 15, 15));
 			}
 
 			addEventListener(Event.ENTER_FRAME, redraw);

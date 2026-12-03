@@ -333,11 +333,16 @@ draws at quality 1 (4 reaches 3 there and 2 in the rect). One cast
 reaches further between pixels than its whole pixels say, as a gradient
 glow cast 4 at 45° does (`gradient-draw`), so a shadow, bevel or gradient
 one cast pads its passes and its distance as an inner one does, and one of
-no passes, which leaves its object as it is, pads nothing. That bitmap runs from the stage pixel the object's left
-edge lies on to the one its right edge lies on (`filteredRect`); adl
-leaves out the pixels the right and bottom edges only enter before it
-filters the object, which swf2es does not yet (the gap
-`filter-bitmap-clear-fractional`). A blur's
+no passes, which leaves its object as it is, pads nothing. That bitmap
+starts on the stage pixel the object's left edge lies on and is as many
+pixels wide as the object, rounded up (`filteredRect`): a square of 10 at
+x + 0.3 covers x to x + 10, one of 10.9 at x, or one turned or scaled,
+a pixel past the one its right edge lies on. adl leaves out what of the
+object falls past that before it filters it, which swf2es does not yet
+(the gap `filter-bitmap-clear-fractional`). A stroked shape's bitmap
+reaches a pixel further right and down in adl, and adl masks a masked
+filtered object before it filters it where swf2es filters it first:
+gaps from before. A blur's
 box steps a texel of its input, blur × texels to a stage pixel wide:
 stepping a stage pixel's texels instead, on a stage shown at three times
 its size, it strode over texels past its padding and cut a soft shadow

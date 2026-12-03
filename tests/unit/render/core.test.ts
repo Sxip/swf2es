@@ -1081,7 +1081,7 @@ test("a whole layer covers Flash's bitmap of its object in stage pixels, kept un
   assert.deepEqual(wholeBitmap(0.5, 0.5, 2, 2, WHOLE_SMOOTH), [0, 0, 3, 3]);
 });
 
-test("a solid layer covers the stage pixels its object's edges lie on, padded", () => {
+test("a solid layer starts on the stage pixel its object starts on, as wide as it rounded up", () => {
   const out = new Int32Array(4);
   // 4 samples a stage pixel each way, as a capture draws.
   const target = { width: 400, height: 400, scale: 4, resolution: 4 };
@@ -1096,6 +1096,9 @@ test("a solid layer covers the stage pixels its object's edges lie on, padded", 
   // On whole pixels, as not solid.
   filteredRect(Float64Array.of(40, 40, 80, 80), 0, 3, target, out, 0, NO_WHOLE, null, true);
   assert.deepEqual([...out], [28, 28, 64, 64]);
+  // 10.9 wide from 15, 10.5 high from 15.75: 11 pixels from 15, 11 from 15, padded 3: 12 to 29.
+  filteredRect(Float64Array.of(60, 63, 103.6, 105), 0, 3, target, out, 0, NO_WHOLE, null, true);
+  assert.deepEqual([...out], [48, 48, 68, 68]);
 });
 
 test("a solid layer says so on its push, a kept or held one in its mode operand", () => {
