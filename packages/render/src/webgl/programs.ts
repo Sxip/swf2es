@@ -3,6 +3,9 @@ import { ROWS_A_LINE } from "../rows.js";
 import {
   ADD,
   ALPHA,
+  BELOW_CLEARED,
+  BELOW_INVERTED,
+  BELOW_SUBTRACTED,
   DARKEN,
   DIFFERENCE,
   ERASE,
@@ -574,6 +577,19 @@ const layerColor = (row: string) => `  if (${row} >= 0 && front.a > 0.0) {
  */
 export const FRESH = 64;
 
+/**
+ * Added to a composite's uMode where the layer is the bitmap of its
+ * filters (SceneList.solids), whose clear pixels BLEND_FRONT draws as it
+ * draws the rest.
+ */
+export const SOLID_FRONT = 128;
+
+/**
+ * What a blend program's uMode has, times this, for how it reads what is
+ * below it in a layer drawn for its blend mode alone (SceneList.below).
+ */
+export const BELOW_STEP = 256;
+
 /** A composited layer's pixel, `front`, coloured by its row's colour transform where it has one (uRow not -1). */
 export const LAYER_COLOR = layerColor("uRow");
 
@@ -594,11 +610,21 @@ export const LAYER_COLOR = layerColor("uRow");
  * formulas, so they mark it DRAWN_CLEAR, clear but for a red no
  * premultiplied colour has, which the formulas read as clear and
  * compositeFragment drops, as Flash's premultiplied pixels of no alpha
- * have no colour.
+ * have no colour. What is drawn over a pixel so drawn as it is reads it as
+ * the mode would have left it over nothing, which the planner works out
+ * where it can (uMode / BELOW_STEP, SceneList.below): an invert's as white,
+ * a subtract's as black, an erase's or alpha's as clear, at its alpha, in
+ * any mode, normal too, for which GL's blending cannot read it. Where
+ * `front` is clear the pixel keeps what it holds, and alpha leaves it be,
+ * as Flash draws a shape, but not where `front` is the bitmap of a display
+ * object's filters (SOLID_FRONT added to uMode): adl draws that bitmap's
+ * clear pixels as it does the rest.
  */
 const BLEND_FRONT = `  int mode = uMode & ${FRESH - 1};
-  bool fresh = uMode >= ${FRESH};
-  if (mode == ${NORMAL} || mode == ${LAYER} || mode == ${SCREEN} || mode == ${ADD}) {
+  bool fresh = (uMode & ${FRESH}) != 0;
+  bool solid = (uMode & ${SOLID_FRONT}) != 0;
+  int below = uMode / ${BELOW_STEP};
+  if (below == 0 && (mode == ${NORMAL} || mode == ${LAYER} || mode == ${SCREEN} || mode == ${ADD})) {
     finalColor = front;
     return;
   }
@@ -609,8 +635,17 @@ const BLEND_FRONT = `  int mode = uMode & ${FRESH - 1};
     return;
   }
 
-  if (back.a == 0.0) {
+  if (below != 0 && front.a == 0.0 && !solid) {
+    finalColor = back;
+    return;
+  }
+
+  if (back.a == 0.0 || below == ${BELOW_CLEARED}) {
     back = vec4(0.0);
+  } else if (below == ${BELOW_INVERTED}) {
+    back = vec4(back.a);
+  } else if (below == ${BELOW_SUBTRACTED}) {
+    back = vec4(0.0, 0.0, 0.0, back.a);
   }
 
   vec3 cb = straight(back);
@@ -623,6 +658,12 @@ const BLEND_FRONT = `  int mode = uMode & ${FRESH - 1};
     case ${DIFFERENCE}: b = abs(cb - cf); break;
     case ${OVERLAY}: b = hardlight(cf, cb); break;
     case ${HARDLIGHT}: b = hardlight(cb, cf); break;
+    case ${ADD}:
+      finalColor = min(front + back, 1.0);
+      return;
+    case ${SCREEN}:
+      finalColor = front + back * (1.0 - front);
+      return;
     case ${SUBTRACT}:
       finalColor = vec4(max(back.rgb - front.rgb, 0.0), min(front.a + back.a, 1.0));
       return;
@@ -633,7 +674,7 @@ const BLEND_FRONT = `  int mode = uMode & ${FRESH - 1};
       );
       return;
     case ${ALPHA}:
-      finalColor = drawn(front.a > 0.0 ? back * front.a : back, fresh);
+      finalColor = drawn(front.a > 0.0 || solid ? back * front.a : back, fresh);
       return;
     case ${ERASE}:
       finalColor = drawn(back * (1.0 - front.a), fresh);

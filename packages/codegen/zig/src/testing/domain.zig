@@ -411,6 +411,24 @@ pub fn domainCheckIr(dom: *Domain, gpa: Allocator) Allocator.Error![]const u8 {
 /// Every verified body's whole IR, as numbers, for comparing compilers
 /// (testing/domain.ts's domainIrAll).
 pub fn domainIrAll(dom: *Domain, gpa: Allocator) Allocator.Error![]const u8 {
+    var parts: u64 = 0;
+    return irAll(dom, gpa, std.math.maxInt(u64), &parts);
+}
+
+/// domainIrAll with each body decoded a part at a time, each part walking
+/// `limit` bytes of instructions (BodyDecoder.proceed): the same IR, then
+/// a last line "parts P" counting the parts past each body's first.
+pub fn domainIrAllParted(dom: *Domain, gpa: Allocator, limit: u32) Allocator.Error![]const u8 {
+    if (dom.abcs.len == 0) {
+        return "";
+    }
+
+    var parts: u64 = 0;
+    const ir = try irAll(dom, gpa, @max(limit, 1), &parts);
+    return std.fmt.allocPrint(gpa, "{s}\nparts {d}", .{ ir, parts });
+}
+
+fn irAll(dom: *Domain, gpa: Allocator, limit: u64, parts: *u64) Allocator.Error![]const u8 {
     if (dom.abcs.len == 0) {
         return "";
     }
@@ -430,7 +448,11 @@ pub fn domainIrAll(dom: *Domain, gpa: Allocator) Allocator.Error![]const u8 {
             }
 
             const m = dom.methodStart.get(index) + abc.bodyMethod[body];
-            _ = try decoder.decode(body, dom.traits.scopeOf(m));
+            try decoder.begin(body, dom.traits.scopeOf(m));
+            while (try decoder.proceed(limit) == null) {
+                parts.* += 1;
+            }
+
             const ir = &decoder.ir;
             if (!first) w.writeByte('\n') catch break :write;
             first = false;

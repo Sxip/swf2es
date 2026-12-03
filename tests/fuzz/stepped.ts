@@ -8,6 +8,15 @@
 // a revival finished at once; B, the reference, never compacts and
 // revives in place the moment A's revival lands. Every domain's liveness,
 // and every live ABC's module, must be B's, and no move may be refused.
+// Each seed gives a move's spare parts of its own size, down to a body a
+// part, and bodies from a length of its own verified across parts, down
+// to every body an instruction a part, so that the verifications its
+// rebuild and catch-up do are cut anywhere, mid-body too; and now and
+// then the spare panics in a part that has a body under way, which gives
+// the move up, the host going on as before. Half of compactStep's slices
+// have no time; the rest a few milliseconds, a millisecond a part, past
+// which a move's rebuild goes on to its floor and a catch-up outrun long
+// to its overrun.
 //
 //   node tests/fuzz/stepped.ts [seeds, 3] [first seed, 1] [steps, 200]
 //   (VERBOSE=1)
@@ -29,6 +38,17 @@ const steps = Number(process.argv[4] ?? 200);
 const VERBOSE = process.env.VERBOSE === "1";
 const PANIC = new TextEncoder().encode("\0panic");
 const NO_TIME = { timeRemaining: () => 0 };
+/** A deadline `given` milliseconds long, a millisecond gone each time it is asked, as a part takes. */
+const ticking = (given: number) => {
+  let elapsed = 0;
+  return { timeRemaining: () => given - elapsed++ };
+};
+// A slice's spare rebuild steps and replays, and the slices that made more
+// of either than their time allowed: the floor's and the overrun's.
+let sliceSteps = 0;
+let sliceReplays = 0;
+let floorSlices = 0;
+let overrunSlices = 0;
 
 type Codegen = Awaited<ReturnType<typeof createCodegen>>;
 
@@ -47,6 +67,21 @@ let r = rng(1);
 // A compaction is wanted, a move, at random while A's compactStep asks;
 // never in place, nor by B, which compactStep never asks.
 let compacting = false;
+// The garbage a part of a move makes, the seed's (0 for the host's own), and
+// the parts of verifications catch-up replayed after their first.
+const BUDGETS = [0, 1, 64, 4096];
+let budget = 0;
+let verifyParts = 0;
+// The length of code from which a body is verified across parts, the
+// seed's (0 for the compiler's own); the rebuild's steps that left a body
+// under way; and how many of A's spare's parts with a body under way
+// panicked, one in PANIC_Odds. Only A's compactStep calls a spare's parts.
+const SPLITS = [0, 1, 64];
+let split = 0;
+let midBodySteps = 0;
+let inCompactStep = false;
+const PANIC_Odds = 0.05;
+let panicked = 0;
 const module = await testingModule(TESTED);
 const instantiate = WebAssembly.instantiate;
 WebAssembly.instantiate = (async (source: WebAssembly.Module, imports: object) => {
@@ -56,6 +91,53 @@ WebAssembly.instantiate = (async (source: WebAssembly.Module, imports: object) =
   const exports: Record<string, unknown> = { ...instance.exports };
   exports.domainWantsCompact = (want: number) =>
     want === 3 || (want === 2 && compacting && r() < 0.5) ? 1 : 0;
+  exports.domainRebuildBudget = (bytes: number) => raw.domainRebuildBudget(budget || bytes);
+  raw.domainSplitLength(split);
+  const memory = instance.exports.memory as WebAssembly.Memory;
+  // A part of A's spare that has a body under way, which now and then panics.
+  const panicking = (midBody: boolean) => {
+    if (!(inCompactStep && midBody && r() < PANIC_Odds)) {
+      return;
+    }
+
+    panicked++;
+    raw.testingPanic();
+  };
+  let midBody = false;
+  let verifying = false;
+  // Whether this instance is a spare rebuilding for a move, which a panic
+  // gives up; a rebuild in place, in A's own instance, is recovered from.
+  let moving = false;
+  exports.domainLoadRebuild = () => {
+    moving = inCompactStep;
+    return raw.domainLoadRebuild();
+  };
+  exports.domainRebuildStep = () => {
+    sliceSteps += moving && inCompactStep ? 1 : 0;
+    panicking(moving && midBody);
+    const result = raw.domainRebuildStep();
+    moving &&= result === 0;
+    const work = new TextDecoder().decode(
+      new Uint8Array(memory.buffer, raw.domainRebuildStepWork(), raw.outputLength()),
+    );
+    midBody = result === 0 && work.endsWith(" 1");
+    midBodySteps += midBody ? 1 : 0;
+    return result;
+  };
+  exports.replayEntryStepped = (...args: number[]) => {
+    sliceReplays += inCompactStep ? 1 : 0;
+    const result = raw.replayEntryStepped(...args);
+    verifying = result === 0;
+    return result;
+  };
+  exports.replayEntryStep = () => {
+    sliceReplays += inCompactStep ? 1 : 0;
+    verifyParts++;
+    panicking(verifying);
+    const result = raw.replayEntryStep();
+    verifying = result === 0;
+    return result;
+  };
   return { exports };
 }) as typeof WebAssembly.instantiate;
 
@@ -86,8 +168,13 @@ const outcome = <T>(call: () => T): { value?: T; error?: string } => {
   }
 };
 
-async function run(seed: number): Promise<{ moves: number; revived: number; stepped: number }> {
+async function run(
+  seed: number,
+): Promise<{ moves: number; revived: number; stepped: number; panicked: number }> {
   r = rng(seed);
+  budget = BUDGETS[seed % BUDGETS.length];
+  split = SPLITS[Math.floor(seed / BUDGETS.length) % SPLITS.length];
+  panicked = 0;
   const below = (n: number) => Math.floor(r() * n);
   const pick = <T>(list: T[]) => list[below(list.length)];
   const a: Codegen = await createCodegen(module);
@@ -249,7 +336,20 @@ async function run(seed: number): Promise<{ moves: number; revived: number; step
       compacting = true;
       const parts = 1 + below(24);
       for (let k = 0; k < parts; k++) {
-        const progress = a.compactStep(NO_TIME);
+        inCompactStep = true;
+        sliceSteps = 0;
+        sliceReplays = 0;
+        const given = r() < 0.5 ? 0 : 0.5 + below(6);
+        let progress: string;
+        try {
+          progress = a.compactStep(given ? ticking(given) : NO_TIME);
+        } finally {
+          inCompactStep = false;
+        }
+
+        // A part each millisecond given, one more as the deadline is asked after a part.
+        floorSlices += sliceSteps > Math.ceil(given) + 1 ? 1 : 0;
+        overrunSlices += sliceReplays > Math.ceil(given) + 1 ? 1 : 0;
         say(`compactStep -> ${progress} ${JSON.stringify(a.usage().moves)}`);
         askAgain(false);
         if (progress === "none") {
@@ -285,11 +385,12 @@ async function run(seed: number): Promise<{ moves: number; revived: number; step
   }
 
   const moves = a.usage().moves;
+  // A move given up only by a panic injected into its spare.
   assert.deepEqual(
     [moves.aborted.spare, moves.aborted.refused, moves.aborted.unjournaled],
-    [0, 0, 0],
+    [panicked, 0, 0],
   );
-  return { moves: moves.revived, revived, stepped };
+  return { moves: moves.revived, revived, stepped, panicked };
 }
 
 /** Whether domain `k` is `d` or under it. */
@@ -304,13 +405,14 @@ function chainHas(domains: { parent: number }[], k: number, d: number): boolean 
 }
 
 let failures = 0;
-const total = { moves: 0, revived: 0, stepped: 0 };
+const total = { moves: 0, revived: 0, stepped: 0, panicked: 0 };
 for (let seed = first; seed < first + seeds; seed++) {
   try {
     const counts = await run(seed);
     total.moves += counts.moves;
     total.revived += counts.revived;
     total.stepped += counts.stepped;
+    total.panicked += counts.panicked;
   } catch (error) {
     failures++;
     console.log(`FAIL seed ${seed}: ${(error as Error).message.slice(0, 3000)}`);
@@ -319,8 +421,16 @@ for (let seed = first; seed < first + seeds; seed++) {
 
 console.log(
   `stepped: ${seeds} seeds from ${first}, ${steps} steps each: ${total.revived} revivals, ` +
-    `${total.stepped} left to a move, ${total.moves} made by one, ${failures} failures`,
+    `${total.stepped} left to a move, ${total.moves} made by one, ` +
+    `${verifyParts} parts of verifications replayed, ${midBodySteps} rebuild steps ended ` +
+    `mid-body, ${total.panicked} panics mid-body, ${floorSlices} slices to the rebuild's floor, ` +
+    `${overrunSlices} past their deadline catching up, ${failures} failures`,
 );
-if (failures > 0 || total.moves === 0) {
+if (
+  failures > 0 ||
+  total.moves === 0 ||
+  (seeds >= BUDGETS.length && verifyParts === 0) ||
+  (seeds >= BUDGETS.length * SPLITS.length && midBodySteps === 0)
+) {
   process.exitCode = 1;
 }

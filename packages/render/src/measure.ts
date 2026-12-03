@@ -1,9 +1,16 @@
 import type { Geometries } from "./geometry.js";
 import { ROW_FLOATS, type Rows } from "./rows.js";
 import {
+  ALPHA,
   ALPHA_MASK,
+  BELOW_CLEARED,
+  BELOW_INVERTED,
+  BELOW_SUBTRACTED,
   DRAW,
+  ERASE,
+  INVERT,
   KEPT,
+  KERNEL,
   LAYER_BEGIN,
   LAYER_END,
   MASK_BEGIN,
@@ -11,6 +18,7 @@ import {
   MASK_USE,
   NO_WHOLE,
   type SceneList,
+  SUBTRACT,
   WHOLE_ALIASED,
 } from "./scene.js";
 
@@ -94,6 +102,26 @@ let open = new Int32Array(16);
 let openTop = 0;
 // drawnArea's area as it is measured.
 const drawn = new Float64Array(4);
+// A draw's own area, as a fresh layer's items take it.
+const own = new Float64Array(4);
+
+/**
+ * What each open fresh layer has had drawn in it, in order (belowOf): five
+ * numbers an item, the whole pixels it may touch, least x and y and past
+ * the greatest, then what a pixel it alone drew reads as (BELOW_INVERTED
+ * and the rest, 0 for as it is stored).
+ */
+let items = new Float64Array(80);
+let itemTop = 0;
+// Where each open layer's items begin, as `open`.
+let itemFrom = new Int32Array(16);
+// The most items a layer keeps apart, past which they are taken as one drawn as it is stored.
+const MOST_ITEMS = 32;
+// Pixels an item is taken to reach past its box each way, as layers are: a snapped vertex may lie
+// a part of a pixel past it, and a sample there may make two items share the pixel.
+const ITEM_SLACK = 1;
+// How deep in a mask's own draws, which draw nothing, the walk is.
+let maskDraws = 0;
 
 /**
  * Each layer's rectangle of the target (SceneList.layerRect), from what is
@@ -123,6 +151,8 @@ export function measureLayers(
   clips.top = 0;
   cuts.top = 0;
   openTop = 0;
+  itemTop = 0;
+  maskDraws = 0;
   areas.pushEmpty();
   const k = target.scale;
   const box = geometries.box;
@@ -131,20 +161,38 @@ export function measureLayers(
   for (let i = 0; i < scene.length; i++) {
     switch (scene.kind[i]) {
       case DRAW:
-        placeDraw(scene, i, box, m, k, areas.data, areas.top);
+        if (maskDraws === 0 && openTop > 0 && scene.fresh[open[openTop - 1]] === 1) {
+          own[0] = Number.POSITIVE_INFINITY;
+          own[1] = Number.POSITIVE_INFINITY;
+          own[2] = Number.NEGATIVE_INFINITY;
+          own[3] = Number.NEGATIVE_INFINITY;
+          placeDraw(scene, i, box, m, k, own, 4);
+          if (own[2] >= own[0] && own[3] >= own[1]) {
+            unionTop(own[0], own[1], own[2], own[3]);
+            addItem(itemFrom[openTop - 1], own[0], own[1], own[2], own[3], 0);
+          }
+        } else {
+          placeDraw(scene, i, box, m, k, areas.data, areas.top);
+        }
+
         break;
 
       case MASK_BEGIN:
         // The mask's own draws, measured apart.
         areas.pushEmpty();
+        maskDraws++;
         break;
       case LAYER_BEGIN:
         if (openTop === open.length) {
           const grown = new Int32Array(open.length * 2);
           grown.set(open);
           open = grown;
+          const from = new Int32Array(itemFrom.length * 2);
+          from.set(itemFrom);
+          itemFrom = from;
         }
 
+        itemFrom[openTop] = itemTop;
         open[openTop++] = scene.geometry[i];
         areas.pushEmpty();
         cuts.push(
@@ -158,6 +206,7 @@ export function measureLayers(
         // The mask's draws clip what follows, measured apart till it pops.
         areas.moveTop(clips);
         areas.pushEmpty();
+        maskDraws--;
         break;
       case MASK_POP: {
         const a = areas.data;
@@ -180,7 +229,9 @@ export function measureLayers(
       case LAYER_END: {
         const a = areas.data;
         const n = areas.top;
+        itemTop = itemFrom[openTop - 1];
         const layer = open[--openTop];
+        const parent = openTop > 0 ? open[openTop - 1] : -1;
         const pad = scene.pads[layer];
         const cut = cuts.data;
         const c = cuts.top - 4;
@@ -189,6 +240,21 @@ export function measureLayers(
           const top = Math.max(0, Math.floor(a[n - 3]) - 1, cut[c + 1]);
           const right = Math.min(target.width, Math.ceil(a[n - 2]) + 1, cut[c + 2]);
           const bottom = Math.min(target.height, Math.ceil(a[n - 1]) + 1, cut[c + 3]);
+          if (parent >= 0) {
+            const x0 = Math.floor(a[n - 4]);
+            const y0 = Math.floor(a[n - 3]);
+            belowOf(
+              scene,
+              scene.geometry[i],
+              layer,
+              parent,
+              x0,
+              y0,
+              Math.ceil(a[n - 2]) - x0,
+              Math.ceil(a[n - 1]) - y0,
+            );
+          }
+
           areas.top = n - 4;
           cuts.top = c;
           if (scene.geometry[i] === ALPHA_MASK) {
@@ -234,12 +300,17 @@ export function measureLayers(
           layer * 4,
           scene.wholes[layer],
           scene.objects,
+          scene.solids[layer] === 1,
         );
         areas.top = n - 4;
         const r = scene.layers;
         const at = layer * 4;
         if (r[at + 2] > 0) {
           unionTop(r[at], r[at + 1], r[at] + r[at + 2], r[at + 1] + r[at + 3]);
+        }
+
+        if (parent >= 0) {
+          belowOf(scene, scene.geometry[i], layer, parent, r[at], r[at + 1], r[at + 2], r[at + 3]);
         }
 
         break;
@@ -251,6 +322,19 @@ export function measureLayers(
         const at = scene.geometry[i] * 4;
         if (r[at + 2] > 0 && r[at + 3] > 0) {
           unionTop(r[at], r[at + 1], r[at] + r[at + 2], r[at + 1] + r[at + 3]);
+          if (openTop > 0) {
+            const layer = scene.geometry[i];
+            belowOf(
+              scene,
+              scene.blend[i],
+              layer,
+              open[openTop - 1],
+              r[at],
+              r[at + 1],
+              r[at + 2],
+              r[at + 3],
+            );
+          }
         }
 
         break;
@@ -268,7 +352,12 @@ export function measureLayers(
  * padded; nothing where it has no size then; its edges snapped to the
  * pixels they lie on. Into `out` from `to`: x, y, width, height, of no
  * size for nothing. A whole layer's object, uncut, goes into `objects` at
- * `to` too (SceneList.objects).
+ * `to` too (SceneList.objects). The bitmap of a display object's filters
+ * (`solid`, SceneList.solids) starts on the stage pixel its object's left
+ * edge lies on and is as many pixels wide as the object, rounded up, as
+ * adl's is: a square of 10 at x + 0.3 covers x to x + 10, one of 10.9 at x
+ * covers x to x + 11. Padded by the reach, a pixel at least, its edge
+ * texels are clear, which the filters' clamped reads take past it.
  */
 export function filteredRect(
   area: ArrayLike<number>,
@@ -279,6 +368,7 @@ export function filteredRect(
   to: number,
   whole = NO_WHOLE,
   objects: Float64Array | null = null,
+  solid = false,
 ): void {
   const res = target.resolution;
   let x0 = area[at] / res;
@@ -319,6 +409,17 @@ export function filteredRect(
     y0 = Math.max(oy0, 0) / res - pad;
     x1 = Math.min(ox1, target.width) / res + pad;
     y1 = Math.min(oy1, target.height) / res + pad;
+  } else if (solid) {
+    // In stage pixels, whatever the stage's scale; cut to the target only after.
+    const k = target.scale;
+    const sx = Math.floor(area[at] / k + TEXEL_SNAP);
+    const sy = Math.floor(area[at + 1] / k + TEXEL_SNAP);
+    const sw = Math.ceil((area[at + 2] - area[at]) / k - TEXEL_SNAP);
+    const sh = Math.ceil((area[at + 3] - area[at + 1]) / k - TEXEL_SNAP);
+    x0 = Math.max(sx * k, 0) / res - pad;
+    y0 = Math.max(sy * k, 0) / res - pad;
+    x1 = Math.min((sx + sw) * k, target.width) / res + pad;
+    y1 = Math.min((sy + sh) * k, target.height) / res + pad;
   } else {
     // Each edge moved in alone, as Bounds.fitBounds does: an area off the target turns inside out,
     // and its padding may yet give it a size.
@@ -451,6 +552,150 @@ function placeDraw(
   stack[n - 3] = Math.min(stack[n - 3], ty + Math.min(b * x0, b * x1) + Math.min(d * y0, d * y1));
   stack[n - 2] = Math.max(stack[n - 2], tx + Math.max(a * x0, a * x1) + Math.max(c * y0, c * y1));
   stack[n - 1] = Math.max(stack[n - 1], ty + Math.max(b * x0, b * x1) + Math.max(d * y0, d * y1));
+}
+
+/**
+ * How what is drawn in mode `mode` over a fresh layer's pixel nothing drew
+ * reads to what is drawn over it later (SceneList.below).
+ */
+function itemReads(mode: number): number {
+  switch (mode) {
+    case INVERT:
+      return BELOW_INVERTED;
+    case SUBTRACT:
+      return BELOW_SUBTRACTED;
+    case ERASE:
+    case ALPHA:
+      return BELOW_CLEARED;
+    default:
+      return 0;
+  }
+}
+
+/**
+ * An item drawn into the open fresh layer whose items begin at `from`, the
+ * last, over the area from `left`, `top` to `right`, `bottom` in target
+ * pixels, read as `reads` says (itemReads): taken in with the last where
+ * both read as they are stored, as only items that read otherwise tell
+ * blends anything (belowOf); all its items taken as one so read past
+ * MOST_ITEMS.
+ */
+function addItem(
+  from: number,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number,
+  reads: number,
+): void {
+  if (!(right > left && bottom > top)) {
+    return;
+  }
+
+  const x0 = Math.floor(left) - ITEM_SLACK;
+  const y0 = Math.floor(top) - ITEM_SLACK;
+  const x1 = Math.ceil(right) + ITEM_SLACK;
+  const y1 = Math.ceil(bottom) + ITEM_SLACK;
+  const last = itemTop - 5;
+  if (reads === 0 && last >= from && items[last + 4] === 0) {
+    items[last] = Math.min(items[last], x0);
+    items[last + 1] = Math.min(items[last + 1], y0);
+    items[last + 2] = Math.max(items[last + 2], x1);
+    items[last + 3] = Math.max(items[last + 3], y1);
+    return;
+  }
+
+  if (itemTop - from >= MOST_ITEMS * 5) {
+    for (let at = from + 5; at < itemTop; at += 5) {
+      items[from] = Math.min(items[from], items[at]);
+      items[from + 1] = Math.min(items[from + 1], items[at + 1]);
+      items[from + 2] = Math.max(items[from + 2], items[at + 2]);
+      items[from + 3] = Math.max(items[from + 3], items[at + 3]);
+    }
+
+    items[from + 4] = 0;
+    itemTop = from + 5;
+    addItem(from, left, top, right, bottom, 0);
+    return;
+  }
+
+  if (itemTop + 5 > items.length) {
+    const grown = new Float64Array(items.length * 2);
+    grown.set(items);
+    items = grown;
+  }
+
+  items[itemTop] = x0;
+  items[itemTop + 1] = y0;
+  items[itemTop + 2] = x1;
+  items[itemTop + 3] = y1;
+  items[itemTop + 4] = reads;
+  itemTop += 5;
+}
+
+/**
+ * The layer `layer`, of blend mode `mode`, ended or a kept output's, in
+ * layer `parent`, over the whole pixels from `x`, `y`, `width` by `height`
+ * that it may touch: where `parent` is fresh, how what lies under it there
+ * reads (SceneList.below), and it an item of `parent`'s. adl shows a pixel
+ * one object alone drew in a fresh layer as the object is, but blends what
+ * is drawn over it later with what the object's mode would have left over
+ * nothing. A pixel's own colour cannot tell which, so a blend is told from
+ * what was drawn before it: where all under it are of one mode that reads
+ * otherwise than it is stored, and none of them meets another there, each
+ * pixel under it that was drawn was drawn by one of them alone. Anything
+ * else under it, and it reads them as they are stored.
+ */
+function belowOf(
+  scene: SceneList,
+  mode: number,
+  layer: number,
+  parent: number,
+  x0: number,
+  y0: number,
+  width: number,
+  height: number,
+): void {
+  if (scene.fresh[parent] !== 1 || mode === ALPHA_MASK || !(width > 0 && height > 0)) {
+    return;
+  }
+
+  const x1 = x0 + width;
+  const y1 = y0 + height;
+  const from = itemFrom[openTop - 1];
+  let reads = 0;
+  if (mode < KERNEL) {
+    for (let a = from; a < itemTop; a += 5) {
+      if (!(items[a] < x1 && x0 < items[a + 2] && items[a + 1] < y1 && y0 < items[a + 3])) {
+        continue;
+      }
+
+      if (items[a + 4] === 0 || (reads !== 0 && items[a + 4] !== reads)) {
+        reads = 0;
+        break;
+      }
+
+      reads = items[a + 4];
+      for (let b = from; b < a; b += 5) {
+        if (
+          items[b + 4] !== 0 &&
+          Math.max(items[a], items[b], x0) < Math.min(items[a + 2], items[b + 2], x1) &&
+          Math.max(items[a + 1], items[b + 1], y0) < Math.min(items[a + 3], items[b + 3], y1)
+        ) {
+          reads = -1;
+          break;
+        }
+      }
+
+      if (reads < 0) {
+        reads = 0;
+        break;
+      }
+    }
+  }
+
+  scene.below[layer] = reads;
+  addItem(from, x0, y0, x1, y1, itemReads(mode));
 }
 
 /** The open area on top grown to take in the rectangle. */

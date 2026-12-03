@@ -126,6 +126,8 @@ export interface CodegenExports {
   lastAddLinked(): boolean;
   journalBytes(mark: number): number;
   replayEntry(kind: number, index: number, a: number, b: number): boolean;
+  replayEntryStepped(kind: number, index: number, a: number, b: number): number;
+  replayEntryStep(): number;
   abandonRebuild(): void;
   loadCheckpointState(words: Uint8Array): boolean;
 }
@@ -204,6 +206,8 @@ export const SIGNATURES: {
   lastAddLinked: ["", "bool"],
   journalBytes: ["i32", "address"],
   replayEntry: ["i32 i32 i32 i32", "bool"],
+  replayEntryStepped: ["i32 i32 i32 i32", "i32"],
+  replayEntryStep: ["", "i32"],
   abandonRebuild: ["", "void"],
   loadCheckpointState: ["u8s", "bool"],
 };

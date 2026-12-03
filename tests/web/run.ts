@@ -193,6 +193,17 @@ writeFileSync(
   `${site}context-menu.swf`,
   bare(abcs.get("ContextMenuTest") as Uint8Array, 1, "ContextMenuTest", 200, 120),
 );
+// A timeline faster than any display: a call of the loop plays more than one of its frames.
+writeFileSync(
+  `${site}fast.swf`,
+  w.swf({
+    width: 40,
+    height: 30,
+    frameRate: 120,
+    frameCount: 2,
+    tags: [w.backgroundColor(0x336699), w.showFrame(), w.showFrame(), w.end()],
+  }),
+);
 writeFileSync(
   `${site}focus-as3.swf`,
   bare(abcs.get("FocusRectTest") as Uint8Array, 1, "FocusRectTest", 200, 120),
@@ -2818,6 +2829,31 @@ check(
 );
 
 check(
+  "the meter tells the frames shown a second apart from the frames played",
+  async (evaluate) => {
+    const r = await call<{
+      fps: string;
+      shown: string;
+      played: number;
+      calls: number;
+      seen: number;
+    }>(evaluate, "meterShown()");
+    const detail = JSON.stringify(r);
+    const played = Number(/^(\d+\.\d) \/ 120 fps$/.exec(r.fps)?.[1]);
+    const shown = Number(/^(\d+\.\d) fps$/.exec(r.shown)?.[1]);
+    assert.ok(played > 0 && shown > 0, `figures ${detail}`);
+    // A call shows the last of the frames it played: as many shown as calls that played.
+    assert.ok(shown <= played, `more shown than played: ${detail}`);
+    const ratio = r.seen / r.played;
+    assert.ok(Math.abs(shown / played - ratio) < 0.2, `shown against played: ${detail}`);
+    // Calls 13 to 33 ms apart play two or more of its frames each, and show one.
+    if (r.calls > 30 && r.calls < 75) {
+      assert.ok(shown < played * 0.8, `frames played and never shown, counted as shown: ${detail}`);
+    }
+  },
+);
+
+check(
   "the context menu shows and hides the performance meter, kept for the viewer, unless left out",
   async (evaluate, send) => {
     const at = await call<number[]>(
@@ -2890,6 +2926,7 @@ check(
       assert.equal(await call(evaluate, "!meterBox().hidden && meterWrapped()"), true);
       assert.equal(await call(evaluate, "localStorage.getItem('swf2es.performanceMeter')"), "1");
       await until("/^\\d+\\.\\d \\/ \\d+(\\.\\d+)? fps$/.test(meterFigure('fps').textContent)");
+      await until("/^\\d+\\.\\d fps$/.test(meterFigure('shown').textContent)");
       await until("/ ms, max /.test(meterFigure('frame').textContent)");
 
       // Hidden again by its item, it hears, ticks and wraps nothing more.

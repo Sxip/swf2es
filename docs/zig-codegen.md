@@ -275,7 +275,12 @@ Then:
   free runs by length.
 - `domainRebuildPhases` and `domainRebuildStepWork`: a rebuild one kind of
   work a step (linking, verifying, replaying the log), and what the last
-  step did, for a pause to be split by kind and its longest step found.
+  step did, for a pause to be split by kind and its longest step found,
+  and whether it left a body's verification under way.
+- `domainSplitLength` and `domainIrAllParted`: the length of code from
+  which the rebuild's and catch-up's verifiers verify a body across parts,
+  down to every body, and every body's IR decoded a given number of bytes
+  walked a part, for the parts to be held to one decode.
 - `domainPinPolicy`: the rebuild policy's memory size pinned, so that its
   answers follow the weights alone; the parity harness pins it where the
   reference can, as a change to the allocator changes memory's layout.
@@ -1170,35 +1175,141 @@ rebuild.
 *Background moves.* Until M2, the player compacts with `compactStep`,
 which moves the domain a part at a time while loads go on (section 7's
 journal replayed into the spare once it has rebuilt; see
-docs/architecture/compiler.md). The spare rebuilds in parts of 256 KB of
-garbage (`domainRebuildBudget`), which cost no more in all. The part
-that cannot be split is a compile's verification of an ABC replayed in
-catch-up, as long as the compile's own: 165 ms for a 2.3 MB ABC on the
-same real content, with #1248's hashing, until a later change steps it.
-300 loads with idle slices of 50 ms: 9 moves, as many as compact makes,
-each 16 to 50 slices, the largest block 165 ms where compact's were 0.8
-to 1.8 s, 14.5 s in all against 13.7. With one 6 ms slice each 100 ms,
-a busy page: 4 moves of 138 to 217 slices, 13 to 21 loads each, the
-largest block 123 ms, the median slice 8 ms; memory ends at 152 MB
-against 120, the dead ABCs piling up during the longer moves. A revival
-during a move of a domain evicted before its snapshot rebuilds the
-spare again in catch-up: with one revival every 4 loads, a busy page's
-first move took 150 loads and 13 s of background work. Giving the move
-up there and starting another after the revival was worse (one move of
-ten completed on a busy page, five of ten idle). A revival after a
-compaction, which must rebuild, is a move too when the host asks for it
-`stepped`, as the player does: the spare loads the snapshot with the
-evicted domains made live (`domainLoadRevive`) and their ABCs given, and
-its one rebuild revives and compacts, the host's link waiting for the
-swap. On the same real content, idle slices, one revival every 4 loads,
-two interleaved runs each: before, 9 revivals blocked for 1.23 to 1.41 s
-(12.0 s in all), the largest call; after, no revival call took over 8
-ms, 7 revivals were made by moves of 37 to 39 slices (3 loads, 1.35 to
-1.47 s of slices each) and the largest call was the catch-up's 130 ms
-verification, 33.2 s of background work in all against 35.1, 21 rebuilds
-against 23, memory ending at 168 MB as before. With busy slices a move
-is under way at every revival, which then goes the catch-up's way, as
-before: both alike.
+docs/architecture/compiler.md). The spare rebuilds in parts of 128 KB of
+garbage (`domainRebuildBudget`; 256 KB until long methods were verified
+across parts, see below), which cost no more in all. A compile's
+verification of an ABC replayed in catch-up, which took as long as the
+compile's own (165 ms for a 2.3 MB ABC on the same real content, with
+#1248's hashing), was the part that could not be split until catch-up
+stepped it as the rebuild steps its own (`replayEntryStepped`,
+`replayEntryStep`; see below). 300 loads with idle slices of 50 ms: 9
+moves, as many as compact makes, each 16 to 50 slices, the largest block
+165 ms where compact's were 0.8 to 1.8 s, 14.5 s in all against 13.7.
+With one 6 ms slice each 100 ms, a busy page: 4 moves of 138 to 217
+slices, 13 to 21 loads each, the largest block 123 ms, the median slice
+8 ms; memory ends at 152 MB against 120, the dead ABCs piling up during
+the longer moves. A revival during a move of a domain evicted before its
+snapshot rebuilds the spare again in catch-up: with one revival every 4
+loads, a busy page's first move took 150 loads and 13 s of background
+work. Giving the move up there and starting another after the revival
+was worse (one move of ten completed on a busy page, five of ten idle).
+A revival after a compaction, which must rebuild, is a move too when the
+host asks for it `stepped`, as the player does: the spare loads the
+snapshot with the evicted domains made live (`domainLoadRevive`) and
+their ABCs given, and its one rebuild revives and compacts, the host's
+link waiting for the swap. On the same real content, idle slices, one
+revival every 4 loads, two interleaved runs each: before, 9 revivals
+blocked for 1.23 to 1.41 s (12.0 s in all), the largest call; after, no
+revival call took over 8 ms, 7 revivals were made by moves of 37 to 39
+slices (3 loads, 1.35 to 1.47 s of slices each) and the largest call was
+the catch-up's 130 ms verification, 33.2 s of background work in all
+against 35.1, 21 rebuilds against 23, memory ending at 168 MB as before.
+With busy slices a move is under way at every revival, which then goes
+the catch-up's way, as before: both alike.
+
+Catch-up's verifications a part at a time, each of the rebuild's budget,
+the entries after one waiting: on the same real content, one revival
+every 4 loads, two interleaved runs each, idle slices of 50 ms, the
+largest catch-up call went from 131 and 132 ms (`replayEntry` of the
+2.3 MB ABC) to 39 ms (one part), no slice over 100 ms where there were 7
+and 8, slices' p99 from 94 and 113 ms to 82 and 75, the largest export
+call now a rebuild part (35 to 41 ms, as before); CPU, rebuilds and
+memory as before, the moves as many where the runs made as many. With
+busy slices (6 ms each 100 ms): the largest call from 61 ms to 42 and
+35, a rebuild part, slices' p99.9 from 60 to 38 and 33 ms and none over
+50 ms where there were 5, 16.8 s of background work against 16.9, 12
+rebuilds and 106 MB at the end as before. codegen-session.ts idle (50
+ms slices) is unchanged; busy, a large verification no longer takes a
+slice of its own each 100 ms, so its first move swaps some 75 loads
+sooner (memory at most 16.9 MB before it against 19.1 and 21.8), the
+next under way at the end of the 300 loads.
+
+What a move could still block for was one part: a rebuild's reattach of
+a large ABC, or one large method's verification, 35 to 41 ms on that
+content, and the replayed add of a large ABC, given a slice of its own.
+Catch-up no longer finishes in one slice once it has been outrun for 64
+slices, as it did: with parts this small, a busy page outrunning it by
+some 30 compiles of 2.3 MB would then have blocked for a second. Past
+CATCH_UP_Slices slices, a slice whose deadline is sooner goes on until 50
+ms from its start, a busy page's 6 ms slices catching up as an idle
+page's do, and never longer: replaying a compile costs no more than the
+compile did, so a host can outrun catch-up only while it spends more of
+its time compiling than that, and the swap waits until its loads pause.
+Busy slices again with that bound, one run each: the largest call 59 ms
+before against 38 after (a rebuild part), slices' p99.9 59 against 36
+ms and none over 50 ms where there were 5, 17.3 s of background work
+against 17.5, 12 rebuilds and 106 MB at the end on both.
+
+Of the one part a move could block for, the verification was most: a
+body of some 400 KB of code took 35 ms, one of 224 KB 27 ms, and one of
+28 KB whose walks go round its loops many times 19 ms. The rebuild's and catch-up's verifiers now verify a
+body of 4 KB of code or more (`SPLIT_Length`) across parts: BodyDecoder
+pauses before an instruction once a part's budget of bytes walked is
+spent (`begin`, `proceed`) and goes on from there in the next, in its
+first pass's worklist, its walks again through a block, or its second
+pass; the budget counts each walk through an instruction again, which
+its time follows, where a body's length counted it once. Such a body
+starts a part, its decoder's scratch taken from the pages' top as the
+call's arena is, so that it stays out from among the domain's while it
+is under way: kept across calls in the domain's arena, it pinned 4 to 6
+MB of the spare's memory, as the bodies' scratch is some 50 bytes a byte
+of code. A shorter body is decoded whole, as before, in a few
+milliseconds at most. The reattach no longer links an ABC after others
+in the same part when it would take the part past its budget, and the
+part budget went from 256 to 128 KB, the floor now the link of one large
+ABC alone. IR and output are the same however the parts fall
+(`domainIrAllParted`, `tests/unit/codegen/decode-parts.test.ts`, and
+the stepped fuzz down to an instruction a part, with panics in a part
+that has a body under way).
+
+Only a stepped rebuild splits bodies, each of its steps a call of its
+own: a rebuild in one call (`compact`, a revival not stepped, recovery)
+would take a decoder, its scratch and a run at the pages' top for each
+long body, given back only once the call ends (433 MB for a script of
+1,000 bodies of 4 and 5 KB, against 16 MB unsplit). With parts of some 5
+ms at most, two of the host's bounds changed: catch-up outrun past
+CATCH_UP_Slices starts parts until 25 ms from a slice's start, and only
+past twice as many until 50, as it did from the first, so that the usual
+worst slice is half as long but catch-up still keeps up with a host that
+spends up to half its time compiling; and a move's rebuild starts parts
+until 9 ms into a slice given any time (REBUILD_Floor), the slice so
+taking 9 ms and a part, where a busy page's 6 ms slices would each take
+one part and the move would go on for some 220 loads rather than 155,
+the dead ABCs it is to let go of kept meanwhile. Both go past the
+deadline only while it goes below 0 as the time passes its end; one that
+stops at 0, as an IdleDeadline does, ends each slice there. On the same
+real content, one revival every 4 loads, interleaved with the build
+before: busy slices, the largest call from 35.6 and 36.0 ms to 11.3 and
+11.6, the largest slice from 35.6 and 36.0 to 26.1 and 25.4 ms, slices'
+p99 from 27 to 15 ms and those over 16 ms from 96 and 97 to 14 and 17,
+the first move over loads 12 to 163 against 12 to 166, 3 moves and 106
+MB at the end on both, 17.5 s of background work against 17.1; idle
+slices, the largest call from 37.4 ms to 12.6, the largest slice from 83
+to 56 ms, slices' p99 from 75 to 54. Moved at once (one slice a move),
+41 rebuilds each, CPU 63.2 s against 61.8 and memory as before. The
+floor is linking one large ABC, which a part does whole: some 10 to 13
+ms.
+
+Two of a slice's own ends cut catch-up short where the deadline still
+had time. SLICE_Parts counted every part, and catch-up's parts replaying
+a compile's log take a few microseconds each, so it ended some 100
+catch-up slices a run a few milliseconds in; it now counts only the
+parts across which the deadline reads the same, which only a deadline
+that has stopped telling time reaches. And the replayed add of a large
+ABC ended its slice wherever it came, some 30 ms early on average; it
+now starts a slice of its own only where the slice has less time left
+than half LARGE_Add's rate gives it (ADD_Rate). On the same real content,
+idle slices, one revival every 4 loads, interleaved with v0.1.42: 16
+moves and 7 revivals left to moves in both runs, as v0.1.42's run that
+kept every move within its 4 loads (its other run, 1 slice later, made
+11 and 2); peak memory of both instances 360.7 MB against 358.8 to
+364.7, memory over the loads alike, the largest slice 57 and 62 ms
+against 133 and 179. Before, the moves' slices stopping at their
+deadlines where v0.1.42's ran past them, the move over loads 19 to 22
+took 43 slices rather than 39, so it missed the revival at load 23 and
+the moves that followed every 4 loads (10 to 12 moves, peaks up to 420
+MB). Busy slices as before: 3 moves, 106.4 MB at the end, the largest
+slice 26 ms against v0.1.42's 59 and 62.
 
 **Release mode, decided.** The user's decision after stage 5: the
 release ships in ReleaseSafe. About 180 KB gzipped is fine, so section

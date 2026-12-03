@@ -54,10 +54,13 @@ const TESTING_SIGNATURES: Record<string, Signature> = {
   domainIr: ["i32", "str"],
   domainCheckIr: ["", "str"],
   domainIrAll: ["", "str"],
+  domainIrAllParted: ["i32", "str"],
   domainEmit: ["i32", "str"],
   domainEmitEach: ["str bool i32=-1", "str"],
   domainEmitEachBytes: ["str bool i32=-1", "address"],
   domainPartBudget: ["i32", "void"],
+  domainSplitLength: ["i32", "void"],
+  domainSplitSynchronous: ["bool", "void"],
   domainRebuild: ["bool=false", "bool"],
 };
 

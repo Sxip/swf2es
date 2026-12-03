@@ -6,7 +6,11 @@
 // compacted writes.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Codegen, createCodegen } from "../../../packages/codegen/dist/index.js";
+import {
+  type Codegen,
+  type CompactDeadline,
+  createCodegen,
+} from "../../../packages/codegen/dist/index.js";
 import {
   builtinLibrary,
   playerglobalLibrary,
@@ -26,12 +30,17 @@ type Fault = {
   kind: "panic" | "oom" | "refuse";
   /** Calls of `name` to let by first. */
   skip: number;
+  /** Only once the rebuild's last step left a body's verification under way. */
+  midBody?: boolean;
 };
 
 /**
  * Instances of the test build with a small part budget, so that a rebuild
  * takes many steps; compaction wanted as `want` says, a move (with a spare
- * made ahead), in place, or neither; and `fault` injected once.
+ * made ahead), in place, or neither; a move's parts made `budget` bytes of
+ * garbage where it is set, 1 for a body a part when catch-up replays a
+ * compile's verification; bodies from `split` bytes of code long verified
+ * across parts where it is set, 1 for every body; and `fault` injected once.
  */
 function instrument(t: { mock: { method: typeof import("node:test").mock.method } }) {
   const state = {
@@ -42,6 +51,23 @@ function instrument(t: { mock: { method: typeof import("node:test").mock.method 
     inPlace: 0,
     /** Calls of domainLoadAbc, a move's ABCs given to its spare. */
     loadedAbcs: 0,
+    budget: null as number | null,
+    split: null as number | null,
+    /** Whether the rebuild's last step left a body's verification under way, and how many did. */
+    midBody: false,
+    midBodySteps: 0,
+    /** Parts of verifications catch-up replayed after their first (replayEntryStep). */
+    verifyParts: 0,
+    /** Whether the spare has a verification under way. */
+    verifying: false,
+    /** Calls made of a spare's exports that do a move's parts. */
+    spareCalls: 0,
+    /** Calls of a spare's domainRebuildStep. */
+    rebuildSteps: 0,
+    /** spareCalls as of a spare's last domainAdd, that call counted. */
+    spareAddAt: 0,
+    /** Entries replayed into the newest instance, a move's spare while one is under way. */
+    spareReplays: 0,
   };
   t.mock.method(WebAssembly, "instantiate", async (module: WebAssembly.Module, imports: object) => {
     const instance = new WebAssembly.Instance(module, imports);
@@ -68,6 +94,7 @@ function instrument(t: { mock: { method: typeof import("node:test").mock.method 
       state.inPlace++;
       return raw.domainCompact(...args);
     };
+    exports.domainRebuildBudget = (bytes: number) => raw.domainRebuildBudget(state.budget ?? bytes);
     for (const name of [
       "domainLoad",
       "domainLoadAbc",
@@ -77,12 +104,23 @@ function instrument(t: { mock: { method: typeof import("node:test").mock.method 
       "domainRevive",
       "domainRestore",
       "replayEntry",
+      "replayEntryStepped",
+      "replayEntryStep",
       "journalBytes",
     ]) {
       exports[name] = (...args: number[]) => {
+        raw.domainSplitLength(state.split ?? 0);
         state.loadedAbcs += name === "domainLoadAbc" ? 1 : 0;
+        state.spareCalls += n === 0 ? 0 : 1;
+        state.spareAddAt = n !== 0 && name === "domainAdd" ? state.spareCalls : state.spareAddAt;
         const fault = state.fault;
-        if (fault && fault.instance === n && fault.name === name && fault.skip-- <= 0) {
+        if (
+          fault &&
+          fault.instance === n &&
+          fault.name === name &&
+          (!fault.midBody || state.midBody) &&
+          fault.skip-- <= 0
+        ) {
           state.fault = null;
           switch (fault.kind) {
             case "panic":
@@ -92,11 +130,30 @@ function instrument(t: { mock: { method: typeof import("node:test").mock.method 
               oom = true;
               break;
             case "refuse":
-              return name === "domainRebuildStep" ? -1 : 0;
+              return name === "domainRebuildStep" || name.startsWith("replayEntryStep") ? -1 : 0;
           }
         }
 
-        return raw[name](...args);
+        const result = raw[name](...args);
+        state.rebuildSteps += n !== 0 && name === "domainRebuildStep" ? 1 : 0;
+        const replay = name === "domainAdd" || name.startsWith("replayEntry");
+        state.spareReplays += n === state.made - 1 && replay ? 1 : 0;
+        if (name === "domainRebuildStep") {
+          const work = Buffer.from(
+            raw.memory.buffer,
+            raw.domainRebuildStepWork(),
+            raw.outputLength(),
+          ).toString("latin1");
+          state.midBody = result === 0 && work.endsWith(" 1");
+          state.midBodySteps += state.midBody ? 1 : 0;
+        }
+
+        if (name.startsWith("replayEntryStep")) {
+          state.verifyParts += name === "replayEntryStep" ? 1 : 0;
+          state.verifying = result === 0;
+        }
+
+        return result;
       };
     }
 
@@ -193,10 +250,14 @@ function outcome(c: Codegen, added: number): string[] {
   return out;
 }
 
-/** The same calls on a compiler that never compacts. */
-async function twin(calls: number) {
+/** The same calls on a compiler that never compacts, after heavy's first if `heavied`. */
+async function twin(calls: number, heavied = false) {
   const c = await createCodegen(module);
   const d = { ...setUp(c), made: [] as number[] };
+  if (heavied) {
+    heavy(c, d);
+  }
+
   for (let i = 0; i < calls; i++) {
     call(c, d, i);
   }
@@ -275,7 +336,7 @@ for (const every of [1, 5, 25]) {
 }
 
 test("many moves in turn, each swap compiling as a compiler that never compacted", async (t) => {
-  instrument(t);
+  const state = instrument(t);
   const c = await createCodegen(module);
   const twinned = await createCodegen(module);
   const d = { ...setUp(c), made: [] as number[] };
@@ -283,17 +344,21 @@ test("many moves in turn, each swap compiling as a compiler that never compacted
   let calls = 0;
   for (let moved = 1; moved <= 6; moved++) {
     let progress = await startMove(c);
-    let parts = 0;
+    const replayed = state.spareReplays;
+    let slices = 0;
+    let caughtUp = 0;
     while (progress === "moving") {
-      progress = c.compactStep(NO_TIME);
-      // Calls every few parts, in every phase, and some between moves.
-      if (++parts % (moved + 1) === 0) {
+      progress = c.compactStep(ticking());
+      // Calls every few slices, in every phase, catch-up's included, and some between moves.
+      if (++slices % (moved + 1) === 0) {
+        caughtUp += state.spareReplays > replayed ? 1 : 0;
         call(c, d, calls);
         call(twinned, e, calls++);
       }
     }
 
     assert.equal(progress, "done", `move ${moved}`);
+    assert.ok(caughtUp > 0, `move ${moved}: no calls once the spare replayed`);
     assert.equal(c.usage().moves.completed, moved);
     assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added), `after move ${moved}`);
     for (let k = 0; k < 3; k++) {
@@ -308,27 +373,501 @@ test("many moves in turn, each swap compiling as a compiler that never compacted
   assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
 });
 
-test("a move whose catch-up keeps being outrun finishes catching up in one slice", async (t) => {
-  instrument(t);
+/**
+ * A deadline whose time runs out a millisecond each time it is asked, as
+ * the parts of a slice take time: compactStep asks once at its start and
+ * once after each part.
+ */
+function ticking() {
+  let elapsed = 0;
+  return { timeRemaining: () => -elapsed++ };
+}
+
+/**
+ * A deadline as ticking's, but `given` milliseconds long and stopping at 0, as an IdleDeadline
+ * does: it never tells how far past its end a slice went.
+ */
+function clamped(given: number) {
+  let elapsed = 0;
+  return { timeRemaining: () => Math.max(0, given - elapsed++) };
+}
+
+/** How many parts a slice that catches up long may make at most: CATCH_UP_Overrun's milliseconds, one a part. */
+const OVERRUN_PARTS = 25;
+/** As OVERRUN_PARTS, for a catch-up outrun past twice CATCH_UP_Slices: CATCH_UP_OverrunLate's. */
+const OVERRUN_LATE_PARTS = 50;
+
+/** compactStep with `deadline`: its progress, and the calls of the spare it made. */
+function sliced(c: Codegen, state: ReturnType<typeof instrument>, deadline: CompactDeadline) {
+  const before = state.spareCalls;
+  const progress = c.compactStep(deadline);
+  return { progress, parts: state.spareCalls - before };
+}
+
+test("a move whose catch-up keeps being outrun catches up in slices of its overrun at most", async (t) => {
+  const state = instrument(t);
   const c = await createCodegen(module);
   const d = { ...setUp(c), made: [] as number[] };
   await startMove(c);
   let calls = 0;
+  let most = 0;
   let progress = "moving";
   while (progress === "moving") {
-    progress = c.compactStep(NO_TIME);
-    // Two calls a part: catching up one entry a part never ends.
-    for (let k = 0; k < 2 && calls < 400; k++) {
+    const slice = sliced(c, state, ticking());
+    progress = slice.progress;
+    most = Math.max(most, slice.parts);
+    // A call each slice: never caught up in a slice of the host's own, but in slices of
+    // CATCH_UP_Overrun, which replay more than a call makes (two a slice outrun them).
+    if (calls < 400) {
       call(c, d, calls++);
     }
   }
 
   assert.equal(progress, "done");
+  assert.ok(most <= OVERRUN_PARTS + 1, `${most} parts in a slice`);
   assert.ok(calls < 400, `caught up after ${calls} calls`);
   assert.deepEqual(outcome(c, d.added), await twin(calls));
 });
 
-for (const [name, kind, skip] of [
+test("a move outrun twice as fast catches up once its slices' overrun grows", async (t) => {
+  const state = instrument(t);
+  const c = await createCodegen(module);
+  const d = { ...setUp(c), made: [] as number[] };
+  await startMove(c);
+  let calls = 0;
+  let most = 0;
+  let progress = "moving";
+  while (progress === "moving") {
+    const slice = sliced(c, state, ticking());
+    progress = slice.progress;
+    most = Math.max(most, slice.parts);
+    // Two calls a slice, more than slices of CATCH_UP_Overrun replay at first: caught up after
+    // some 420 calls, once the later slices have replayed more than the calls make.
+    for (let k = 0; k < 2 && calls < 800; k++) {
+      call(c, d, calls++);
+    }
+  }
+
+  assert.equal(progress, "done");
+  assert.ok(most > OVERRUN_PARTS + 1, `${most} parts in a slice, CATCH_UP_OverrunLate's unused`);
+  assert.ok(most <= OVERRUN_LATE_PARTS + 1, `${most} parts in a slice`);
+  assert.ok(calls < 800, `caught up after ${calls} calls`);
+  assert.deepEqual(outcome(c, d.added), await twin(calls));
+});
+
+test("a deadline that stops at 0 ends a catch-up's slices there however long it was outrun", async (t) => {
+  const state = instrument(t);
+  const c = await createCodegen(module);
+  const d = { ...setUp(c), made: [] as number[] };
+  await startMove(c);
+  let calls = 0;
+  let slices = 0;
+  let most = 0;
+  let progress = "moving";
+  while (progress === "moving") {
+    const slice = sliced(c, state, clamped(0));
+    progress = slice.progress;
+    // Past the slices it would overrun in: one part a slice still.
+    if (++slices > 3 * 32) {
+      most = Math.max(most, slice.parts);
+    }
+
+    if (calls < 120) {
+      call(c, d, calls++);
+    }
+  }
+
+  assert.equal(progress, "done");
+  assert.ok(slices > 3 * 32, `${slices} slices`);
+  assert.ok(most <= 2, `${most} parts in a slice`);
+  assert.deepEqual(outcome(c, d.added), await twin(calls));
+});
+
+test("a coarse clock, the same across short parts, still catches up a move outrun long", async (t) => {
+  const state = instrument(t);
+  const c = await createCodegen(module);
+  const d = { ...setUp(c), made: [] as number[] };
+  await startMove(c);
+  let calls = 0;
+  let most = 0;
+  let progress = "moving";
+  while (progress === "moving") {
+    // A millisecond each second time it is asked, as a part shorter than a tick reads the same.
+    let reads = 0;
+    const slice = sliced(c, state, { timeRemaining: () => 0.5 - Math.floor(reads++ / 2) });
+    progress = slice.progress;
+    most = Math.max(most, slice.parts);
+    if (calls < 400) {
+      call(c, d, calls++);
+    }
+  }
+
+  assert.equal(progress, "done");
+  assert.ok(most > 2, `${most} parts in a slice`);
+  assert.ok(calls < 400, `caught up after ${calls} calls`);
+  assert.deepEqual(outcome(c, d.added), await twin(calls));
+});
+
+test("a deadline that stays below 0 ends a slice at SLICE_Parts parts", async (t) => {
+  const state = instrument(t);
+  state.budget = 1;
+  const c = await createCodegen(module);
+  const d = { ...setUp(c), made: [] as number[] };
+  await startMove(c);
+  heavy(c, d);
+  let most = 0;
+  let progress = "moving";
+  for (let k = 0; k < 400 && progress === "moving"; k++) {
+    const slice = sliced(c, state, { timeRemaining: () => -1 });
+    progress = slice.progress;
+    most = Math.max(most, slice.parts);
+  }
+
+  assert.ok(most <= 1000, `${most} parts in a slice`);
+});
+
+test("a deadline that falls by less than a part's time a part is not cut at SLICE_Parts parts", async (t) => {
+  const state = instrument(t);
+  state.budget = 1;
+  const c = await createCodegen(module);
+  const d = { ...setUp(c), made: [] as number[] };
+  await startMove(c);
+  heavy(c, d);
+  let most = 0;
+  let progress = "moving";
+  for (let k = 0; k < 400 && progress === "moving"; k++) {
+    // 20 ms, a microsecond a part, as catch-up replays a compile's log.
+    let reads = 0;
+    const slice = sliced(c, state, { timeRemaining: () => 20 - reads++ / 1000 });
+    progress = slice.progress;
+    most = Math.max(most, slice.parts);
+  }
+
+  assert.equal(progress, "done");
+  assert.ok(most > 1000, `${most} parts in a slice`);
+});
+
+// playerglobal's 266 KB, over LARGE_Add, take some 8 ms of a slice's time (ADD_Rate).
+for (const [given, own] of [
+  [100, false],
+  [5, true],
+] as const) {
+  test(`a large ABC's add, replayed in a slice with ${given} ms, ${own ? "starts" : "shares"} it`, async (t) => {
+    const state = instrument(t);
+    const c = await createCodegen(module);
+    const d = { ...setUp(c), made: [] as number[] };
+    await startMove(c);
+    // An entry before it, so that the add is not the first part of the catch-up's first slice.
+    call(c, d, 1);
+    assert.equal(c.add(playerglobalLibrary, true, d.kept), 0);
+    d.added++;
+    let first: boolean | null = null;
+    let progress = "moving";
+    for (let k = 0; k < 10_000 && progress === "moving"; k++) {
+      const before = state.spareCalls;
+      let reads = 0;
+      progress = sliced(c, state, { timeRemaining: () => given - reads++ / 100 }).progress;
+      if (first === null && state.spareAddAt > before) {
+        first = state.spareAddAt === before + 1;
+      }
+    }
+
+    assert.equal(progress, "done");
+    assert.equal(first, own);
+    const twinned = await createCodegen(module);
+    const e = { ...setUp(twinned), made: [] as number[] };
+    call(twinned, e, 1);
+    assert.equal(twinned.add(playerglobalLibrary, true, e.kept), 0);
+    assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added + 1));
+  });
+}
+
+test("a move's rebuild goes on until REBUILD_Floor into a slice given time, past its deadline", async (t) => {
+  const state = instrument(t);
+  state.budget = 1;
+  const c = await createCodegen(module);
+  setUp(c);
+  await startMove(c);
+  // A slice of 3.5 ms, a millisecond a part, and one given no time.
+  for (const [given, floor] of [
+    [3.5, 9],
+    [0, 1],
+  ]) {
+    let most = 0;
+    for (let k = 0; k < 20; k++) {
+      let elapsed = 0;
+      const before = state.rebuildSteps;
+      c.compactStep({ timeRemaining: () => given - elapsed++ });
+      most = Math.max(most, state.rebuildSteps - before);
+    }
+
+    assert.equal(most, floor, `${given} ms given`);
+  }
+
+  // One that stops at 0, which tells no time past it: none past it.
+  let most = 0;
+  for (let k = 0; k < 20; k++) {
+    const before = state.rebuildSteps;
+    c.compactStep(clamped(3));
+    most = Math.max(most, state.rebuildSteps - before);
+  }
+
+  assert.equal(most, 3, "3 ms given, stopping at 0");
+});
+
+test("a move outrun by large compiles verified a body a part never catches up in one slice", async (t) => {
+  const state = instrument(t);
+  state.budget = 1;
+  const c = await createCodegen(module);
+  const twinned = await createCodegen(module);
+  const d = { ...setUp(c), made: [] as number[] };
+  const e = { ...setUp(twinned), made: [] as number[] };
+  await startMove(c);
+  let slices = 0;
+  let calls = 0;
+  let most = 0;
+  let progress = "moving";
+  while (progress === "moving") {
+    const slice = sliced(c, state, ticking());
+    progress = slice.progress;
+    most = Math.max(most, slice.parts);
+    // Thousands of parts to verify in catch-up, far more than the slices
+    // before its overrun get through, and calls all along.
+    if (++slices <= 4) {
+      heavy(c, d);
+      heavy(twinned, e);
+    }
+
+    if (calls < 40) {
+      call(c, d, calls);
+      call(twinned, e, calls++);
+    }
+  }
+
+  assert.equal(progress, "done");
+  assert.ok(state.verifyParts > 1000, `${state.verifyParts} parts`);
+  assert.ok(most <= OVERRUN_LATE_PARTS + 1, `${most} parts in a slice`);
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+});
+
+/**
+ * A large ABC, builtin, loaded into a new child of the kept domain and
+ * compiled: a verification of hundreds of bodies. The child, which call
+ * never drops.
+ */
+function heavy(c: Codegen, d: Domain): number {
+  const child = c.childDomain(d.kept);
+  assert.equal(c.add(builtinLibrary, true, child), 0);
+  c.compileModule([], d.added++);
+  return child;
+}
+
+/** compactStep with no time, a part a call, until the spare has a verification under way. */
+function untilVerifying(c: Codegen, state: ReturnType<typeof instrument>): void {
+  for (let parts = 0; !state.verifying; parts++) {
+    assert.ok(parts < 100_000, "catch-up verified nothing a part at a time");
+    assert.equal(c.compactStep(NO_TIME), "moving");
+  }
+}
+
+test("a compile's verification, replayed in catch-up a body a part, ends as a compiler that never compacted", async (t) => {
+  const state = instrument(t);
+  state.budget = 1;
+  const c = await createCodegen(module);
+  const twinned = await createCodegen(module);
+  const d = { ...setUp(c), made: [] as number[] };
+  const e = { ...setUp(twinned), made: [] as number[] };
+  let progress = await startMove(c);
+  heavy(c, d);
+  heavy(twinned, e);
+  // Calls while the spare is between two parts of a verification, each
+  // compiling more for it to verify in parts after the one under way.
+  let calls = 0;
+  while (progress === "moving") {
+    progress = c.compactStep(NO_TIME);
+    if (state.verifying && calls < 20) {
+      call(c, d, calls);
+      call(twinned, e, calls++);
+    }
+  }
+
+  assert.equal(progress, "done");
+  assert.equal(c.usage().moves.completed, 1);
+  assert.deepEqual(c.usage().moves.aborted, NO_ABORTS);
+  assert.equal(calls, 20);
+  assert.ok(state.verifyParts > 300, `${state.verifyParts} parts`);
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+  // The move's checkpoint and journal recover the domain.
+  assert.equal(c.add(PANIC), 1107);
+  assert.equal(twinned.add(PANIC), 1107);
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+});
+
+test("a domain dropped while catch-up verifies its compile a part at a time is dropped after it", async (t) => {
+  const state = instrument(t);
+  state.budget = 1;
+  const c = await createCodegen(module);
+  const twinned = await createCodegen(module);
+  const d = { ...setUp(c), made: [] as number[] };
+  const e = { ...setUp(twinned), made: [] as number[] };
+  await startMove(c);
+  const child = heavy(c, d);
+  const twinChild = heavy(twinned, e);
+  untilVerifying(c, state);
+  c.dropDomain(child);
+  twinned.dropDomain(twinChild);
+  assert.equal(finish(c), "done");
+  assert.deepEqual(c.usage().moves.aborted, NO_ABORTS);
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+  assert.equal(c.add(PANIC), 1107);
+  assert.equal(twinned.add(PANIC), 1107);
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+});
+
+test("a reset, or a recovery, while catch-up verifies a compile a part at a time supersedes the move", async (t) => {
+  const state = instrument(t);
+  state.budget = 1;
+  const c = await createCodegen(module);
+  const d = { ...setUp(c), made: [] as number[] };
+  await startMove(c);
+  heavy(c, d);
+  untilVerifying(c, state);
+  c.reset();
+  assert.equal(c.usage().moves.aborted.superseded, 1);
+  const fresh = await createCodegen(module);
+  fresh.reset();
+  for (const g of [c, fresh]) {
+    assert.equal(g.add(builtinLibrary, true), 0);
+  }
+
+  assert.equal(c.compileModule([], 0), fresh.compileModule([], 0));
+
+  const r = await createCodegen(module);
+  const twinned = await createCodegen(module);
+  const f = { ...setUp(r), made: [] as number[] };
+  const e = { ...setUp(twinned), made: [] as number[] };
+  await startMove(r);
+  heavy(r, f);
+  heavy(twinned, e);
+  untilVerifying(r, state);
+  assert.equal(r.add(PANIC), 1107);
+  assert.equal(r.usage().moves.aborted.superseded, 1);
+  assert.deepEqual(outcome(r, f.added), outcome(twinned, e.added));
+});
+
+/** compactStep with no time, a part a call, until the rebuild has a body's verification under way. */
+function untilMidBody(c: Codegen, state: ReturnType<typeof instrument>): void {
+  for (let parts = 0; !state.midBody; parts++) {
+    assert.ok(parts < 100_000, "the rebuild verified no body across parts");
+    assert.equal(c.compactStep(NO_TIME), "moving");
+  }
+}
+
+test("a move whose rebuild and catch-up verify each body across parts ends as a compiler that never compacted", async (t) => {
+  const state = instrument(t);
+  state.budget = 1;
+  state.split = 1;
+  const c = await createCodegen(module);
+  const twinned = await createCodegen(module);
+  const d = { ...setUp(c), made: [] as number[] };
+  const e = { ...setUp(twinned), made: [] as number[] };
+  let progress = await startMove(c);
+  heavy(c, d);
+  heavy(twinned, e);
+  // Calls while a body's verification is under way, in the rebuild and in catch-up.
+  let calls = 0;
+  while (progress === "moving") {
+    progress = c.compactStep(NO_TIME);
+    if ((state.midBody || state.verifying) && calls < 30) {
+      call(c, d, calls);
+      call(twinned, e, calls++);
+    }
+  }
+
+  assert.equal(progress, "done");
+  assert.deepEqual(c.usage().moves.aborted, NO_ABORTS);
+  assert.equal(calls, 30);
+  assert.ok(state.midBodySteps > 1000, `${state.midBodySteps} steps ended mid-body`);
+  assert.ok(state.verifyParts > 1000, `${state.verifyParts} parts`);
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+  assert.equal(c.add(PANIC), 1107);
+  assert.equal(twinned.add(PANIC), 1107);
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+});
+
+test("a reset, a recovery, or a revival in place while the rebuild verifies a body across parts supersedes the move", async (t) => {
+  const state = instrument(t);
+  state.budget = 1;
+  state.split = 1;
+  for (const what of ["reset", "recovery", "revival"]) {
+    const c = await createCodegen(module);
+    const twinned = await createCodegen(module);
+    const d = { ...setUp(c), made: [] as number[] };
+    const e = { ...setUp(twinned), made: [] as number[] };
+    if (what === "revival") {
+      // A first move lets go of the evicted child's ABCs, which a revival then links again in place.
+      await startMove(c);
+      assert.equal(c.compact(), true);
+    }
+
+    await startMove(c);
+    state.midBody = false;
+    untilMidBody(c, state);
+    switch (what) {
+      case "reset":
+        c.reset();
+        twinned.reset();
+        for (const g of [c, twinned]) {
+          assert.equal(g.add(builtinLibrary, true), 0);
+        }
+        break;
+      case "recovery":
+        assert.equal(c.add(PANIC), 1107);
+        break;
+      case "revival":
+        call(c, d, 2);
+        call(twinned, e, 2);
+        break;
+    }
+
+    assert.equal(c.usage().moves.aborted.superseded, 1, what);
+    assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added), what);
+  }
+});
+
+for (const kind of ["panic", "oom", "refuse"] as const) {
+  test(`a spare's domainRebuildStep that ${kind === "refuse" ? "refuses" : kind === "oom" ? "runs out of memory" : "panics"} with a body's verification under way gives the move up`, async (t) => {
+    const state = instrument(t);
+    state.budget = 1;
+    state.split = 1;
+    const c = await createCodegen(module);
+    const d = { ...setUp(c), made: [] as number[] };
+    state.fault = { instance: 1, name: "domainRebuildStep", kind, skip: 3, midBody: true };
+    let progress = await startMove(c);
+    let calls = 0;
+    while (progress === "moving") {
+      progress = c.compactStep(NO_TIME);
+      if (state.midBody && calls < 7) {
+        call(c, d, calls++);
+      }
+    }
+
+    assert.equal(progress, "none");
+    assert.equal(state.fault, null, "the fault was injected");
+    assert.equal(c.usage().moves.aborted[kind === "refuse" ? "refused" : "spare"], 1);
+    for (; calls < 60; calls++) {
+      call(c, d, calls);
+    }
+
+    state.split = null;
+    await startMove(c);
+    assert.equal(c.compact(), true);
+    assert.equal(c.usage().moves.completed, 1);
+    assert.deepEqual(outcome(c, d.added), await twin(calls));
+  });
+}
+
+for (const [name, kind, skip, split] of [
   ["domainLoad", "refuse", 0],
   ["domainLoad", "panic", 0],
   ["domainLoadAbc", "panic", 1],
@@ -337,16 +876,34 @@ for (const [name, kind, skip] of [
   ["domainRebuildStep", "oom", 20],
   ["domainRebuildStep", "refuse", 20],
   ["domainAdd", "panic", 0],
-  ["replayEntry", "panic", 0],
+  ["replayEntryStepped", "panic", 0],
+  ["replayEntryStepped", "oom", 0],
+  ["replayEntryStepped", "refuse", 0],
+  ["replayEntryStep", "panic", 0],
+  ["replayEntryStep", "oom", 0],
+  ["replayEntryStep", "refuse", 0],
   ["domainRestore", "oom", 0],
   ["domainRevive", "panic", 0],
-] as const) {
-  test(`a spare's ${name} that ${kind === "refuse" ? "refuses" : kind === "oom" ? "runs out of memory" : "panics"} gives the move up`, async (t) => {
+  // Mid-body: each body's verification across parts.
+  ["replayEntryStep", "panic", 2, true],
+  ["replayEntryStep", "oom", 2, true],
+  ["replayEntryStep", "refuse", 2, true],
+] as [string, Fault["kind"], number, boolean?][]) {
+  const midBody = split === true;
+  test(`a spare's ${name} that ${kind === "refuse" ? "refuses" : kind === "oom" ? "runs out of memory" : "panics"}${midBody ? " mid-body" : ""} gives the move up`, async (t) => {
     const state = instrument(t);
+    // A large compile, its verification replayed in catch-up a body a part.
+    const heavied = name.startsWith("replayEntryStep");
+    state.budget = heavied ? 1 : null;
+    state.split = midBody ? 1 : null;
     const c = await createCodegen(module);
     const d = { ...setUp(c), made: [] as number[] };
     state.fault = { instance: 1, name, kind, skip };
     let progress = await startMove(c);
+    if (heavied) {
+      heavy(c, d);
+    }
+
     let calls = 0;
     while (progress === "moving") {
       progress = c.compactStep(NO_TIME);
@@ -369,10 +926,11 @@ for (const [name, kind, skip] of [
       call(c, d, calls);
     }
 
+    state.split = null;
     await startMove(c);
     assert.equal(c.compact(), true);
     assert.equal(c.usage().moves.completed, 1);
-    assert.deepEqual(outcome(c, d.added), await twin(calls));
+    assert.deepEqual(outcome(c, d.added), await twin(calls, heavied));
   });
 }
 
@@ -701,6 +1259,63 @@ test("a stepped revival takes the place of a compaction move already rebuilding"
     c.compactStep(NO_TIME);
   }
 
+  assert.equal(c.reviveDomain(d.evicted, evictedAbcs(), true), false);
+  twinned.reviveDomain(e.evicted, evictedAbcs());
+  let progress = c.compactStep(NO_TIME);
+  assert.equal(c.usage().moves.aborted.superseded, 1);
+  for (let tries = 0; progress === "moving" && c.usage().moves.started < 2; tries++) {
+    assert.ok(tries < 10, "no revival move started");
+    await spareMade();
+    progress = c.compactStep(NO_TIME);
+  }
+
+  assert.equal(finish(c), "done");
+  assert.equal(c.usage().moves.revived, 1);
+  assert.equal(c.isLive(d.evicted), true);
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+});
+
+test("compact finishes a move whose catch-up verifies a compile a part at a time", async (t) => {
+  const state = instrument(t);
+  state.budget = 1;
+  const c = await createCodegen(module);
+  const d = { ...setUp(c), made: [] as number[] };
+  await startMove(c);
+  heavy(c, d);
+  untilVerifying(c, state);
+  assert.equal(c.compact(), true);
+  assert.equal(state.verifying, false);
+  assert.equal(c.usage().moves.completed, 1);
+  assert.deepEqual(c.usage().moves.aborted, NO_ABORTS);
+  assert.deepEqual(outcome(c, d.added), await twin(0, true));
+});
+
+test("a revival without stepped finishes its move whose catch-up verifies a compile a part at a time", async (t) => {
+  const { state, c, twinned, d, e } = await staleChild(t);
+  state.budget = 1;
+  assert.equal(c.reviveDomain(d.evicted, evictedAbcs(), true), false);
+  twinned.reviveDomain(e.evicted, evictedAbcs());
+  await startMove(c);
+  heavy(c, d);
+  heavy(twinned, e);
+  untilVerifying(c, state);
+  assert.equal(c.reviveDomain(d.evicted, evictedAbcs()), true);
+  assert.equal(state.verifying, false);
+  const usage = c.usage();
+  assert.equal(usage.moves.completed, 1);
+  assert.equal(usage.moves.revived, 1);
+  assert.deepEqual(usage.moves.aborted, NO_ABORTS);
+  assert.deepEqual(outcome(c, d.added), outcome(twinned, e.added));
+});
+
+test("a stepped revival takes the place of a move whose catch-up verifies a compile a part at a time", async (t) => {
+  const { state, c, twinned, d, e } = await staleChild(t);
+  state.want = "move";
+  state.budget = 1;
+  await startMove(c);
+  heavy(c, d);
+  heavy(twinned, e);
+  untilVerifying(c, state);
   assert.equal(c.reviveDomain(d.evicted, evictedAbcs(), true), false);
   twinned.reviveDomain(e.evicted, evictedAbcs());
   let progress = c.compactStep(NO_TIME);

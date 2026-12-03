@@ -25,7 +25,7 @@ that find one another by relative URL (`packages/swf2es`). One tag
 defines the element:
 
 ```html
-<script type="module" src="https://unpkg.com/swf2es@0.1.42"></script>
+<script type="module" src="https://unpkg.com/swf2es@0.1.43"></script>
 
 <swf2es-player src="movie.swf" width="800" height="600"></swf2es-player>
 ```
@@ -37,7 +37,7 @@ page that configures its players adds them from that script. Until
 1.0 a minor release may break a page, so pin a version: on unpkg at least
 the minor one (`swf2es@0.1` redirects to the newest 0.1 release, whose
 files then load together); on jsDelivr the exact one
-(`https://cdn.jsdelivr.net/npm/swf2es@0.1.42`), as it serves a range
+(`https://cdn.jsdelivr.net/npm/swf2es@0.1.43`), as it serves a range
 without redirecting, and the files loaded later would follow the range.
 `swf2es.js` defines the element; `codegen.wasm`, the renderer and the
 workers' host load with the first player, `worker.js` for a SWF that uses
@@ -217,10 +217,19 @@ instead, as the desktop app's window, which needs no click.
 
 The player's context menu has a "Show stats" item ("Hide stats" while it
 shows), just above "About swf2es", that shows a small performance meter
-in the player's top left corner. It shows the SWF's frames a second
-against its frame rate, the player's ms in a frame (median and worst
-over the last second), draw calls, the JS heap where the browser reports
-it, and the WebAssembly memories. Choosing the item is the viewer's
+in the player's top left corner. It shows the SWF's frames played a
+second against its frame rate ("fps"), how many of them a second reached
+the screen ("shown"), the player's ms in a frame (median and worst over
+the last second), draw calls, the JS heap where the browser reports it,
+and the WebAssembly memories. The two frame figures part where the
+display or the drawing cannot keep up: a SWF faster than the display, or
+one whose drawing slows the display's frames, plays more than one frame
+between two the browser shows and keeps its speed, and the frames in
+between are never seen; so a 60 fps SWF on a display or GPU that
+manages 30 a second shows "60.0 / 60 fps" and "30.0 fps" shown. Where
+the host lags further still, the player plays one frame a display frame
+and drops the time it cannot catch up, as Flash does, and "fps" falls
+below the rate. Choosing the item is the viewer's
 choice and is kept in localStorage for every element of the origin; each
 element applies it as its SWF starts, and the meter is off by default.
 `performancemeter="false"` on an element, or `configure({
@@ -384,10 +393,10 @@ the page's scripts (`crossorigin` lets it load on a cross-origin isolated
 page whose policy is `require-corp`, too):
 
 ```html
-<script src="https://unpkg.com/swf2es@0.1.42/dist/plugin.js" crossorigin></script>
+<script src="https://unpkg.com/swf2es@0.1.43/dist/plugin.js" crossorigin></script>
 <script src="swfobject.js"></script>
 <script type="module">
-  import { watchFlash } from "https://unpkg.com/swf2es@0.1.42";
+  import { watchFlash } from "https://unpkg.com/swf2es@0.1.43";
 
   watchFlash();
 </script>

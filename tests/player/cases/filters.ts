@@ -699,4 +699,44 @@ export const filterCases: PlayerCase[] = [
     tolerance: 8,
     maxOutliers: 60,
   },
+  {
+    // The clear pixels of the bitmap adl draws a display object's filters into, cleared by a child
+    // in alpha mode and read through over an inverted shape, and a blur on an object of no whole
+    // width drawn as it is (scripts/FilterBitmapClear.as).
+    name: "filter-bitmap-clear",
+    swf: (abc) => bare(abc, 4, "FilterBitmapClear", 280, 200),
+    script: "FilterBitmapClear",
+    frames: 4,
+    capture: [1, 4],
+    tolerance: 3,
+    maxOutliers: 0,
+  },
+  {
+    // Children in alpha mode scaled to no whole width or turned, as a SWF of 6 frames has them: adl
+    // clears as many pixels as they are wide, rounded up, from the one their left edge lies on.
+    name: "filter-bitmap-clear-turned",
+    swf: (abc) => bare(abc, 6, "FilterBitmapClear", 280, 40),
+    script: "FilterBitmapClear",
+    frames: 4,
+    capture: [1, 4],
+    // The glow at the edges adl draws turned or scaled, which it draws a little apart from swf2es
+    // (up to 23 a channel); past its bitmap, the gap this holds, 127.
+    tolerance: 24,
+    maxOutliers: 0,
+  },
+  {
+    // The same between pixels, as a SWF of 5 frames has it.
+    name: "filter-bitmap-clear-fractional",
+    swf: (abc) => bare(abc, 5, "FilterBitmapClear", 280, 120),
+    script: "FilterBitmapClear",
+    frames: 4,
+    capture: [1, 4],
+    tolerance: 3,
+    maxOutliers: 0,
+    gap:
+      "adl leaves out what of a filtered object falls past its bitmap before it filters it, the " +
+      "bitmap starting on the pixel its left edge lies on and as many pixels wide as the object, " +
+      "rounded up, which leaves out a pixel its right or bottom edge only enters; swf2es filters " +
+      "it, though its bitmap is as wide as adl's",
+  },
 ];

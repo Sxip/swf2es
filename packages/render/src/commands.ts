@@ -10,20 +10,26 @@ export const STENCIL_PUSH = 3;
 export const STENCIL_POP = 4;
 /**
  * A layer begun, drawn into a target of its own over the rectangle of the
- * target whose x, y, width and height are params from `a`, `b` 1 where
- * filters will read it past that rectangle, which is then clear too, 2
+ * target whose x, y, width and height are params from `a`, `b` LAYER_FILTERED
+ * where filters will read it past that rectangle, which is then clear too,
+ * with LAYER_SOLID where it is the bitmap of its filters (SceneList.solids), 2
  * where it is drawn as a layer whatever it holds (SceneList.groups); and
  * composited onto the one below in blend mode `a`, coloured by row `b`
  * (or -1), its output kept as kept output `c` (Keeps), or not (-1). The
- * push's `c` is 1 where it is drawn for its blend mode alone (SceneList.fresh).
+ * push's `c` has 1 where it is drawn for its blend mode alone
+ * (SceneList.fresh), and above that bit how it reads what is below it in a
+ * layer so drawn (SceneList.below).
  */
 export const LAYER_PUSH = 5;
 export const LAYER_POP = 6;
+/** LAYER_PUSH's `b` for a filtered layer, and the bit added for one that is its filters' bitmap. */
+export const LAYER_FILTERED = 1;
+export const LAYER_SOLID = 4;
 /** The filters of chain `a` of the frame's filter list run over the layer drawn into, in turn. */
 export const FILTER = 7;
 /**
  * A kept output (Keeps) composited again onto the target drawn into, in
- * blend mode `b`, coloured by row `c` (or -1): its rectangle's x, y, width
+ * blend mode `b` (modeWithBelow), coloured by row `c` (or -1): its rectangle's x, y, width
  * and height, then its id, are params from `a`.
  */
 export const COMPOSITE = 8;
@@ -38,8 +44,44 @@ export const COMPOSITE = 8;
  */
 export const HOLD_PUSH = 9;
 export const HOLD_POP = 10;
-/** Held output `a` composited onto the target drawn into, in blend mode `b`, coloured by row `c` (or -1). */
+/**
+ * Held output `a` composited onto the target drawn into, in blend mode `b`
+ * (modeWithBelow), coloured by row `c` (or -1).
+ */
 export const HELD = 11;
+
+/**
+ * A kept or held output's blend mode (COMPOSITE's `b`, HELD's `b`) carries
+ * how it reads what is below it in a layer drawn for its blend mode alone
+ * (SceneList.below) from this bit up, where it reads otherwise than stored.
+ */
+const BELOW_BIT = 24;
+/** And this bit where it is the bitmap of its filters (SceneList.solids). */
+const SOLID_BIT = 1 << 23;
+
+/**
+ * Blend mode `mode` with `below` (SceneList.below) above it, and whether it
+ * is the bitmap of its filters (SceneList.solids), as COMPOSITE and HELD
+ * carry them.
+ */
+export function modeWithBelow(mode: number, below: number, solid = false): number {
+  return (solid ? mode | SOLID_BIT : mode) | (below << BELOW_BIT);
+}
+
+/** The blend mode of an operand modeWithBelow made. */
+export function operandMode(operand: number): number {
+  return operand & (SOLID_BIT - 1);
+}
+
+/** Whether an operand modeWithBelow made is the bitmap of its filters. */
+export function operandSolid(operand: number): boolean {
+  return (operand & SOLID_BIT) !== 0;
+}
+
+/** The below (SceneList.below) of an operand modeWithBelow made. */
+export function operandBelow(operand: number): number {
+  return operand >= 1 << BELOW_BIT ? operand >> BELOW_BIT : 0;
+}
 
 /**
  * What a frame asks of the backend, in order: each operation an opcode and

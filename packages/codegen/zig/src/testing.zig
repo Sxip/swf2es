@@ -18,6 +18,8 @@ const link = @import("avm2/link/domain.zig");
 const lifetime = @import("avm2/link/lifetime.zig");
 const rebuild = @import("avm2/link/rebuild.zig");
 const measure = @import("testing/measure.zig");
+const code_verifier = @import("avm2/abc/code/verifier.zig");
+const compile_rebuild = @import("compile/rebuild.zig");
 
 pub const panic = root.panic;
 
@@ -253,12 +255,29 @@ export fn domainEmitEachBytes(bodies: [*]const u8, bodies_len: u32, reuse: bool,
     return root.handOut(avm2.domainEmitEach(root.gpa(), bodies[0..bodies_len], reuse, which) catch |err| return root.fail(err));
 }
 
+/// The length of code from which the rebuild's and catch-up's verifiers
+/// verify a body across parts, for the tests to split short bodies; 0 or
+/// less for the compiler's own.
+export fn domainSplitLength(bytes: i32) void {
+    code_verifier.split_length = if (bytes > 0) @intCast(bytes) else code_verifier.SPLIT_Length;
+}
+
+/// Whether a rebuild in one call splits long bodies across steps as a
+/// stepped one does, which the compiler's own never does.
+export fn domainSplitSynchronous(on: bool) void {
+    compile_rebuild.split_synchronous = on;
+}
+
 export fn domainPartBudget(bytes: i32) void {
     avm2.domainPartBudget(bytes);
 }
 
 export fn domainIrAll() usize {
     return root.handOut(avm2.changed(domain.domainIrAll, .{root.gpa()}) catch |err| return root.fail(err));
+}
+
+export fn domainIrAllParted(limit: u32) usize {
+    return root.handOut(avm2.changed(domain.domainIrAllParted, .{ root.gpa(), limit }) catch |err| return root.fail(err));
 }
 
 export fn domainCheckIr() usize {
