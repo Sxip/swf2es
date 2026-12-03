@@ -105,15 +105,23 @@ export function indexedDbModuleCache(
             ready = db;
           }
 
-          // Another tab opening a later version: let go, and open again
-          // next time, unless this was let go of already for another.
-          db.onversionchange = () => {
-            db.close();
+          // Let go, and opened again next time, unless this was let go of
+          // already for another.
+          const gone = () => {
             if (opened === attempt) {
               opened = null;
               ready = null;
             }
           };
+          // Another tab opening a later version.
+          db.onversionchange = () => {
+            db.close();
+            gone();
+          };
+          // Closed by the browser, as Safari may close a page's in the
+          // background, or as the site's data is cleared: else every get
+          // and put would fail on it for as long as the page lives.
+          db.onclose = gone;
         },
         () => {
           if (opened === attempt) {

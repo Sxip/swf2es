@@ -180,7 +180,9 @@ second after the last get or put: a write that a load's next read
 waited behind took that read from 4 to 45 ms. A get that cannot mark its
 module used still returns it. A later version opened in another tab
 closes its connection, and the next call opens it again; `close` lets a
-host do the same. A database that did not open within `openTimeout`, or
+host do the same, and so does a connection the browser closes, as Safari
+may a page's in the background or as the site's data is cleared. A
+database that did not open within `openTimeout`, or
 failed to, is done without for `retryAfter` (30 s), then tried again.
 
 The cache starts opening its database as it is made, which `@swf2es/web`

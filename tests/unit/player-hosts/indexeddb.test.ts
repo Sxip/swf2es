@@ -166,6 +166,18 @@ function fakeIndexedDb(delay = 0) {
 
 const asFactory = (fake: ReturnType<typeof fakeIndexedDb>) => fake as unknown as Factory;
 
+test("a connection the browser closes is opened again at the next get", async () => {
+  const fake = fakeIndexedDb();
+  const cache = indexedDbModuleCache({ indexedDB: asFactory(fake) });
+  await cache.put("a", entry);
+  assert.equal(fake.opens, 1);
+  // As Safari closes a page's in the background, or as site data is cleared.
+  fake.last?.onclose?.();
+  assert.equal((await cache.get("a"))?.module, "m");
+  assert.equal(fake.opens, 2);
+  cache.close();
+});
+
 test("without requestIdleCallback, a put is written once a second has passed without a get", async () => {
   assert.equal(
     typeof (globalThis as { requestIdleCallback?: unknown }).requestIdleCallback,
