@@ -31,7 +31,14 @@ same URL, so that the page has one copy:
 
 Players already in the markup start as the module loads, before any
 script that imports it runs, so a page that configures its players adds
-them from that script, after `configure`.
+them from that script, after `configure`. To keep a player in the markup
+out of the module cache, as a storage or consent policy may need, give it
+`cache="false"`: it neither reads nor writes the cache, and makes no
+database for it, while the page's other players keep theirs.
+
+```html
+<swf2es-player src="movie.swf" width="800" height="600" cache="false"></swf2es-player>
+```
 
 `watchFlash` also lists Flash Player's plug-in in `navigator.plugins`,
 for the page's scripts that look for Flash before they write its tags

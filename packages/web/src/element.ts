@@ -678,7 +678,7 @@ export class Swf2esPlayerElement extends ElementBase {
       // Made now, the module cache opens its database while the compiler and
       // the libraries load: open by the first read, or, hanging, a miss.
       if (scripted) {
-        moduleCacheOptions();
+        moduleCacheOptions(this.#cached());
       }
 
       // A SWF that names what only AIR has plays as an AIR application, as
@@ -965,7 +965,7 @@ export class Swf2esPlayerElement extends ElementBase {
       apiVersion: apiVersion(attribute(this, "apiversion"), configuration().apiVersion),
       swfVersion,
       workerHost,
-      ...moduleCacheOptions(),
+      ...moduleCacheOptions(this.#cached()),
     });
     if (
       attribute(this, "allowcapture")?.toLowerCase() === "false" ||
@@ -1116,6 +1116,16 @@ export class Swf2esPlayerElement extends ElementBase {
       default:
         return configuration().workers !== false;
     }
+  }
+
+  /**
+   * Whether the SWFs the element plays next may use the page's module
+   * cache: not with `cache="false"`, which a page whose players are in its
+   * markup, and so start before its scripts could configure them, needs;
+   * any other value leaves it to the page's configuration.
+   */
+  #cached(): boolean {
+    return attribute(this, "cache")?.trim().toLowerCase() !== "false";
   }
 
   /** What the element's attributes let a SWF reach of its page and the network. */
