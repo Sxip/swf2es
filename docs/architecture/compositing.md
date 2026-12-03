@@ -340,9 +340,9 @@ x + 0.3 covers x to x + 10, one of 10.9 at x, or one turned or scaled,
 a pixel past the one its right edge lies on. adl leaves out what of the
 object falls past that before it filters it, which swf2es does not yet
 (the gap `filter-bitmap-clear-fractional`). A stroked shape's bitmap
-reaches a pixel further right and down in adl, and adl masks a masked
-filtered object before it filters it where swf2es filters it first:
-gaps from before. A blur's
+reaches a pixel further right and down in adl: a gap from before. A
+script's mask clips what the filters run on, so their bitmap is the
+masked object, padded (see [Masks](#masks-and-scroll-rectangles)). A blur's
 box steps a texel of its input, blur × texels to a stage pixel wide:
 stepping a stage pixel's texels instead, on a stage shown at three times
 its size, it strode over texels past its padding and cut a soft shadow
@@ -464,6 +464,17 @@ left out. A text field as a mask is still to come. What would clip a
 mask's own coverage (its own mask, scroll rectangle or a field's gutter)
 is drawn without, and counted (`unsupported.masks`).
 
+A filtered object's own mask, a script's, clips the object before its
+filters run, as its scroll rectangle does, as adl draws it (the
+`filter-masks` case): its filters' bitmap is the masked object, padded,
+and a glow or a shadow follows the masked outline past the mask. The
+view writes the mask inside the filters' layer, and draws it only when
+they run; their kept output is made anew when the mask moves against the
+object or anything in it changes (`keptOutput`). A mask on a parent of
+the filtered object, and a timeline's mask, even with the masked clip
+filtered, clip what the filters made (`filter-clip-depth`), as do masks
+on unfiltered objects, from outside the layer a blend draws them in.
+
 A script's mask (`mask`, or AVM1's `setMask`) masks by its alpha
 instead, where it and what it masks are both cached as bitmaps
 (`cacheAsBitmap`, or filters) and the mask is on the display list, as adl
@@ -477,15 +488,17 @@ masked as a layer, then the mask, as it would be drawn where it stands,
 into a layer of its own inside it, which is composited onto it by its
 alpha (`ALPHA_MASK`, GL's blending keeping d × sa), and the masked layer
 is cut to the mask's rectangle, past which nothing of it shows
-(`measureLayers`). A filtered object's filters run first, in a layer of
-their own inside the masked one, which then takes its blend mode, as
-Flash masks the bitmap the filters make. A mask met while an alpha mask
-is drawn clips by its shape, so that no two masks draw each other without
-end. The mask is drawn in its ancestors' colour as well as its own, which
-adl was not asked about, and its filters run each frame, keeping no
-output: its own place on the list may clear its objects' flags before the
-mask is drawn, which would leave a changed output unnoticed. adl rounds
-the mask's alpha on whole bytes, a level or two from the GPU's.
+(`measureLayers`). A filtered object is masked before its filters run,
+as with a mask by shape: what it masks and the mask's layer go in a
+layer of their own inside the filters', which takes its blend mode. A
+mask met while an alpha mask is drawn clips by its shape, so that no two
+masks draw each other without end. The mask is drawn in its own colour
+but not its ancestors', as adl draws it, a mask in a half transparent
+parent masking as one in an opaque parent, and its filters run each
+frame, keeping no output: its own place on the list may clear its
+objects' flags before the mask is drawn, which would leave a changed
+output unnoticed. adl rounds the mask's alpha on whole bytes, a level or
+two from the GPU's.
 
 `scrollRect` is kept as set, its edges rounded to whole pixels half to
 even, so its width and height are the rounded right and bottom less the
