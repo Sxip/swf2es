@@ -36,7 +36,7 @@ import {
 import { WebGLBackend } from "@swf2es/render/webgl";
 import { argbOf, type BitmapStore } from "../bitmap/bitmap.js";
 import { BitmapObject } from "../display/bitmapobject.js";
-import { concatColor, concatColorInto, IDENTITY_COLOR, sameColor } from "../display/color.js";
+import { concatColorInto, IDENTITY_COLOR, sameColor } from "../display/color.js";
 import { Container } from "../display/container.js";
 import { blendsBelow, CLEAN, type DisplayObject } from "../display/displayobject.js";
 import { concat, invert, shifted } from "../display/geometry.js";
@@ -794,6 +794,7 @@ export class RenderView implements Drawer {
     // masks would otherwise draw each other without end.
     let clipped = false;
     let alphaMask: DisplayObject | null = null;
+    let stencil: DisplayObject | null = null;
     // A 3D object's content is drawn into its bitmap (drawPlane), which a 2D mask clips there, in
     // its pass, not its quad on the stage.
     const plane = !hidden && !root && o.space !== null;
@@ -802,23 +803,7 @@ export class RenderView implements Drawer {
       if (mask?.parent && !this.inAlphaMask && cached(o) && cached(mask)) {
         alphaMask = mask;
       } else if (mask) {
-        const w = this.placedMask(mask);
-        const first = this.masks.maskBegin(this.scene);
-        this.masks.walkMask(
-          this.scene,
-          this.rows,
-          this.snapshotting,
-          mask,
-          w.a,
-          w.b,
-          w.c,
-          w.d,
-          w.tx,
-          w.ty,
-          true,
-        );
-        this.masks.maskUse(this.scene, first);
-        clipped = true;
+        stencil = mask;
       } else {
         unsupported.masks++;
       }
@@ -893,13 +878,21 @@ export class RenderView implements Drawer {
     const grouped = !hidden && blendsDirect(mode) && cachedChain(o) && severalFills(o);
     let drawnFrom = 0;
     let output: KeptOutput | null = null;
-    // Its filters run before its alpha mask is applied, as Flash masks the bitmap they make: then in
-    // a layer of their own, composited as normal into the one the mask is, which takes its mode.
-    const wrapped = alphaMask !== null && filtering !== null;
-    const inner = wrapped ? NORMAL : mode;
-    if (wrapped) {
-      this.scene.layerBegin();
+    // Its mask clips what its filters run on, inside their layer, as adl masks a filtered object
+    // before it filters it, by its shape or by its alpha alike: their bitmap is the masked object,
+    // padded, and a glow follows the masked outline, past the mask. Unfiltered, a mask clipping by
+    // its shape clips all the object draws, from outside its layer.
+    const stencilPlace = stencil ? this.placedMask(stencil) : null;
+    if (stencil && !filtering) {
+      this.pushMask(stencil, stencilPlace as Matrix);
+      clipped = true;
     }
+
+    // What an alpha mask masks, filtered, is a layer of its own in the filters' (drawAlphaMask).
+    const wrapped = alphaMask !== null && filtering !== null;
+    const filterMask = filtering ? (stencil ?? alphaMask) : null;
+    const filterMaskPlace =
+      stencilPlace ?? (alphaMask && filtering ? this.placedMask(alphaMask) : null);
 
     // A clip cached as a bitmap blends what it holds in a mode with its bitmap, not with what is
     // below it, as Flash draws them into the bitmap: drawn as a layer of its own where it holds
@@ -935,6 +928,8 @@ export class RenderView implements Drawer {
               this.frames,
               this.keptGeneration,
               whole,
+              filterMask,
+              filterMaskPlace,
             )
           : null;
       if (output?.reused) {
@@ -942,7 +937,7 @@ export class RenderView implements Drawer {
         const rect = this.filterLayers.keptRect;
         this.scene.keptLayer(
           k.id,
-          inner,
+          mode,
           layerRow,
           rect[0],
           rect[1],
@@ -961,6 +956,12 @@ export class RenderView implements Drawer {
         // them is, but not a filter's, an alpha mask's or a cached bitmap's (SceneList.fresh).
         const fresh = !filtering && !alphaMask && !grouped && !cached(o) && mode < KERNEL;
         layer = this.scene.layerBegin(filtering ? 0 : -1, keep, whole, grouped, fresh);
+        if (stencil && filtering) {
+          this.pushMask(stencil, stencilPlace as Matrix);
+          clipped = true;
+        } else if (wrapped) {
+          this.scene.layerBegin();
+        }
       }
     }
 
@@ -1455,6 +1456,15 @@ export class RenderView implements Drawer {
       this.masks.popMask(this.scene);
     }
 
+    // A mask inside the filters' layer ends before they run.
+    if (clipped && filtering) {
+      this.masks.popMask(this.scene);
+      clipped = false;
+    } else if (alphaMask && filtering && !output?.reused) {
+      this.drawAlphaMask(alphaMask);
+      this.scene.layerEnd(NORMAL, -1);
+    }
+
     if (output?.reused) {
       // Composited again already.
     } else if (filtering) {
@@ -1471,7 +1481,7 @@ export class RenderView implements Drawer {
         this.textureLimit,
       );
       this.scene.padLayer(layer, fitted.padding, fitted.solid);
-      this.scene.layerEnd(inner, layerRow, this.filterLayers.chainOf(fitted, this.filters));
+      this.scene.layerEnd(mode, layerRow, this.filterLayers.chainOf(fitted, this.filters));
       if (output) {
         output.pad = fitted.padding;
         output.solid = fitted.solid;
@@ -1479,9 +1489,9 @@ export class RenderView implements Drawer {
       }
     }
 
-    if (alphaMask) {
+    if (alphaMask && !wrapped) {
       this.drawAlphaMask(alphaMask);
-      this.scene.layerEnd(mode, wrapped ? -1 : layerRow);
+      this.scene.layerEnd(mode, layerRow);
     } else if (!filtering && (mode !== NORMAL || isolated)) {
       this.scene.layerEnd(mode, layerRow);
     }
@@ -1687,10 +1697,10 @@ export class RenderView implements Drawer {
 
   /**
    * `mask`, an alpha mask, drawn into a layer of its own as it would be
-   * drawn where it stands on the stage, though it is a mask: in its colour
-   * and its ancestors', its filters run, from a slot of the walk's above
-   * the object it masks. The layer is composited onto that object's
-   * (ALPHA_MASK), which ends after it.
+   * drawn where it stands on the stage, though it is a mask: in its own
+   * colour but not its ancestors', as adl draws it, its filters run, from
+   * a slot of the walk's above the object it masks. The layer is
+   * composited onto that object's (ALPHA_MASK), which ends after it.
    */
   private drawAlphaMask(mask: DisplayObject): void {
     const w = this.placedMask(mask);
@@ -1715,7 +1725,7 @@ export class RenderView implements Drawer {
     this.placedAlphaMask = mask;
     this.inAlphaMask = true;
     this.scene.layerBegin();
-    this.walk(mask, ancestorsColor(mask), false);
+    this.walk(mask, null, false);
     this.scene.layerEnd(ALPHA_MASK, -1);
     this.placedAlphaMask = placed;
     this.inAlphaMask = inMask;
@@ -2269,6 +2279,25 @@ export class RenderView implements Drawer {
     this.ownerSlice = s.ownerSlice;
   }
 
+  /** `mask` pushed as a stencil, drawn at `w`, its place on the stage (placedMask). */
+  private pushMask(mask: DisplayObject, w: Matrix): void {
+    const first = this.masks.maskBegin(this.scene);
+    this.masks.walkMask(
+      this.scene,
+      this.rows,
+      this.snapshotting,
+      mask,
+      w.a,
+      w.b,
+      w.c,
+      w.d,
+      w.tx,
+      w.ty,
+      true,
+    );
+    this.masks.maskUse(this.scene, first);
+  }
+
   /**
    * Where a mask is drawn: on the stage, or, in a draw for BitmapData, in
    * the bitmap, where it stands to what is drawn as it stands on the stage.
@@ -2483,17 +2512,4 @@ function toStageFlat(o: DisplayObject): Matrix {
   }
 
   return m;
-}
-
-/** The colour `o`'s ancestors give what it draws, as the walk concatenates it; null for none. */
-function ancestorsColor(o: DisplayObject): ColorTransform | null {
-  let color: ColorTransform | null = null;
-  for (let p = o.parent; p; p = p.parent) {
-    const own = p.colorTransform;
-    if (own) {
-      color = color ? concatColor(own, color) : own;
-    }
-  }
-
-  return color;
 }
