@@ -129,3 +129,65 @@ test("two libraries that import each other are each fetched once and the importe
   assert.deepEqual(fetched.sort(), ["file:///t/b.swf", "file:///t/c.swf"]);
   assert.deepEqual(lines, ["started", "b one", "c two"]);
 });
+
+/** DoInitAction: `sprite`'s #initclip, compiled from `source`. */
+const init = (sprite: number, source: string) =>
+  w.doInitAction(sprite, [...script(source, 8)(flashAssembler()).end().bytes()]);
+
+test("an imported SWF's exports are its own code's, and its #initclip runs before the importer's", async () => {
+  const library = movie([
+    w.sprite(3, 1, [w.showFrame(), w.end()]),
+    w.defineSound(4, { rate: 0, samples: 5512 }, new Uint8Array(5512)),
+    w.sprite(2, 1, [
+      as1(`var i = this.attachMovie("inner", "i", 1); trace("inner " + typeof i);
+var s = new Sound(this); s.attachSound("snd"); trace("sound " + (s.duration > 0));`),
+      w.showFrame(),
+      w.end(),
+    ]),
+    w.exportAssets([
+      [2, "box"],
+      [3, "inner"],
+      [4, "snd"],
+    ]),
+    init(2, `trace("library init");`),
+  ]);
+  const root = movie([
+    w.importAssets("lib.swf", [[9, "box"]]),
+    w.sprite(5, 1, [w.showFrame(), w.end()]),
+    init(5, `trace("root init");`),
+    as1(`trace("root frame"); attachMovie("box", "b", 1);`),
+  ]);
+  const { player, lines } = importing(root, { "lib.swf": library });
+  await player.start();
+  player.tick();
+
+  assert.deepEqual(lines, [
+    "library init",
+    "root init",
+    "root frame",
+    "inner movieclip",
+    "sound true",
+  ]);
+});
+
+test("a movie loadMovie loads has its imports, their #initclip run as it arrives", async () => {
+  const library = movie([
+    w.sprite(2, 1, [as1(`trace("box in " + this._parent._name);`), w.showFrame(), w.end()]),
+    w.exportAssets([[2, "box"]]),
+    init(2, `trace("library init");`),
+  ]);
+  const child = movie([
+    w.importAssets("lib.swf", [[9, "box"]]),
+    as1(`trace("child frame"); attachMovie("box", "b", 1);`),
+  ]);
+  const root = movie([as1(`createEmptyMovieClip("holder", 1); holder.loadMovie("child.swf");`)]);
+  const { player, lines, fetched } = importing(root, { "child.swf": child, "lib.swf": library });
+  await player.start();
+  for (let i = 0; i < 10 && lines.length < 3; i++) {
+    player.tick();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+
+  assert.deepEqual(fetched, ["file:///t/child.swf", "file:///t/lib.swf"]);
+  assert.deepEqual(lines, ["library init", "child frame", "box in holder"]);
+});

@@ -185,7 +185,7 @@ export class Player {
       // Its bitmap fills' images, which a SWF with scripts decodes as it links.
       await decodeImages(this.library, decodeInBrowser);
       if (this.avm1 && definesImports(this.swf)) {
-        await this.avm1.importAssets(this.swf, this.library, this.avm1.url);
+        await this.avm1.importAssets(this.swf, this.library, this.avm1.url, this.root);
         this.root.enterFirstFrame();
       }
 

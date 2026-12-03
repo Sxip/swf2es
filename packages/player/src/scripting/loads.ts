@@ -1493,7 +1493,7 @@ export class Loads {
         sandboxType: loadedSandbox(s, load.url),
       });
       vm.attach(swf, library, root, load.bytes.length, s.frameRate, this.avm1Stage(), false);
-      vm.installImports(library, imports);
+      vm.installImports(library, imports, root);
       this.avm1Movies.set(root, { vm, first: load.url === null ? swf : null });
       s.avm1Input ??= new LoadedAvm1Input(s);
       s.avm1Input.add(root, vm);

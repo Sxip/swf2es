@@ -888,20 +888,21 @@ export class Avm1 implements Movie, FocusState, BitmapHost, BindingHost {
    * The imports of a movie of this VM's, at `url`, fetched and given to it
    * before its first frame (installImports).
    */
-  async importAssets(swf: Swf, library: Library, url: string): Promise<void> {
-    this.installImports(library, await this.imports.gather(swf, url));
+  async importAssets(swf: Swf, library: Library, url: string, root: MovieClip): Promise<void> {
+    this.installImports(library, await this.imports.gather(swf, url), root);
   }
 
   /**
    * What `library`'s SWF imports, gathered: each SWF it comes from adopted
    * once, with its blocks, and what that one imports before it, but no root
    * of it made; then the importer given its fonts and the characters it
-   * names, whose clips play their own SWF's actions.
+   * names, whose clips play their own SWF's actions. `root` is the
+   * importer's root clip, which the imported SWFs' #initclip runs on.
    */
-  installImports(library: Library, gathered: Gathered[]): void {
+  installImports(library: Library, gathered: Gathered[], root: MovieClip): void {
     for (const { from, assets } of gathered) {
       if (!this.swfs.has(from.library)) {
-        this.installImports(from.library, from.imports);
+        this.installImports(from.library, from.imports, root);
         const file = from.swf;
         const list = from.library.actions ?? null;
         const swf = new Avm1Swf(
@@ -918,6 +919,14 @@ export class Avm1 implements Movie, FocusState, BitmapHost, BindingHost {
         }
 
         this.adopt(swf);
+        // Its exports are its own code's to attach, and its #initclip runs,
+        // on the importer's root, before the importer's first frame, every
+        // frame's at once, as Ruffle has them: an imported SWF is read
+        // whole before the importer goes on, and none of its frames plays.
+        readRootFrames(file, swf);
+        for (const frame of [...swf.frames.keys()].sort((a, b) => a - b)) {
+          this.frameDefinitions(root, swf, frame);
+        }
       }
 
       take(library, from, assets);
