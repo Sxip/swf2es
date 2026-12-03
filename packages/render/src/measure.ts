@@ -300,6 +300,7 @@ export function measureLayers(
           layer * 4,
           scene.wholes[layer],
           scene.objects,
+          scene.solids[layer] === 1,
         );
         areas.top = n - 4;
         const r = scene.layers;
@@ -351,7 +352,12 @@ export function measureLayers(
  * padded; nothing where it has no size then; its edges snapped to the
  * pixels they lie on. Into `out` from `to`: x, y, width, height, of no
  * size for nothing. A whole layer's object, uncut, goes into `objects` at
- * `to` too (SceneList.objects).
+ * `to` too (SceneList.objects). The bitmap of a display object's filters
+ * (`solid`, SceneList.solids) starts on the stage pixel its object's left
+ * edge lies on and is as many pixels wide as the object, rounded up, as
+ * adl's is: a square of 10 at x + 0.3 covers x to x + 10, one of 10.9 at x
+ * covers x to x + 11. Padded by the reach, a pixel at least, its edge
+ * texels are clear, which the filters' clamped reads take past it.
  */
 export function filteredRect(
   area: ArrayLike<number>,
@@ -362,6 +368,7 @@ export function filteredRect(
   to: number,
   whole = NO_WHOLE,
   objects: Float64Array | null = null,
+  solid = false,
 ): void {
   const res = target.resolution;
   let x0 = area[at] / res;
@@ -402,6 +409,17 @@ export function filteredRect(
     y0 = Math.max(oy0, 0) / res - pad;
     x1 = Math.min(ox1, target.width) / res + pad;
     y1 = Math.min(oy1, target.height) / res + pad;
+  } else if (solid) {
+    // In stage pixels, whatever the stage's scale; cut to the target only after.
+    const k = target.scale;
+    const sx = Math.floor(area[at] / k + TEXEL_SNAP);
+    const sy = Math.floor(area[at + 1] / k + TEXEL_SNAP);
+    const sw = Math.ceil((area[at + 2] - area[at]) / k - TEXEL_SNAP);
+    const sh = Math.ceil((area[at + 3] - area[at + 1]) / k - TEXEL_SNAP);
+    x0 = Math.max(sx * k, 0) / res - pad;
+    y0 = Math.max(sy * k, 0) / res - pad;
+    x1 = Math.min((sx + sw) * k, target.width) / res + pad;
+    y1 = Math.min((sy + sh) * k, target.height) / res + pad;
   } else {
     // Each edge moved in alone, as Bounds.fitBounds does: an area off the target turns inside out,
     // and its padding may yet give it a size.

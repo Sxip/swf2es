@@ -11,6 +11,7 @@ import {
   FRESH,
   LAYER_COLOR,
   LAYER_UNIT,
+  SOLID_FRONT,
 } from "./programs.js";
 import { framebufferOf, LAYER_STEP, type Layer, type Open } from "./targets.js";
 
@@ -178,7 +179,10 @@ export class Compositor {
       // Its pixel alone where GL's blending computes the mode (MULTIPLY over an opaque target).
       gl.uniform1i(
         this.modeLocation,
-        (reads ? mode : NORMAL) + (under.fresh ? FRESH : 0) + below * BELOW_STEP,
+        (reads ? mode : NORMAL) +
+          (under.fresh ? FRESH : 0) +
+          (open.solid ? SOLID_FRONT : 0) +
+          below * BELOW_STEP,
       );
       gl.uniform1i(this.compositeRowLocation, row);
       gl.uniform2i(this.offsetLocation, dx + ox, offsetY);

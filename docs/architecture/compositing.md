@@ -118,11 +118,18 @@ child's output, drawn anew, held or kept and composited again on later
 frames, carries the hint in its composite's mode (`modeWithBelow`), and a
 cached child of fills blended as a group takes it as a layer does
 (`blend-fresh-kept`, its filtered children redrawn each frame to be held).
-Where its front is clear a layer keeps what is under it, but adl reads the
-pixels under all of a bitmap so: a glow's clear edge, which adl's bitmap
-has a pixel wider than the glow reaches, and the gap between a cached
-clip's fills, as the gap `blend-fresh-kept-gap` shows, beside edges placed
-between pixels or turned that adl draws otherwise in any clip. An `erase`
+Where its front is clear a layer keeps what is under it, as adl does
+under a shape's, but adl reads the pixels under all of a bitmap so. The
+bitmap of a filtered object's filters is one: a filtered layer whose
+padding is that bitmap's on every side (`SceneList.solids`: a blur of a
+pass or more, or an outer glow, shadow, bevel or gradient one cast nowhere,
+reaching alike each way, or a colour matrix) composites its clear pixels as it does the rest
+(`SOLID_FRONT` in uMode), so a blend over an inverted shape reads it as
+white under a glow's clear edge, and a child in alpha mode clears what is
+under all of its bitmap (`filter-bitmap-clear`). The gap between a cached
+clip's fills, which adl reads so too, is the gap `blend-fresh-kept-gap`,
+beside edges placed between pixels or turned that adl draws otherwise in
+any clip. An `erase`
 or `alpha` blend outside any layer clears what it covers of the stage, as
 adl does, which the blends after it read: an opaque canvas keeps no alpha,
 so without multisampling such a frame is drawn into a layer the canvas's
@@ -315,7 +322,27 @@ stage's x scale). adl cannot show a stage zoomed, so the
 of the SWF built that many times larger, filters and all, which matched
 Flash Player's zoomed frame. Each chain keeps the units to a stage pixel
 it was made for and is scaled again when they change, though its object
-was off the list then; its padding is the reach in those units. A blur's
+was off the list then; its padding is the reach in those units. A blur
+drawn outside the object reaches as far as the bitmap adl draws it into
+on the stage, which a child in alpha mode shows by clearing it: a blur
+filter's as far as its rect, which its passes' spread keeps short of
+their number from quality 3 (8 at quality 3 reaches 11, not 12), and a
+glow's, shadow's, bevel's or gradient one's that spread rounded half up
+where generateFilterRect rounds it half to even, a pixel past what a glow
+draws at quality 1 (4 reaches 3 there and 2 in the rect). One cast
+reaches further between pixels than its whole pixels say, as a gradient
+glow cast 4 at 45° does (`gradient-draw`), so a shadow, bevel or gradient
+one cast pads its passes and its distance as an inner one does, and one of
+no passes, which leaves its object as it is, pads nothing. That bitmap
+starts on the stage pixel the object's left edge lies on and is as many
+pixels wide as the object, rounded up (`filteredRect`): a square of 10 at
+x + 0.3 covers x to x + 10, one of 10.9 at x, or one turned or scaled,
+a pixel past the one its right edge lies on. adl leaves out what of the
+object falls past that before it filters it, which swf2es does not yet
+(the gap `filter-bitmap-clear-fractional`). A stroked shape's bitmap
+reaches a pixel further right and down in adl, and adl masks a masked
+filtered object before it filters it where swf2es filters it first:
+gaps from before. A blur's
 box steps a texel of its input, blur × texels to a stage pixel wide:
 stepping a stage pixel's texels instead, on a stage shown at three times
 its size, it strode over texels past its padding and cut a soft shadow

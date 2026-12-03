@@ -1,16 +1,14 @@
 package
 {
 	import flash.display.*;
-	import flash.filters.*;
 
-	// What BlendFreshKept draws, where adl draws otherwise. A glow's bitmap
-	// is a pixel wider in adl than the glow reaches, and adl reads the pixel
-	// under its clear edge as the invert left it. adl reads so the gap
-	// between the fills of a clip kept as a bitmap, where swf2es keeps what
-	// is under a layer's clear pixels, or draws the fills of a normal clip
-	// straight onto the layer. Objects placed between pixels or turned have
-	// edges adl draws otherwise, as it does those of the same objects in a
-	// normal clip (the last two cells).
+	// What BlendFreshKept draws, where adl draws otherwise. adl reads the
+	// gap between the fills of a clip kept as a bitmap as the invert left
+	// it, where swf2es keeps what is under a layer's clear pixels, or draws
+	// the fills of a normal clip straight onto the layer. Objects placed
+	// between pixels or turned have edges adl draws otherwise, as it does
+	// those of the same objects in a normal clip (the last two cells). A
+	// glow's clear edge, read so too, is FilterBitmapClear's.
 	public class BlendFreshKeptGap extends Sprite
 	{
 		private function rect(g:Graphics, color:uint, alpha:Number, x:Number, y:Number, w:Number, h:Number):void
@@ -20,10 +18,9 @@ package
 			g.endFill();
 		}
 
-		// mode, colour, alpha, kind: a shape; "glow", "glow6" or "blur", a
-		// filtered clip of one; "group", a clip kept as a bitmap of two
-		// fills, "split" of two that leave a gap between them; "frac", a
-		// shape placed between pixels; "turn", one turned.
+		// mode, colour, alpha, kind: a shape; "group", a clip kept as a bitmap
+		// of two fills, "split" of two that leave a gap between them; "frac",
+		// a shape placed between pixels; "turn", one turned.
 		private function object(o:Array, place:Array):DisplayObject
 		{
 			var kind:String = o[3];
@@ -54,16 +51,6 @@ package
 					group.cacheAsBitmap = true;
 					d = group;
 					break;
-				case "glow":
-				case "glow6":
-				case "blur":
-					rect(s.graphics, o[1], o[2], place[0], place[1], w, h);
-					var filtered:Sprite = new Sprite();
-					filtered.addChild(s);
-					var glow:Number = kind == "glow6" ? 6 : 4;
-					filtered.filters = kind == "blur" ? [new BlurFilter(4, 4)] : [new GlowFilter(0x60c0e0, 1, glow, glow, 2)];
-					d = filtered;
-					break;
 				default:
 					rect(s.graphics, o[1], o[2], place[0], place[1], w, h);
 			}
@@ -75,8 +62,6 @@ package
 		{
 			// The clip's mode, then each object: mode, colour, alpha, kind.
 			var probes:Array = [
-					["layer", [["invert", 0x2848a0, 1, ""], ["normal", 0xc08040, 1, "glow"]]],
-					["layer", [["invert", 0x2848a0, 1, ""], ["normal", 0xc08040, 1, "glow6"]]],
 					["layer", [["invert", 0x2848a0, 1, ""], ["add", 0xc08040, 1, "split"]]],
 					["layer", [["invert", 0x2848a0, 1, ""], ["normal", 0xc08040, 1, "split"]]],
 					["layer", [["invert", 0x2848a0, 1, "frac"], ["invert", 0x2848a0, 1, "frac"]]],

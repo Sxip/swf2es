@@ -7,10 +7,13 @@ import {
   HELD,
   HOLD_POP,
   HOLD_PUSH,
+  LAYER_FILTERED,
   LAYER_POP,
   LAYER_PUSH,
+  LAYER_SOLID,
   operandBelow,
   operandMode,
+  operandSolid,
   RUN,
   STENCIL_POP,
   STENCIL_PUSH,
@@ -488,7 +491,7 @@ export class WebGLBackend {
           const from = ops[at + 1];
           const width = p[from + 2];
           const height = p[from + 3];
-          const filtered = ops[at + 2] === 1;
+          const filtered = (ops[at + 2] & LAYER_FILTERED) !== 0;
           // A filtered one of the size its filters' targets take for it, which they read alike.
           const layer = this.pool.takeLayer(width, height, filtered);
           const open: Open = {
@@ -501,6 +504,7 @@ export class WebGLBackend {
             object: objectOf(p, from + 4),
             fresh: (ops[at + 3] & 1) === 1,
             below: ops[at + 3] >> 1,
+            solid: (ops[at + 2] & LAYER_SOLID) !== 0,
           };
           this.layers.push(open);
           this.draws.drawInto(open, target);
@@ -571,6 +575,7 @@ export class WebGLBackend {
               width: p[from + 2],
               height: p[from + 3],
               below: operandBelow(ops[at + 2]),
+              solid: operandSolid(ops[at + 2]),
             };
             this.draws.maskBy(masks);
             this.compositor.compositeLayer(

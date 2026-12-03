@@ -6,6 +6,7 @@ import {
   HOLD_PUSH,
   operandBelow,
   operandMode,
+  operandSolid,
   RUN,
   STENCIL_POP,
   STENCIL_PUSH,
@@ -567,6 +568,7 @@ export class HeldLayers {
     open.ox = result.x;
     open.oy = result.y;
     open.below = operandBelow(operand);
+    open.solid = operandSolid(operand);
     this.compositor.compositeLayer(open, under, operandMode(operand), row);
   }
 

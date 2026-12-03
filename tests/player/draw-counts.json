@@ -8,12 +8,12 @@
     "uniforms": 2
   },
   "bounce": {
-    "calls": 49.8,
-    "subDraws": 49.8,
-    "useProgram": 23.1,
-    "bindVertexArray": 10.9,
-    "bindFramebuffer": 23.67,
-    "uniforms": 201.87
+    "calls": 15,
+    "subDraws": 15,
+    "useProgram": 3.08,
+    "bindVertexArray": 2.5,
+    "bindFramebuffer": 1.25,
+    "uniforms": 78.45
   },
   "mixed-crowd": {
     "calls": 1,
@@ -64,12 +64,12 @@
     "uniforms": 578
   },
   "bounce without multi-draw": {
-    "calls": 49.8,
-    "subDraws": 49.8,
-    "useProgram": 23.1,
-    "bindVertexArray": 10.9,
-    "bindFramebuffer": 23.67,
-    "uniforms": 201.87
+    "calls": 15,
+    "subDraws": 15,
+    "useProgram": 3.08,
+    "bindVertexArray": 2.5,
+    "bindFramebuffer": 1.25,
+    "uniforms": 78.45
   },
   "mixed-crowd without multi-draw": {
     "calls": 1,
