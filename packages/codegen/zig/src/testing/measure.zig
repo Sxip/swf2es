@@ -281,10 +281,10 @@ pub fn domainMemoryReport(gpa: Allocator) Allocator.Error![]const u8 {
 
 /// What the last step of a rebuild did: its kind (rebuild.Phase), the ABCs
 /// it linked and their bytes, the verification it did by cost, the log
-/// entries it replayed and kept.
+/// entries it replayed and kept, and 1 if it ended with a body under way.
 pub fn domainRebuildStepWork(gpa: Allocator) Allocator.Error![]const u8 {
     const w = rebuild.last_step;
     var out: Output = try .initCapacity(gpa, 64);
-    out.writer().print("{d} {d} {d} {d} {d} {d}", .{ @intFromEnum(w.phase), w.abcs, w.bytes, w.verify_cost, w.replays, w.kept }) catch return error.OutOfMemory;
+    out.writer().print("{d} {d} {d} {d} {d} {d} {d}", .{ @intFromEnum(w.phase), w.abcs, w.bytes, w.verify_cost, w.replays, w.kept, @intFromBool(w.mid_body) }) catch return error.OutOfMemory;
     return out.written();
 }

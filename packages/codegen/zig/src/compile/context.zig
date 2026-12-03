@@ -438,6 +438,7 @@ pub fn replayEntryStepped(kind: u32, index: u32, a: u32, b: u32) Allocator.Error
 
 fn startReplaying(dom: *Domain, r: *Replaying) Allocator.Error!void {
     r.verifier = try code.Verifier.init(dom, r.arena.allocator(), r.index);
+    r.verifier.splitIn(memory.pages().topAllocator());
 }
 
 /// The next part of the verification replayEntryStepped started: 1 once
@@ -478,6 +479,7 @@ pub fn dropReplaying() void {
 
 fn freeReplaying() void {
     if (replaying) |r| {
+        r.verifier.deinit();
         r.arena.deinit();
         memory.pages().allocator().destroy(r);
         replaying = null;

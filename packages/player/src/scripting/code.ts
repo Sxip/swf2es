@@ -1182,14 +1182,18 @@ const COMPACT_Slice = 6;
 /**
  * The idle callback's timeout while the compiler moves its domain, and
  * without idle callbacks the timer's: a busy page gives a move one slice
- * this often, a few percent of its time.
+ * this often, COMPACT_Slice long, or while the move rebuilds 9 ms and a
+ * part (the compiler's REBUILD_Floor): some 6 to 14 percent of its time.
  */
 const COMPACT_MovingTimeout = 100;
 /**
  * The idle callback's timeout, and the timer's, while a link waits for a
  * revival the compiler makes a part at a time: a busy page gives it a
- * slice each frame of 60 a second, a third of its time, for the second or
- * two a large domain's rebuild takes, rather than stop for it.
+ * slice each frame of 60 a second, for the second or two a large domain's
+ * rebuild takes, rather than stop for it. That is a third of its time, but
+ * while the move rebuilds, when a slice takes 9 ms and a part (the
+ * compiler's REBUILD_Floor), over half; and catching up long, a slice of
+ * 25 ms or later 50 each time.
  */
 const COMPACT_RevivingTimeout = 16;
 /**

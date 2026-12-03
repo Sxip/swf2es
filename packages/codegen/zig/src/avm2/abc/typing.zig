@@ -653,7 +653,7 @@ fn captureClass(bd: *BodyDecoder, i: u32) Error!void {
         domain.captures += 1;
     }
 
-    try domain.methodsOf(domain.scratch, ctraits.index(), &bd.captured);
-    try domain.methodsOf(domain.scratch, itraits.index(), &bd.captured);
+    try domain.methodsOf(bd.gpa, ctraits.index(), &bd.captured);
+    try domain.methodsOf(bd.gpa, itraits.index(), &bd.captured);
     return;
 }

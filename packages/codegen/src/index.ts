@@ -201,7 +201,12 @@ export interface LoggedModule {
   log: string | null;
 }
 
-/** How long compactStep may go on: as an IdleDeadline, the milliseconds left. */
+/**
+ * How long compactStep may go on: as an IdleDeadline, the milliseconds left. One that goes below
+ * 0 as the time passes its end, rather than stop at 0 as an IdleDeadline does, lets compactStep
+ * go past it where it would (see compactStep), as it can tell how far; one that stops at 0 ends
+ * each slice at it, after one part at least.
+ */
 export interface CompactDeadline {
   timeRemaining(): number;
 }
@@ -299,10 +304,12 @@ export interface Codegen {
   /**
    * compact a part at a time, for a host that goes on compiling meanwhile:
    * a move into the spare instance is snapshotted, loaded and rebuilt there
-   * while `deadline.timeRemaining()` is above 0 (one part at least, and
-   * 50 ms of a catch-up the host keeps outrunning), the calls made
-   * meanwhile replayed into it, and it takes this instance's place once
-   * it has caught up. "moving" while some is left, to be called
+   * while `deadline.timeRemaining()` is above 0, the calls made meanwhile
+   * replayed into it, and it takes this instance's place once it has
+   * caught up. A slice makes one part at least, of some 5 ms at most; a
+   * deadline that goes below 0 past its end lets it go on starting parts
+   * until 9 ms from its start while the spare rebuilds, and until 25 ms,
+   * later 50, while it catches up with a host that keeps outrunning it. "moving" while some is left, to be called
    * again; "done" once a rebuild finished in this call; "none" if none was
    * due, or the move was given up, the domain left as it was. Only a small
    * domain is rebuilt in place, in one call; a larger one moves.
@@ -1121,8 +1128,9 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
       throw error;
     }
 
-    // Parts that block the host for little, the rebuild's and catch-up's verifications alike: a
-    // part's time is its garbage's, but for one large method's verification.
+    // Parts that block the host for little, the rebuild's and catch-up's verifications alike, a
+    // long method's verification across parts too: a part's time is about its budget's, but for
+    // linking one large ABC, which a part does whole.
     into.domainRebuildBudget(MOVE_PartBudget);
     move = {
       into,
@@ -1780,20 +1788,21 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
       }
 
       // Catch-up chases what the host goes on doing. Past CATCH_UP_Slices
-      // slices, a slice whose deadline is sooner goes on until
-      // CATCH_UP_Overrun from its start, so a busy page's short slices
-      // catch up as an idle page's do, a long part still starting a slice
-      // of its own. Never longer: replaying a compile costs no more than
-      // the compile did, so catch-up falls behind only while the host
-      // spends more of its time compiling than that, and catches up once
-      // its loads pause, rather than block for all it is behind by.
+      // slices, a slice whose deadline is sooner goes on starting parts
+      // until CATCH_UP_Overrun from its start, and past twice as many
+      // until CATCH_UP_OverrunLate, so a busy page's short slices catch up
+      // as an idle page's do, a long part still starting a slice of its
+      // own. Never longer: replaying a compile costs no more than the
+      // compile did, so catch-up falls behind only while the host spends
+      // more of its time compiling than that, and catches up once its
+      // loads pause, rather than block for all it is behind by.
       let slices = 0;
       if (m.phase === "catch up") {
         slices = ++m.catchUp;
       }
 
       const start = deadline.timeRemaining();
-      for (;;) {
+      for (let parts = 1; ; parts++) {
         const progress = moveUnit(m);
         if (progress !== "moving") {
           return progress;
@@ -1805,9 +1814,24 @@ export async function createCodegen(module: WebAssembly.Module): Promise<Codegen
           return "moving";
         }
 
+        // A rebuild's parts start until REBUILD_Floor into a slice given
+        // any time, so that a busy page's short slices still move it along.
+        // That and catch-up's overrun go past the deadline only where it
+        // tells the time past it, below 0: an IdleDeadline stops at 0. Not
+        // by its falling, as a coarse clock reads the same across short
+        // parts. SLICE_Parts bounds a deadline that never falls further.
+        if (parts >= SLICE_Parts) {
+          return "moving";
+        }
+
         const left = deadline.timeRemaining();
-        const overrun = m.phase === "catch up" && slices > CATCH_UP_Slices;
-        if (left <= 0 && (!overrun || left <= start - CATCH_UP_Overrun)) {
+        const telling = left < 0;
+        const overrun =
+          m.phase === "catch up" &&
+          slices > CATCH_UP_Slices &&
+          left > start - (slices > 2 * CATCH_UP_Slices ? CATCH_UP_OverrunLate : CATCH_UP_Overrun);
+        const floor = m.phase === "rebuild" && start > 0 && left > start - REBUILD_Floor;
+        if (left <= 0 && !(telling && (overrun || floor))) {
           return "moving";
         }
       }
@@ -2184,12 +2208,37 @@ const IN_PLACE_Live = 4 << 20;
 // The weight of an ABC's byte a revival links again, before its compiles:
 // the compiler's own ABC_Weight (zig/src/avm2/link/domain.zig).
 const REVIVED_Weight = 3;
-/** The garbage a part of a move's rebuild, and of a verification its catch-up replays, makes at most (domainRebuildBudget). */
-const MOVE_PartBudget = 256 << 10;
+/**
+ * The garbage a part of a move's rebuild, and of a verification its catch-up replays, makes at
+ * most (domainRebuildBudget): some 5 ms of verifying. Halving it from 256 KiB cost no time in all.
+ */
+const MOVE_PartBudget = 128 << 10;
 /** The slices compactStep catches a move up in before it goes on past their deadlines (see compactStep). */
 const CATCH_UP_Slices = 32;
-/** How long a slice catches up for at least after CATCH_UP_Slices, from its start, in milliseconds. */
-const CATCH_UP_Overrun = 50;
+/**
+ * How long after its start a slice starts catch-up's parts until, past CATCH_UP_Slices, in
+ * milliseconds: a few parts, each some 5 ms at most since long methods are verified across parts.
+ */
+const CATCH_UP_Overrun = 25;
+/**
+ * As CATCH_UP_Overrun, past twice CATCH_UP_Slices: catch-up outrun that long still catches up
+ * while the host spends up to about half its time compiling, where CATCH_UP_Overrun's would only
+ * up to a quarter.
+ */
+const CATCH_UP_OverrunLate = 50;
+/**
+ * How long after its start a slice starts a move's rebuild parts until, past its deadline, in
+ * milliseconds: the slice so takes this and one part more, of some 5 ms at most. With parts
+ * that short, a busy page's slices of a few milliseconds would each take one, the move then
+ * going on for many more loads, the dead ABCs it is to let go of meanwhile kept.
+ */
+const REBUILD_Floor = 9;
+/**
+ * The parts a slice makes at most, however its deadline reads: far more than the floor and the
+ * overrun take, a part being some 0.1 to 5 ms, so that only a deadline that stops telling time,
+ * below 0, meets it.
+ */
+const SLICE_Parts = 1000;
 /** The length of an ABC whose add, replayed, starts a slice of its own: some 4 ms of parsing and linking. */
 const LARGE_Add = 256 << 10;
 /** The drops and evictions after a move given up as failed before compactStep starts another. */
