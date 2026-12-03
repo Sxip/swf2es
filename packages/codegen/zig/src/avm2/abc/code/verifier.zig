@@ -144,7 +144,10 @@ pub const Verifier = struct {
                     };
                     self.results[b] = verified.@"error".number();
                 } else {
+                    // The call's decoder, which the compile goes on to decode with.
                     decoder = try bodyDecoder(domain, index);
+                    decoder.writesIr = false;
+                    defer decoder.writesIr = true;
                     self.results[b] = (try decoder.decode(b, scope)).@"error".number();
                 }
 
@@ -207,6 +210,7 @@ pub const Verifier = struct {
         const gpa = self.decoder_arena.?.allocator();
         const decoder = try gpa.create(BodyDecoder);
         decoder.* = try .init(gpa, domain.abcs.get(self.index), domain.abcBuffer.get(self.index), domain, self.index);
+        decoder.writesIr = false;
         self.decoder = decoder;
         return decoder;
     }

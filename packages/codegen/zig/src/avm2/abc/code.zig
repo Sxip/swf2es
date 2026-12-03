@@ -305,6 +305,9 @@ pub const BodyDecoder = struct {
     handlerScope: []TypeId = &.{},
     /// avmplus' second verifier phase, writing the IR.
     emitPass: bool = false,
+    /// Whether the second pass writes the IR: not in a decode that only
+    /// verifies, as the Verifier's, whose IR nothing reads.
+    writesIr: bool = true,
     /// Methods (domain-wide ids) whose scope chain the last decode captured.
     captured: std.ArrayList(u32) = .empty,
     /// The functions the last decode created, each with the index of its
@@ -539,6 +542,11 @@ pub const BodyDecoder = struct {
         self.emitPass = true;
         self.captured.clearRetainingCapacity();
         self.claims.clearRetainingCapacity();
+        self.secondPc = 0;
+        if (!self.writesIr) {
+            return;
+        }
+
         const ir = &self.ir;
         ir.reset(self.localCount, self.maxScope, self.frameSize);
         // The IR adds a coercion or check here and there to the ABC's instructions.
@@ -563,8 +571,6 @@ pub const BodyDecoder = struct {
 
             try ir.addHandler(abc.exceptionFrom[h], abc.exceptionTo[h], self.blockOf[to], self.handlerTypeAt(@intCast(i)), self.handlerScopeAt(@intCast(i)));
         }
-
-        self.secondPc = 0;
     }
 
     fn secondPass(self: *BodyDecoder) Error!void {
@@ -581,7 +587,10 @@ pub const BodyDecoder = struct {
             const pc = self.secondPc;
             if (pc == 0 or self.known[pc] != 0) {
                 targets.loadEntry(self, pc);
-                try self.ir.addBlock(pc, self.entryStack[pc], self.entryScope[pc], self.valueType, self.valueFlags);
+                if (self.writesIr) {
+                    try self.ir.addBlock(pc, self.entryStack[pc], self.entryScope[pc], self.valueType, self.valueFlags);
+                }
+
                 try self.block(pc, self.entryStack[pc], self.entryScope[pc]);
                 if (self.paused) {
                     return;
@@ -594,6 +603,10 @@ pub const BodyDecoder = struct {
 
     /// Write an IR instruction, typed as its destination is now.
     pub fn emit(self: *BodyDecoder, op: IrOp, dst: i32, src: i32, count: u32, a: u32, b: u32, c: i32, pc: u32) Error!void {
+        if (!self.writesIr) {
+            return;
+        }
+
         const ir = &self.ir;
         const i = try ir.add(op, dst, src, count, a, b, c, pc);
         if (dst >= 0) {
