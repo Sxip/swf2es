@@ -757,7 +757,7 @@ takes the shell's host through `configure({ webSockets })`
 numbers, which the main process opens (`src/main/websockets.ts`,
 `websocket-connections.ts`) with [ws](https://github.com/websockets/ws),
 a dependency of the app's alone (without its optional native modules),
-pinned at 8.22.1, relaying its events over IPC: `open` with the subprotocol the server
+pinned at 8.23.0, relaying its events over IPC: `open` with the subprotocol the server
 chose, `message` with its bytes and whether it is text, `close` with its
 code, `error` with how it failed where that is known, and `certificate`
 for a self-signed certificate. Only an AIR application has them
@@ -818,10 +818,10 @@ server not there, with a word on stderr. A page holds at most 64 at
 once. One with more than 16 MB its peer has not read fails, whether what
 waits is what the application sent, a message that would take what is
 unsent past 16 MB, a single message larger than that among them, or the
-pongs a server's pings ask for. ws 8.22.1 would answer those without
-bound, the flood 8.23.0 fixed, so the app answers them itself
-(`autoPong: false`); once ws 8.23.0 or later is two weeks old, after
-2026-11-26, the pin moves to it and ws may answer them again. A message
+pongs a server's pings ask for. The app answers those itself
+(`autoPong: false`), so they fail the connection as what it sends does:
+ws's own bound, which 8.23.0 brought for the flood of pongs before it
+(GHSA-37g9-w4hg-h9qr), counts pongs alone and terminates. A message
 coming that is larger than 32 MB fails the connection, ws closing it
 with 1009: adl took messages of 20 MB, which this leaves room above,
 while bounding what one connection holds as a message comes. Its events reach the page gathered, as its sockets' do

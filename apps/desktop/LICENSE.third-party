@@ -23,7 +23,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 ws
 ==
 
-ws 8.22.1, https://github.com/websockets/ws,
+ws 8.23.0, https://github.com/websockets/ws,
 which npm installs beside the app, is under the MIT licence:
 
 Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com>

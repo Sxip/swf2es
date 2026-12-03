@@ -47,6 +47,6 @@
     "@swf2es/web": "workspace:*",
     "electron": "44.10.2",
     "http-cache-semantics": "4.3.0",
-    "ws": "8.22.1"
+    "ws": "8.23.0"
   }
 }
