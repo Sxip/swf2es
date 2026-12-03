@@ -475,7 +475,9 @@ with the context:
   layer the copy is made where the rectangles lie, so those far apart
   are copied as boxes of their own in the same pass; out of a
   single-sampled one it is made from its corner, so one far from the
-  others takes a copy of its own. In a layer drawn for its blend mode alone the copy
+  others takes a copy of its own. What looking ahead for a copy finds of
+  each blend (that it is drawn straight, and where it lies) is kept for
+  it, so the blend is not looked at again as it is drawn. In a layer drawn for its blend mode alone the copy
   holds which pixels nothing drew and which were erased as they are, as
   no blend sharing it has drawn where another reads
   (`blend-shared-fresh`). So has a shape's part of several fills
