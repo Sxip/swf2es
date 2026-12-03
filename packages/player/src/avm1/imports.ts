@@ -28,7 +28,7 @@ interface Read {
 }
 
 export class Avm1Imports {
-  /** Each URL's SWF, read once. */
+  /** Each URL's SWF, read once; one that failed is asked for again by a later import. */
   private readonly reads = new Map<string, Promise<Read | null>>();
   /** What was made of each URL's SWF, once for every movie that imports it. */
   private readonly made = new Map<string, Avm1Imported>();
@@ -70,7 +70,13 @@ export class Avm1Imports {
   private readOnce(url: string): Promise<Read | null> {
     let read = this.reads.get(url);
     if (!read) {
-      read = this.readNew(url);
+      read = this.readNew(url).then((found) => {
+        if (!found) {
+          this.reads.delete(url);
+        }
+
+        return found;
+      });
       this.reads.set(url, read);
     }
 
@@ -78,7 +84,7 @@ export class Avm1Imports {
   }
 
   private async readNew(url: string): Promise<Read | null> {
-    const swf = await this.read(url);
+    const swf = await this.read(url).catch(() => null);
     if (!swf) {
       return null;
     }

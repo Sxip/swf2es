@@ -6,7 +6,9 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createCodegen } from "@swf2es/codegen";
+import { readSwf } from "@swf2es/format";
 import { Avm1 } from "../../../../packages/player/dist/avm1/avm1.js";
+import { Avm1Imports } from "../../../../packages/player/dist/avm1/imports.js";
 import { Player } from "../../../../packages/player/dist/player.js";
 import { flashAssembler, script } from "../../../avm1-script.ts";
 import * as w from "../../../swf-writer.ts";
@@ -216,4 +218,16 @@ var b = attachMovie("box", "b", 2); trace(b instanceof Box);`),
   player.tick();
 
   assert.deepEqual(lines, ["LibBox", "true", "Box", "true"]);
+});
+
+test("an import that failed to come is asked for again by the next movie that imports it", async () => {
+  const library = movie([w.sprite(2, 1, [w.showFrame(), w.end()]), w.exportAssets([[2, "box"]])]);
+  const importer = readSwf(movie([w.importAssets("lib.swf", [[9, "box"]])]));
+  let reads = 0;
+  const imports = new Avm1Imports(async () => (++reads === 1 ? null : readSwf(library)), null);
+
+  assert.equal((await imports.gather(importer, "file:///t/a.swf")).length, 0);
+  assert.equal((await imports.gather(importer, "file:///t/b.swf")).length, 1);
+  assert.equal((await imports.gather(importer, "file:///t/c.swf")).length, 1);
+  assert.equal(reads, 2);
 });

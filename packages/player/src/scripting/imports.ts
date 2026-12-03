@@ -2,7 +2,8 @@
 // fetched and linked before its own code, their classes in its domain, their
 // fonts in its fields' reach and the characters it names under its own ids.
 // Many SWFs of a game import the same library, so each URL is fetched and
-// read once, and linked once into a domain and the domains under it.
+// read once while something that took from it lives, and linked once into
+// a domain and the domains under it.
 import { definesImports, isAs3, type Swf } from "@swf2es/format";
 import type { avm2 } from "@swf2es/runtime";
 import { decodeImages } from "../bitmap/images.js";
@@ -22,8 +23,14 @@ import type { Scripting } from "../scripting.js";
 type Linking = Promise<Imported | null>;
 
 export class Imports {
-  /** Each URL's SWF, read once, null for one that failed or is no SWF. */
-  private readonly swfs = new Map<string, Promise<Swf | null>>();
+  /** The reads under way, by URL, which a second import of the URL shares. */
+  private readonly reading = new Map<string, Promise<Swf | null>>();
+  /**
+   * Each URL's SWF, read, for as long as something keeps it: a domain that
+   * linked it, or an AVM1 movie that took from it. A read that failed is
+   * not kept, so a later import asks again.
+   */
+  private readonly swfs = new Map<string, WeakRef<Swf>>();
   /** Each URL's SWF linked into a domain, which the domains under it share. */
   private readonly linked = new WeakMap<avm2.Domain, Map<string, Linking>>();
 
@@ -66,13 +73,27 @@ export class Imports {
 
   /** The SWF at `url`, fetched and read once whatever imports it, AVM1 movies' imports too. */
   read(url: string): Promise<Swf | null> {
-    let swf = this.swfs.get(url);
-    if (!swf) {
-      swf = this.fetch(url);
-      this.swfs.set(url, swf);
+    const kept = this.swfs.get(url)?.deref();
+    if (kept) {
+      return Promise.resolve(kept);
     }
 
-    return swf;
+    let reading = this.reading.get(url);
+    if (!reading) {
+      reading = this.fetch(url).then((swf) => {
+        this.reading.delete(url);
+        if (swf) {
+          this.swfs.set(url, new WeakRef(swf));
+        } else {
+          this.swfs.delete(url);
+        }
+
+        return swf;
+      });
+      this.reading.set(url, reading);
+    }
+
+    return reading;
   }
 
   /** The SWF at `url` as linked into `domain`, or a domain above it; undefined for none. */

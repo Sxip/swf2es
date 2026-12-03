@@ -2385,3 +2385,29 @@ test("an import whose code fails to verify or throws is left out, and its import
     player.destroy();
   }
 });
+
+test("an imported SWF that failed to come is fetched again, one that came is not", {
+  skip,
+}, async () => {
+  let fails = 1;
+  const library = as3Swf([square(1, 0x3366cc), w.exportAssets([[1, "Box"]])]);
+  const fetched: string[] = [];
+  const scripting = new Scripting(await createCodegen(wasm), {
+    print: () => {},
+    url: "http://a.test/main.swf",
+    fetch: (request) => {
+      fetched.push(request.url);
+      return Promise.resolve(
+        fails-- > 0
+          ? { bytes: null, status: 404, headers: [] }
+          : { bytes: library, status: 200, headers: [] },
+      );
+    },
+  });
+
+  assert.equal(await scripting.imports.read("http://a.test/lib.swf"), null);
+  const swf = await scripting.imports.read("http://a.test/lib.swf");
+  assert.equal(swf?.header.version, 10);
+  assert.equal(await scripting.imports.read("http://a.test/lib.swf"), swf);
+  assert.equal(fetched.length, 2);
+});
