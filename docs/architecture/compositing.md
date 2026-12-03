@@ -14,9 +14,16 @@ transform, concatenated from the stage down, in its row, and its
 programs apply it to the straight colour of each vertex or texel, so the
 geometries a character's instances, a font's text and instances in step
 share draw under any transform unchanged (`shared-colors`). A glyph's
-colour goes into its row too. A gradient there is
-transformed pixel by pixel, which clamps after the ramp where Flash clamps
-its stops, so the two part only where a transformed stop is clamped.
+colour goes into its row too. A gradient's row would transform it pixel
+by pixel, clamping after the ramp where Flash clamps its stops: the two
+agree but where a transformed stop is clamped, where a fade by an alpha
+offset of -128 would flatten the fainter half of a gradient to nothing,
+and a brightness offset its brighter half to white. Where the draw's
+transform clamps one of its stops, the part is so drawn from a ramp of
+its stops transformed, kept by the transform as by the region, in a row
+of its own with no colour (`gradient-color-transforms`: linear and
+radial fills, a gradient line, cached, an ancestor's transform, and an
+alpha mask's own alpha offset, which drew nothing before).
 
 A filtered object is the exception: adl colours the bitmap its filters
 make, the glow and the shadow too, not what they are run on. Its

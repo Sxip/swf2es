@@ -2039,4 +2039,16 @@ export const shapeCases: PlayerCase[] = [
     tolerance: 16,
     maxOutliers: 900,
   },
+  {
+    // Gradients under colour transforms that clamp a stop, which Flash transforms before it
+    // spans the ramp between them (scripts/GradientColorTransforms.as): fills, a line, cached,
+    // an ancestor's, and alpha masks with their own alpha offsets.
+    name: "gradient-color-transforms",
+    swf: (abc) => bare(abc, 2, "GradientColorTransforms", 565, 185),
+    script: "GradientColorTransforms",
+    frames: 2,
+    capture: [2],
+    tolerance: 4,
+    maxOutliers: 0,
+  },
 ];
