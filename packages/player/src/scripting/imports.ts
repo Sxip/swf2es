@@ -2,8 +2,8 @@
 // fetched and linked before its own code, their classes in its domain, their
 // fonts in its fields' reach and the characters it names under its own ids.
 // Many SWFs of a game import the same library, so each URL is fetched and
-// read once while something that took from it lives, and linked once into
-// a domain and the domains under it.
+// read once while a domain that linked it lives, and linked once into a
+// domain and the domains under it.
 import { definesImports, isAs3, type Swf } from "@swf2es/format";
 import type { avm2 } from "@swf2es/runtime";
 import { decodeImages } from "../bitmap/images.js";
@@ -26,9 +26,9 @@ export class Imports {
   /** The reads under way, by URL, which a second import of the URL shares. */
   private readonly reading = new Map<string, Promise<Swf | null>>();
   /**
-   * Each URL's SWF, read, for as long as something keeps it: a domain that
-   * linked it, or an AVM1 movie that took from it. A read that failed is
-   * not kept, so a later import asks again.
+   * Each URL's SWF, read, for as long as something keeps it, as a domain
+   * that linked it does. A read that failed is not kept, so a later import
+   * asks again.
    */
   private readonly swfs = new Map<string, WeakRef<Swf>>();
   /** Each URL's SWF linked into a domain, which the domains under it share. */
