@@ -434,6 +434,45 @@ async function meterWithListener() {
   }
 }
 
+/**
+ * A 120 fps SWF with the meter shown: its fps and shown figures, and what a
+ * frame listener heard over the same time, the frames played, the calls a
+ * second, and those calls that showed a frame they played.
+ */
+async function meterShown() {
+  const movie = await newPlayer();
+  movie.setAttribute("src", "/web-test/fast.swf");
+  movie.style.cssText = "position: fixed; left: 0; top: 0; z-index: 10";
+  document.body.append(movie);
+  await movie.ready;
+  let played = 0;
+  let calls = 0;
+  let seen = 0;
+  let from = 0;
+  movie.frameListener = (stats) => {
+    if (from === 0) {
+      from = stats.time;
+    }
+
+    played += stats.frames;
+    calls++;
+    if (stats.shown && stats.frames > 0) {
+      seen++;
+    }
+  };
+  movie.performanceMeter = true;
+  try {
+    await new Promise((done) => setTimeout(done, 1600));
+    const figure = (name: string) =>
+      movie.shadowRoot?.querySelector(`[data-figure=${name}]`)?.textContent ?? "";
+    const span = (performance.now() - from) / 1000;
+    return { fps: figure("fps"), shown: figure("shown"), played, calls: calls / span, seen };
+  } finally {
+    movie.destroy();
+    movie.remove();
+  }
+}
+
 /** Destroy the scripted SWF: its callbacks leave the element, and its socket and audio close. */
 async function destroyMovie() {
   const movie = element("movie");
@@ -1404,6 +1443,7 @@ Object.assign(globalThis, {
   playsUnframed,
   frameStats,
   meterWithListener,
+  meterShown,
   resize,
   requality,
   embedderFetch,

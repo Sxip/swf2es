@@ -1,13 +1,14 @@
 // The performance meter the element shows over its player, off until the
 // viewer turns it on (the context menu's "Show stats", or the page,
 // through `performanceMeter`): twice a second, the SWF's frames played a
-// second against its frame rate, the player's ms in a frame (its scripts
-// and its drawing, as the frame listener tells them), the draws of a frame
-// the player drew and the WebGL calls that made them, the JS heap where the
-// browser tells it (Chromium's performance.memory), and the WebAssembly
-// memories behind the player. Off, it costs nothing: it is not even made
-// until first shown, and once hidden it hears no frames, keeps no timer and
-// leaves the context its own functions.
+// second against its frame rate, those of them shown (a call of the loop
+// may play several and show only its last), the player's ms in a frame
+// (its scripts and its drawing, as the frame listener tells them), the
+// draws of a frame the player drew and the WebGL calls that made them, the
+// JS heap where the browser tells it (Chromium's performance.memory), and
+// the WebAssembly memories behind the player. Off, it costs nothing: it is
+// not even made until first shown, and once hidden it hears no frames,
+// keeps no timer and leaves the context its own functions.
 import type { FrameStats } from "./playback.js";
 
 interface MemoryInfo {
@@ -56,6 +57,7 @@ export const METER_STYLE =
 /** Each figure's name, in the dd's `data-figure`, and its label. */
 const FIGURES = [
   ["fps", "fps"],
+  ["shown", "shown"],
   ["frame", "frame"],
   ["sub-draws", "sub-draws"],
   ["gl-calls", "GL calls"],
@@ -292,9 +294,13 @@ export class PerformanceMeter {
   private playing = false;
   private timer: ReturnType<typeof setInterval> | undefined;
   private readonly counter = new DrawCounter();
-  /** The loop's last KEPT calls, a ring: each one's time, frames played, and ms (-1 for no work). */
+  /**
+   * The loop's last KEPT calls, a ring: each one's time, frames played, whether it showed one of
+   * them, and ms (-1 for no work).
+   */
   private readonly times = new Float64Array(KEPT);
   private readonly frames = new Float64Array(KEPT);
+  private readonly showed = new Uint8Array(KEPT);
   private readonly costs = new Float64Array(KEPT);
   private readonly sorted = new Float64Array(KEPT);
   private next = 0;
@@ -397,6 +403,10 @@ export class PerformanceMeter {
 
     this.times[i] = stats.time;
     this.frames[i] = stats.frames;
+    // A call shows the last frame it played, whether it drew it or the stage was as it showed:
+    // the others it played, a fast SWF's on a slower display, a lagging host's, a stream's catch-up,
+    // were never seen. A timer's call, a hidden page's, shows none.
+    this.showed[i] = stats.shown && stats.frames > 0 ? 1 : 0;
     this.costs[i] = stats.frames > 0 || stats.drew ? stats.play + stats.draw : -1;
     this.rate = stats.frameRate;
     // What the context was asked since the last call belongs to the frame this one drew.
@@ -413,6 +423,7 @@ export class PerformanceMeter {
     const now = performance.now();
     const from = Math.max(now - SPAN, this.since);
     let played = 0;
+    let shown = 0;
     let working = 0;
     // From the newest back, to the span's start.
     for (let k = 0, i = this.next; k < this.count; k++) {
@@ -422,6 +433,7 @@ export class PerformanceMeter {
       }
 
       played += this.frames[i];
+      shown += this.showed[i];
       if (this.costs[i] >= 0) {
         this.insert(working++, this.costs[i]);
       }
@@ -429,12 +441,12 @@ export class PerformanceMeter {
 
     const span = now - from;
     const playing = this.playing && this.rate > 0;
+    const measured = playing && span >= EVERY / 2;
     this.text(
       "fps",
-      playing && span >= EVERY / 2
-        ? `${((played * 1000) / span).toFixed(1)} / ${rateText(this.rate)}`
-        : "–",
+      measured ? `${((played * 1000) / span).toFixed(1)} / ${rateText(this.rate)}` : "–",
     );
+    this.text("shown", measured ? `${((shown * 1000) / span).toFixed(1)} fps` : "–");
     this.text(
       "frame",
       playing && working > 0

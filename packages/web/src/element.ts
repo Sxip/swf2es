@@ -280,11 +280,11 @@ export class Swf2esPlayerElement extends ElementBase {
 
   /**
    * Whether the performance meter shows over the player: fps against the
-   * SWF's rate, the player's ms in a frame, draw calls, the JS heap and the
-   * WebAssembly memories. Off by default. The context menu's "Show
-   * performance" turns it on and keeps the viewer's choice, for every
-   * element of the origin, in localStorage; setting this shows or hides it
-   * for the page alone, keeping nothing. The element fires
+   * SWF's rate, the frames of them shown, the player's ms in a frame, draw
+   * calls, the JS heap and the WebAssembly memories. Off by default. The
+   * context menu's "Show stats" turns it on and keeps the viewer's choice,
+   * for every element of the origin, in localStorage; setting this shows
+   * or hides it for the page alone, keeping nothing. The element fires
    * `performancemeterchange` as it shows or hides.
    */
   get performanceMeter(): boolean {
