@@ -96,6 +96,7 @@ export function transformedStops(
   ct: ColorTransform,
 ): GradientStop[] {
   const out: GradientStop[] = [];
+
   for (let i = 0; i < stops.length; i++) {
     const c = stops[i].color;
     const a = toByte(((c >>> 24) & 0xff) * ct.aMul + ct.aAdd);

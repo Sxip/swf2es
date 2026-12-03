@@ -8,9 +8,7 @@ package
 	// clamp its stops, against adl: ten copies by Graphics.copyFrom, which
 	// share the fill, each tinted by its own red offset, so each takes a ramp
 	// of its own, none of which may be let go of while drawn; then a still
-	// copy beside one whose offset changes every frame. Last, gradients
-	// spanned in linear light, where any change of colour is taken into the
-	// stops, clamped or not.
+	// copy beside one whose offset changes every frame.
 	public class GradientColorTransformCopies extends Sprite
 	{
 		private var _tweened:Shape;
@@ -18,32 +16,26 @@ package
 
 		public function GradientColorTransformCopies()
 		{
-			const a:Shape = source(false);
+			const a:Shape = source();
 			for (var i:int = 0; i < 10; i++)
 			{
 				copy(a, 5 + i * 55, 5, new ColorTransform(1, 1, 1, 1, 10 + i * 24, 0, 0, 0));
 			}
 
-			const b:Shape = source(false);
+			const b:Shape = source();
 			copy(b, 5, 60, new ColorTransform(1, 1, 1, 1, 200, 0, 0, 0));
 			_tweened = copy(b, 60, 60, null);
 
-			const c:Shape = source(true);
-			copy(c, 5, 115, null);
-			copy(c, 60, 115, new ColorTransform(0.5, 0.5, 0.5, 1, 0, 0, 0, 0));
-			copy(c, 115, 115, new ColorTransform(0.25, 1, 0.75, 1, 30, 0, 20, 0));
-			copy(c, 170, 115, new ColorTransform(1, 1, 1, 1, -60, 40, 60, 0));
-			copy(c, 225, 115, new ColorTransform(1, 1, 1, 0.5, 0, 0, 0, 0));
 			addEventListener(Event.ENTER_FRAME, step);
 			trace("drawn");
 		}
 
-		private function source(linear:Boolean):Shape
+		private function source():Shape
 		{
 			const s:Shape = new Shape();
 			const box:Matrix = new Matrix();
 			box.createGradientBox(50, 50);
-			s.graphics.beginGradientFill(GradientType.LINEAR, [0xff0000, 0x0000ff], [1, 1], [0, 255], box, SpreadMethod.PAD, linear ? InterpolationMethod.LINEAR_RGB : InterpolationMethod.RGB);
+			s.graphics.beginGradientFill(GradientType.LINEAR, [0xff0000, 0x0000ff], [1, 1], [0, 255], box);
 			s.graphics.drawRect(0, 0, 50, 50);
 			s.graphics.endFill();
 			return s;

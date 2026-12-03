@@ -27,9 +27,12 @@ cached, an ancestor's transform, and an alpha mask's own alpha offset,
 which drew nothing before). A fill shared by many instances, as a
 character's or `Graphics.copyFrom`'s is, may so keep a ramp for each
 transform: past eight a fill, the least lately drawn are let go of, but
-never one drawn this frame or the one before, whose id a draw in the
-frame's list or a span copied from the frame before may name
-(`gradient-color-transform-copies`).
+never one a draw not yet executed names (`Registry.usedSinceDrawn`, which
+frames and BitmapData.draw's passes end), whose id a texture added after
+would take, nor one the last frame drew, whose draws its spans copy
+(`gradient-color-transform-copies`). BitmapData.draw run on a hidden page,
+drawing no frames, so keeps eight. Linear light is
+`gradient-linear-color-transforms`.
 
 A filtered object is the exception: adl colours the bitmap its filters
 make, the glow and the shadow too, not what they are run on. Its

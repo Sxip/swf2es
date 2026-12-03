@@ -366,10 +366,11 @@ export class Paints {
   /**
    * Room made in a gradient's `list` for one more: textures let go of
    * forgotten, then the least lately used past GRADIENT_REGIONS removed,
-   * but never one drawn this frame or the one before. A draw already in the
-   * frame's list names its id, which a texture added after would take; and
-   * a frame's spans copy the frame before's draws. Many instances of a fill
-   * under as many colour transforms (transformsStops) so keep a texture each.
+   * but never one a draw not yet executed names (usedSinceDrawn), whose id
+   * a texture added after would take, nor one the last frame drew, whose
+   * draws its spans copy. Many instances of a fill under as many colour
+   * transforms (transformsStops) so keep a texture each; BitmapData.draw
+   * run with no frame drawn, on a hidden page, keeps no more than its own.
    */
   private makeRoom(list: KeptGradient[]): void {
     if (list.length < GRADIENT_REGIONS) {
@@ -385,10 +386,11 @@ export class Paints {
     }
 
     list.length = kept;
-    const recent = textures.frame - 1;
+    const last = textures.frame - 1;
+
     for (let i = 0; i < list.length && list.length >= GRADIENT_REGIONS; ) {
       const id = list[i].handle.id;
-      if (textures.usedIn(id) >= recent) {
+      if (textures.usedSinceDrawn(id) || textures.usedIn(id) === last) {
         i++;
         continue;
       }

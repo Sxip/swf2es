@@ -2266,6 +2266,8 @@ export class RenderView implements Drawer {
     } finally {
       allowResets(true);
       this.restorePass(stage);
+      // What the pass named is drawn: none of it is named by a draw to come (usedSinceDrawn).
+      this.textures.executed();
     }
   }
 
