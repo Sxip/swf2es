@@ -191,3 +191,29 @@ test("a movie loadMovie loads has its imports, their #initclip run as it arrives
   assert.deepEqual(fetched, ["file:///t/child.swf", "file:///t/lib.swf"]);
   assert.deepEqual(lines, ["library init", "child frame", "box in holder"]);
 });
+
+test("Object.registerClass applies to an imported clip by its name, the last registration winning", async () => {
+  const library = movie([
+    w.sprite(2, 1, [w.showFrame(), w.end()]),
+    w.exportAssets([[2, "box"]]),
+    init(
+      2,
+      `_global.LibBox = function () { trace("LibBox"); };
+LibBox.prototype = new MovieClip();
+Object.registerClass("box", LibBox);`,
+    ),
+  ]);
+  const root = movie([
+    w.importAssets("lib.swf", [[9, "box"]]),
+    as1(`var a = attachMovie("box", "a", 1); trace(a instanceof LibBox);
+function Box() { trace("Box"); }
+Box.prototype = new MovieClip();
+Object.registerClass("box", Box);
+var b = attachMovie("box", "b", 2); trace(b instanceof Box);`),
+  ]);
+  const { player, lines } = importing(root, { "lib.swf": library });
+  await player.start();
+  player.tick();
+
+  assert.deepEqual(lines, ["LibBox", "true", "Box", "true"]);
+});
