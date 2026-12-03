@@ -12,6 +12,7 @@ import { readSwf, zlibCompress } from "@swf2es/format";
 import { avm2 } from "@swf2es/runtime";
 import { containerEngine } from "../../../oracle/oracle.ts";
 import type {
+  ButtonObject,
   Container,
   MovieClip,
   TextObject,
@@ -2240,4 +2241,85 @@ test("two imports into one domain at once, each of a library that imports the ot
 
   assert.equal(await settlesSoon(both), true, "the imports never finished");
   assert.deepEqual(await both, ["shape", "shape"]);
+});
+
+test("an imported symbol is constructed as the class its own SWF binds, its button states of that SWF", {
+  skip,
+}, async () => {
+  // The library binds its clip, id 2, to LibBox. The importer binds its own
+  // clip of that id to OwnBox, and has a clip at id 3, where the library's
+  // button has its shape.
+  const compile = compiler(out);
+  const library = as3Swf([
+    square(3, 0x3366cc),
+    w.sprite(2, 1, [w.place({ depth: 1, character: 3 }), w.showFrame(), w.end()]),
+    w.button2(4, 3),
+    w.exportAssets([
+      [2, "Box"],
+      [4, "Button"],
+    ]),
+    w.doAbc(
+      compile(
+        "ImportedLibBox",
+        `package {
+          import flash.display.MovieClip;
+          public class LibBox extends MovieClip {
+            public function LibBox() { trace("LibBox"); }
+          }
+        }`,
+      ),
+    ),
+    w.symbolClass([[2, "LibBox"]]),
+  ]);
+  const main = as3Swf([
+    w.importAssets("lib.swf", [
+      [7, "Box"],
+      [8, "Button"],
+    ]),
+    square(1, 0xcc6633),
+    w.sprite(2, 1, [w.place({ depth: 1, character: 1 }), w.showFrame(), w.end()]),
+    w.sprite(3, 1, [w.showFrame(), w.end()]),
+    w.doAbc(
+      compile(
+        "ImportingOwnBox",
+        `package {
+          import flash.display.MovieClip;
+          public class OwnBox extends MovieClip {
+            public function OwnBox() { trace("OwnBox"); }
+          }
+        }`,
+      ),
+    ),
+    w.doAbc(
+      compile(
+        "ImportingClassMain",
+        `package {
+          import flash.display.MovieClip;
+          public class Main extends MovieClip {}
+        }`,
+      ),
+    ),
+    w.symbolClass([
+      [0, "Main"],
+      [2, "OwnBox"],
+    ]),
+    w.place({ depth: 1, character: 7 }),
+    w.place({ depth: 2, character: 2 }),
+    w.place({ depth: 3, character: 8 }),
+  ]);
+  const lines: string[] = [];
+  const { scripting } = await importingVm(
+    { "lib.swf": library },
+    { print: (line) => lines.push(line) },
+  );
+  const player = new Player(main, scripting);
+  try {
+    await player.start();
+    assert.deepEqual(lines, ["LibBox", "OwnBox"]);
+    const button = player.root.depths.get(3) as ButtonObject;
+    assert.equal(button.upState?.character?.type, "shape");
+    assert.equal(button.hitTestState?.character?.type, "shape");
+  } finally {
+    player.destroy();
+  }
 });

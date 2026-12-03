@@ -372,6 +372,11 @@ export interface Library {
   sounds?: TimelineSounds | null;
 }
 
+/** The library `character` is made with: the one of the SWF it was imported from, else `library`. */
+export function libraryOf(character: Character, library: Library): Library {
+  return library.origins?.get(character) ?? library;
+}
+
 /**
  * Shapes by their tag's bytes, shared by every SWF that defines one alike:
  * a SWF loaded again, as each of a crowd of one creature may be, draws
