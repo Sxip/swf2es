@@ -11,8 +11,9 @@ import {
   builtinLibrary,
   playerglobalLibrary,
 } from "../../../packages/player/dist/playerglobal/libraries.js";
+import { abc, type Body, type Method, type Trait, tables, u30 } from "./abc-builder.ts";
 import { script } from "./ir-cases.ts";
-import { testing } from "./testing-module.ts";
+import { loadTesting, TESTED, testing } from "./testing-module.ts";
 import { typedCases } from "./typed-cases.ts";
 
 const generated = new URL("../../../oracle/avmplus/generated/", import.meta.url);
@@ -87,9 +88,10 @@ test("the libraries and a program decoded a part at a time give the IR of one de
 });
 
 test("a rebuild in one call that verifies every body across parts ends as one that verifies none so", () => {
-  const snapshot = (split: number) => {
+  const snapshot = (split: boolean) => {
     testing.domainReset(50);
-    testing.domainSplitLength(split);
+    testing.domainSplitLength(1);
+    testing.domainSplitSynchronous(split);
     for (const library of [builtinLibrary, shellToplevelLibrary]) {
       assert.equal(testing.domainAdd(library, true), 0);
     }
@@ -106,8 +108,47 @@ test("a rebuild in one call that verifies every body across parts ends as one th
   };
 
   try {
-    assert.equal(snapshot(1), snapshot(0));
+    assert.equal(snapshot(true), snapshot(false));
   } finally {
     testing.domainSplitLength(0);
+    testing.domainSplitSynchronous(false);
   }
+});
+
+test("a rebuild in one call of many long methods takes no more memory for their number", async () => {
+  // A script of 200 methods, their bodies of 5,000 and 4,000 bytes of code by turns: split
+  // in one call, each long body took a decoder, its scratch and a run of its own, some 90 MB.
+  const count = 200;
+  const multinames: number[][] = [];
+  const methods: Method[] = [{}];
+  const bodies: Body[] = [{ method: 0, code: [0x47] }];
+  const traits: Trait[] = [];
+  for (let i = 0; i < count; i++) {
+    multinames.push([0x07, ...u30(1), ...u30(i + 2)]);
+    methods.push({});
+    const code: number[] = [];
+    while (code.length + 3 < (i % 2 ? 4000 : 5000)) {
+      code.push(0x24, 1, 0x29);
+    }
+
+    code.push(0x47);
+    bodies.push({ method: i + 1, code, maxStack: 2, localCount: 1 });
+    traits.push({ name: i + 1, kind: 1, index: i + 1 });
+  }
+
+  const pool = {
+    strings: ["", ...Array.from({ length: count }, (_, i) => `m${i}`)],
+    namespaces: [[0x16, ...u30(1)]],
+    multinames,
+  };
+  const bytes = abc(pool, tables({ methods, scripts: [{ init: 0, traits }], bodies }));
+  const fresh = await loadTesting(TESTED);
+  fresh.domainReset(50);
+  assert.equal(fresh.domainAdd(builtinLibrary, true), 0);
+  assert.equal(fresh.domainAdd(bytes, false), 0);
+  fresh.domainVerifyAll();
+  const before = fresh.memory.buffer.byteLength;
+  assert.ok(fresh.domainRebuild(false));
+  const grown = (fresh.memory.buffer.byteLength - before) / 2 ** 20;
+  assert.ok(grown < 16, `memory grew by ${grown.toFixed(1)} MB`);
 });

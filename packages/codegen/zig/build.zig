@@ -120,6 +120,7 @@ const testing_exports = exports ++ [_][]const u8{
     "domainEmitEachBytes",
     "domainPartBudget",
     "domainSplitLength",
+    "domainSplitSynchronous",
     "domainRebuild",
     "avm1Opcodes",
     "avm1Dump",

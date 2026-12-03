@@ -97,6 +97,11 @@ pub const Rebuild = struct {
     verifier_arena: memory.Arena,
     done: bool = false,
     failed: bool = false,
+    /// Whether its verifier verifies long bodies across steps (Verifier.splitIn):
+    /// only where each step is a call of its own, as a stepped rebuild's are.
+    /// A rebuild in one call would take a decoder, its scratch and a run at
+    /// the pages' top for each long body, given back only once the call ends.
+    split: bool = false,
 
     /// A rebuild of `dom` into `fresh`, a new Domain in an arena of its own.
     pub fn init(dom: *Domain, fresh: *Domain, arena: *memory.Arena, parsed_in_fresh: bool) Allocator.Error!Rebuild {
@@ -214,7 +219,10 @@ pub const Rebuild = struct {
                 }
 
                 self.verifier = try code.Verifier.init(fresh, self.verifier_arena.allocator(), abc);
-                self.verifier.?.splitIn(memory.pages().topAllocator());
+                if (self.split) {
+                    self.verifier.?.splitIn(memory.pages().topAllocator());
+                }
+
                 const done = try self.verifier.?.run(@max((budget - spent) / code.VERIFY_COST, 1));
                 if (options.checks) {
                     work.verify_cost += self.verifier.?.spent * code.VERIFY_COST;

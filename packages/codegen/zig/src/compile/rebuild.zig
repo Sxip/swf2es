@@ -112,6 +112,7 @@ pub fn dropLoading() void {
 /// Start `r`, for domainRebuildStep to do a part of `budget` bytes of garbage at a time.
 pub fn startRebuild(r: *Rebuilding, budget: u64) void {
     dropRebuild();
+    r.rebuild.split = true;
     rebuilding = r;
     rebuilding_budget = budget;
 }
@@ -208,6 +209,10 @@ pub fn domainCompact(stepped: bool) Allocator.Error!bool {
     return true;
 }
 
+/// Whether a rebuild in one call verifies long bodies across steps as a
+/// stepped one does: for the test builds, to hold the two alike.
+pub var split_synchronous = false;
+
 /// The domain built again from its live ABCs, worth it or not; false,
 /// leaving it, if one did not link. With `stepped`, started, for
 /// domainRebuildStep to do a part at a time.
@@ -219,8 +224,9 @@ pub fn domainRebuild(stepped: bool) Allocator.Error!bool {
         return true;
     }
 
-    // In one call, but a step at a time all the same: its verifier ends a
-    // step at each long body, however large the budget.
+    // Unsplit, so one step but where the test builds end them early
+    // (domainRebuildPhases, split_synchronous).
+    r.rebuild.split = split_synchronous;
     while (!(stepRebuild(r, std.math.maxInt(u64)) catch |err| {
         freeRebuild(r);
         return err;

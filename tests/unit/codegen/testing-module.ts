@@ -60,6 +60,7 @@ const TESTING_SIGNATURES: Record<string, Signature> = {
   domainEmitEachBytes: ["str bool i32=-1", "address"],
   domainPartBudget: ["i32", "void"],
   domainSplitLength: ["i32", "void"],
+  domainSplitSynchronous: ["bool", "void"],
   domainRebuild: ["bool=false", "bool"],
 };
 
