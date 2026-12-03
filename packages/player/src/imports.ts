@@ -20,7 +20,7 @@ export interface ImportTag {
 }
 
 /** The imports of `swf`, at `base`, in tag order; one of no URL fetches nothing (the corpus's empty_url). */
-export function importsOf(swf: Swf, base: string): ImportTag[] {
+function importsOf(swf: Swf, base: string): ImportTag[] {
   const wanted: ImportTag[] = [];
   for (const tag of swf.tags) {
     if (tag.code === tags.ImportAssets || tag.code === tags.ImportAssets2) {
