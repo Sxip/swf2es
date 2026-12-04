@@ -1,6 +1,6 @@
 {
   "zig": "0.17.0",
-  "inputs": "9121c01ad9e2ea6eafc590bb5054a05923ee6f4611a29e241f6e3d1835707f47",
+  "inputs": "6fb31fbdac50c4cc4438c706ecb6e40acd7e1b14fc754bdbfe8b5024a6ddbe4f",
   "modules": {
     "dist/codegen.wasm": "19cc8d167ab8e288e12a7132bc64cb5b6f4b96918aae6b858c7de02181fab228",
     "dist-test/testing.wasm": "dcf807337a6e88fa9b70a8ccd58c9acdf0948b0340ffb47dd8d51d71a8f36149",

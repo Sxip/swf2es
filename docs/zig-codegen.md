@@ -168,22 +168,31 @@ is no general-purpose allocator and no `free` of single objects.
 All three are lists of runs from one **page allocator** over wasm
 memory: fixed chunks (16 KB, to be tuned against 64 KB), a bitmap of
 free chunks, runs of adjacent chunks for anything larger, and
-`memory.grow` by what is needed, never by doubling. Freeing an arena
+`memory.grow` by what is needed or by a small step, whichever is more
+(below), never by doubling. Freeing an arena
 returns its chunks; adjacent free chunks are one run again, so nothing
 is kept apart by who freed it.
 
-*Since 0.1.46:* memory grows ahead of what is needed by a thirty-second
-of what it reaches, 2 MiB at most, where the limit leaves room
-(`grow_ahead`). V8 takes 0.1 to 0.15 ms for each `memory.grow`, whether
-it adds one wasm page or megabytes. The cost is the call, not the
-memory: an mprotect and some six futex calls. After #1284 an instance
-moved to is tight, with nothing free, so a 4 MB ABC linked there grew it
-11 MB in about 90 grows. That took the step from 11.5 ms, the same link
-in an instance with room, to 24 to 27 ms, the busy page's worst slice.
-Ahead by 2 MiB it takes 5 grows and about 17 ms. What is left beyond
-11.5 ms is mostly the first touch of the new pages. At most a
-thirty-second of memory reached, and never more than 2 MiB, is left
-unused for this.
+*Since 0.1.46:* where the limit leaves room, memory grows by at least a
+thirty-second of what it reaches, rounded up to whole wasm pages and
+2 MiB at most (`grow_ahead`). A run that needs more grows it by what it
+needs. V8 takes 0.1 to 0.15 ms for each `memory.grow`, whether it adds
+one wasm page or megabytes. The cost is the call, not the memory: an
+mprotect and some six futex calls. After #1284 an instance moved to is
+tight, with nothing free, so a 4 MB ABC linked there grew it 11 MB in
+about 90 grows. That took the step from 11.5 ms, the same link in an
+instance with room, to 24 to 27 ms, the busy page's worst slice. With
+2 MiB steps it takes 5 grows and about 17 ms. What is left beyond
+11.5 ms is mostly the first touch of the new pages. What a step adds
+past a run's need stays free for the next runs. It is at most a
+thirty-second of memory reached rounded up to a whole page, and never
+more than 2 MiB. The rebuild and move policy counts that slack as memory
+and as free chunks: `memorySize` and `available` in lifetime.zig, and
+the committed memory an in-place compaction keeps to in rebuild.zig. So
+some of its answers change. With the first move's steps also faster, the
+busy run made 28 moves rather than 27. A moved instance still has to be
+an eighth smaller to move again, which 2 MiB of slack cannot make it, so
+it cannot move straight back.
 
 Tables are segmented lists (the slice's `Chunked`, with shelves that
 double up to one chunk): rows never move, so a growing table leaves no

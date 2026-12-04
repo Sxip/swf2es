@@ -11,11 +11,11 @@
 // All take runs of chunks from one page allocator, `Pages`, over the
 // module's memory: fixed chunks, a bitmap of the free ones, runs of
 // adjacent chunks for anything larger, and memory.grow by what is needed
-// and a little ahead, never by doubling. A freed run's chunks are free
-// chunks again, adjacent ones one run, whoever freed them. The call arena
-// takes its runs from the top, so that its last allocation (the output, a
-// decoder's scratch) grows in place by growing memory; domains take theirs
-// first-fit from below.
+// or by a small step, whichever is more, never by doubling. A freed run's
+// chunks are free chunks again, adjacent ones one run, whoever freed them.
+// The call arena takes its runs from the top, so that its last allocation
+// (the output, a decoder's scratch) grows in place by growing memory;
+// domains take theirs first-fit from below.
 //
 // Nothing here zeroes memory: an arena hands back the bytes of whatever
 // was there before, so code that relied on AssemblyScript's zeroed
@@ -34,11 +34,12 @@ const Alignment = std.mem.Alignment;
 pub const chunk_size: u32 = 16 * 1024;
 /// What memory.grow adds at least: a wasm page, in chunks.
 const grow_chunks: u32 = std.wasm.page_size / chunk_size;
-/// What memory.grow adds ahead of a run's need: a thirty-second of what
-/// memory reaches, 2 MiB at most, in chunks. V8 takes a tenth of a
-/// millisecond or more for each memory.grow, whatever it adds, so growing
-/// by each run's need alone made a large ABC linked in a fresh instance
-/// grow it 11 MB in some 90 calls, 13 ms of a 25 ms step.
+/// The least memory.grow adds where the limit leaves room: a thirty-second
+/// of what memory reaches, rounded up to whole wasm pages, 2 MiB at most,
+/// in chunks; a run that needs more grows it by what it needs. V8 takes a
+/// tenth of a millisecond or more for each memory.grow, whatever it adds,
+/// so growing by each run's need alone made a large ABC linked in a fresh
+/// instance grow it 11 MB in some 90 calls, 13 ms of a 25 ms step.
 const ahead_shift: u5 = 5;
 const grow_ahead: u32 = (2 << 20) / chunk_size;
 /// wasm32's 4 GiB, in chunks.
@@ -55,8 +56,8 @@ pub const poison_byte: u8 = 0xAA;
 const wasm = builtin.cpu.arch.isWasm();
 
 /// Chunks of memory, each in use or free, from `base` up to as far as
-/// memory reaches, which grows by what a run needs and a little ahead,
-/// and never shrinks.
+/// memory reaches, which grows by what a run needs or by the step above,
+/// whichever is more, and never shrinks.
 pub const Pages = struct {
     /// Where chunk 0 starts, chunk-aligned.
     base: usize,
@@ -202,9 +203,10 @@ pub const Pages = struct {
         return count;
     }
 
-    /// Memory grown by at least `count` chunks, by whole wasm pages, and
-    /// ahead of them where the limit leaves room and memory.grow gives it:
-    /// whether it could be.
+    /// Memory grown by at least `count` chunks, by whole wasm pages, and by
+    /// at least a thirty-second of what it reaches (whole pages, 2 MiB at
+    /// most) where the limit leaves room and memory.grow gives it: whether
+    /// it could be.
     fn grow(self: *Pages, count: u32) bool {
         const room = self.limit - self.chunks;
         const needed = std.mem.alignForward(u32, count, grow_chunks);
@@ -214,6 +216,7 @@ pub const Pages = struct {
 
         const ahead = @min(grow_ahead, std.mem.alignForward(u32, self.chunks >> ahead_shift, grow_chunks));
         var more = @max(needed, @min(ahead, room - room % grow_chunks));
+        // Covered by reading only: the tests' pages never refuse a grow the limit allows.
         if (wasm and @wasmMemoryGrow(0, more / grow_chunks) < 0) {
             if (more == needed or @wasmMemoryGrow(0, needed / grow_chunks) < 0) {
                 return false;
@@ -718,7 +721,7 @@ test "memory grows by what a run needs, a wasm page at a time, never by doubling
     try testing.expectEqual(104, p.used);
 }
 
-test "memory grows ahead by a thirty-second of what it reaches, 2 MiB at most, within its limit" {
+test "memory grows by at least a thirty-second of what it reaches, whole pages, 2 MiB at most, within its limit" {
     const reach = (@as(u32, 1) << ahead_shift) * grow_ahead;
     const t = try TestPages.init((reach + grow_ahead + 3 * grow_chunks) * chunk_size);
     defer t.deinit();
