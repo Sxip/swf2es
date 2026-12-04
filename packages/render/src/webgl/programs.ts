@@ -1,5 +1,5 @@
 import { TARGET_TEXEL } from "../geometry.js";
-import { RADIAL, ROWS_A_LINE } from "../rows.js";
+import { RADIAL, RADIAL_LEAST_STEP, ROWS_A_LINE } from "../rows.js";
 import {
   ADD,
   ALPHA,
@@ -152,8 +152,12 @@ void main(void) {
   vColor = aColor;
   // A ramp kept as a line of a texture of many (Rows.line) is read on that line's centre, a
   // texture of its own on its middle; a radial gradient's, at the place the fragment finds.
+  // Its x the least the place is read at, the middle of the row's least entry: above 0, which
+  // tells the fragment to take its place to the ramp.
   bool radial = t.w > 0.0;
-  vRadial = radial ? vec3(1.0, t.w - ${RADIAL.toFixed(1)}, t.z > 0.0 ? t.z : 0.5) : vec3(0.0);
+  float least = floor((t.w - ${(RADIAL - 1).toFixed(1)}) / ${RADIAL_LEAST_STEP.toFixed(1)});
+  float focal = t.w - ${RADIAL.toFixed(1)} - least * ${RADIAL_LEAST_STEP.toFixed(1)};
+  vRadial = radial ? vec3(least + 0.5, focal, t.z > 0.0 ? t.z : 0.5) : vec3(0.0);
   vec2 texel = !radial && t.z > 0.0 ? vec2(aTexel.x, t.z) : aTexel;
 ${
   stage
@@ -259,7 +263,9 @@ void main(void) {
   if (${stage ? `(vSlot & ${STAGE_TEXEL - 1})` : "vSlot"} != 0) {
     vec2 at = vTexel;
     if (vRadial.x > 0.0) {
-      at = vec2(radialPlace(vTexel, vRadial.y) * ${RAMP_TEXELS.toFixed(1)}, vRadial.z);
+      // Rounded to the nearest entry, as Flash reads a radial's ramp (radialIndex).
+      float entry = radialPlace(vTexel, vRadial.y) * ${RAMP_TEXELS.toFixed(1)} + 0.5;
+      at = vec2(max(entry, vRadial.x), vRadial.z);
     }
 
     vec4 t = texel(at);

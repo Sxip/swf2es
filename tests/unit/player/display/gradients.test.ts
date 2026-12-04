@@ -5,6 +5,8 @@ import { test } from "node:test";
 import { unmultiply } from "../../../../packages/player/dist/bitmap/bitmap.js";
 import {
   index,
+  leastEntry,
+  radialIndex,
   radialPixels,
   ramp,
   srgbTables,
@@ -96,12 +98,29 @@ test("a radial gradient's centre is the first stop, a focal point off it the las
   const m = { a: 20 / 1638.4, b: 0, c: 0, d: 20 / 1638.4, tx: 10, ty: 10 };
   const region = { x: 0, y: 0, width: 20, height: 20 };
   const centred = radialPixels(colors, m, 0, 0, region, 20, 20);
-  assert.equal(centred[10 * 20 + 10], 0xff000000);
-  // 4 pixels out of a radius of 10: 0.4 of the way, entry 102.
+  assert.equal(centred[10 * 20 + 10], colors[8]);
+  // 4 pixels out of a radius of 10: 0.4 of the way, entry 102.4, rounded.
   assert.equal(centred[10 * 20 + 14], colors[102]);
   // The focus at 0.5, (15, 10): the last stop there, as Flash draws it.
   const focal = radialPixels(colors, m, 0.5, 0, region, 20, 20);
   assert.equal(focal[10 * 20 + 15], 0xffffffff);
+});
+
+test("a radial gradient's place is rounded to its entry, and a padded one centred reads 8 at least", () => {
+  // As adl draws them: a 1024 pixel radius along its centre row reads 8 out to a place of 8.25
+  // entries and 9 from 8.5; a focus off the centre reads 3 beside it; repeated, the centre is 0.
+  assert.equal(radialIndex(8.25 / 256, 0, 0), 8);
+  assert.equal(radialIndex(8.5 / 256, 0, 0), 9);
+  assert.equal(radialIndex(9.25 / 256, 0, 0), 9);
+  assert.equal(radialIndex(0, 0, 0), 8);
+  assert.equal(radialIndex(3.2 / 256, 0, 0.5), 3);
+  assert.equal(radialIndex(0, 2, 0), 0);
+  assert.equal(radialIndex(255.6 / 256, 2, 0), 0);
+  assert.equal(radialIndex(2, 0, 0), 255);
+  assert.equal(leastEntry({ radial: true, spread: 0, focal: 0 }), 8);
+  assert.equal(leastEntry({ radial: true, spread: 1, focal: 0 }), 0);
+  assert.equal(leastEntry({ radial: true, spread: 0, focal: 0.5 }), 0);
+  assert.equal(leastEntry({ radial: false, spread: 0, focal: 0 }), 0);
 });
 
 test("a radial gradient whose matrix collapses the plane is the colour at its centre throughout", () => {
@@ -111,8 +130,8 @@ test("a radial gradient whose matrix collapses the plane is the colour at its ce
     { a: 0, b: 0, c: 0, d: 0, tx: 10, ty: 10 },
     { a: 0.02, b: 0.01, c: 0.04, d: 0.02, tx: -300, ty: 0 },
   ]) {
-    // The first stop, at the centre; seen from a focus at 0.5, the centre is a third of the way.
-    assert.deepEqual(new Set(radialPixels(colors, m, 0, 0, region, 20, 20)), new Set([colors[0]]));
+    // The centre's entry, 8; seen from a focus at 0.5, the centre is a third of the way.
+    assert.deepEqual(new Set(radialPixels(colors, m, 0, 0, region, 20, 20)), new Set([colors[8]]));
     assert.deepEqual(
       new Set(radialPixels(colors, m, 0.5, 0, region, 20, 20)),
       new Set([colors[85]]),

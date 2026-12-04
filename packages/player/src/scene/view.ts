@@ -40,7 +40,7 @@ import { concatColorInto, IDENTITY_COLOR, sameColor } from "../display/color.js"
 import { Container } from "../display/container.js";
 import { blendsBelow, CLEAN, type DisplayObject } from "../display/displayobject.js";
 import { concat, invert, shifted } from "../display/geometry.js";
-import { transformsStops } from "../display/gradients.js";
+import { leastEntry, transformsStops } from "../display/gradients.js";
 import { bitmapScale, drawnRect, outsideMaskMap, placeQuad } from "../display/plane.js";
 import { type Slice, sliceDrawn, sliceLayers } from "../display/scale9.js";
 import { cached, framePassed, ShapeObject } from "../display/shapeobject.js";
@@ -1835,7 +1835,7 @@ export class RenderView implements Drawer {
     }
 
     if (radial) {
-      this.rows.radial(row, Math.max(-1, Math.min(1, radial.focal)));
+      this.rows.radial(row, Math.max(-1, Math.min(1, radial.focal)), leastEntry(radial));
     }
   }
 

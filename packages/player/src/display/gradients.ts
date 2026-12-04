@@ -348,10 +348,11 @@ export interface Region {
 
 /**
  * A radial gradient over `region` of the shape, `columns` by `rows` pixels,
- * as premultiplied ARGB: each the ramp's entry at its top left corner, where
- * Flash samples a pixel. `m` maps the gradient square to the shape. The fill
- * program finds the same place for each fragment (programs.ts, radialPlace);
- * this is the reference its numbers are held to, adl's.
+ * as premultiplied ARGB: each the ramp's entry (radialIndex) at its top left
+ * corner, where Flash samples a pixel. `m` maps the gradient square to the
+ * shape. The fill program finds the same place for each fragment
+ * (programs.ts, radialPlace); this is the reference its numbers are held
+ * to, adl's.
  */
 export function radialPixels(
   colors: Uint32Array,
@@ -376,7 +377,8 @@ export function radialPixels(
     for (let i = 0; i < columns; i++) {
       const x = region.x + (i * region.width) / columns - m.tx;
       const y = region.y + (j * region.height) / rows - m.ty;
-      out[j * columns + i] = colors[index(place(ia * x + ic * y, ib * x + id * y, f), spread)];
+      const t = place(ia * x + ic * y, ib * x + id * y, f);
+      out[j * columns + i] = colors[radialIndex(t, spread, f)];
     }
   }
 
@@ -403,7 +405,32 @@ function place(px: number, py: number, f: number): number {
 
 /** The ramp's entry for place t, spread: 0 pad, 1 reflect, 2 repeat. */
 export function index(t: number, spread: number): number {
-  const p = Math.floor(t * 256);
+  return spreadEntry(Math.floor(t * 256), spread);
+}
+
+/**
+ * A radial gradient's entry for place t, spread as index's, about a focal
+ * point at `focal`. adl rounds a radial's place to the nearest entry where
+ * it floors a linear one's, and pads one centred with entry 8 out to where
+ * its place reaches it: a disc of 8, not a point of 0, at its centre, the
+ * same width in entries however large it is drawn. A focus off the centre
+ * reads down to 0 beside it.
+ */
+export function radialIndex(t: number, spread: number, focal: number): number {
+  const p = Math.floor(t * 256 + 0.5);
+  return Math.max(leastEntry({ radial: true, spread, focal }), spreadEntry(p, spread));
+}
+
+/** The least entry a padded radial gradient centred on its circle reads (radialIndex). */
+const RADIAL_LEAST = 8;
+
+/** The least entry `fill`'s ramp is read at, a radial one's (radialIndex), 0 for the rest. */
+export function leastEntry(fill: { radial: boolean; spread: number; focal: number }): number {
+  return fill.radial && fill.spread === 0 && fill.focal === 0 ? RADIAL_LEAST : 0;
+}
+
+/** Entry p of a ramp spread as index's: clamped, wrapped or mirrored into it. */
+function spreadEntry(p: number, spread: number): number {
   if (spread === 2) {
     return ((p % 256) + 256) % 256;
   }

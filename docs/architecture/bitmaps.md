@@ -420,8 +420,13 @@ square's place, half a pixel back as well, and the fill program finds
 each fragment's t from it (`radialPlace`, as `display/gradients.ts`'s
 `radialPixels` finds it on the CPU) and reads the same ramp there, so
 each pixel takes the entry at its corner, at any scale, and any spread
-reaches past the gradient's circle; at a focal point off the centre
-Flash draws the last stop, at a centred one's centre the first. `beginGradientFill` refuses a type but `linear` and
+reaches past the gradient's circle. A radial one's t is rounded to the
+nearest entry, round(256 · t), where a linear one's is floored, and a
+padded one centred on its circle reads entry 8 at least: adl draws a
+disc of 8 at its centre, out to where t reaches it, the same in entries
+however large the gradient (`radialIndex`; the row carries that least
+entry, `Rows.radial`). At a focal point off the centre Flash draws the
+last stop, and reads down to 0 beside it. `beginGradientFill` refuses a type but `linear` and
 `radial` (ArgumentError 2008) and null colours (TypeError 2007), takes
 null alphas as opaque and null ratios as even, floor(255 · k / (n − 1));
 arrays of different lengths or a ratio outside 0 to 255 draw nothing,
