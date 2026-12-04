@@ -278,8 +278,8 @@ checkouts interleaved: the pointer moved over a thousand clips, each
 asked whether it takes the pointer as a button (`onPress` and the rest),
 and a script reading members a clip does not have, then a child by name.
 
-There is no AVM1 benchmark against Flash yet; one in `players.ts` is
-planned next.
+Against Flash, AVM1 is timed by `players.ts`: see "AVM1 against Flash"
+below.
 
 ## AVM1 against Flash
 
@@ -397,12 +397,12 @@ interleaved runs of `--only swf2es`, in ms:
 
 `node tests/bench/players.ts avm2` times every AS3 benchmark in swf2es
 (headless Chrome), Flash (adl `-nodebug`) and, given `--ruffle DIR`,
-Ruffle's web build: the four above (enumeration, dictionary, vector,
-pixels) and eight more. Each but lz4 is compiled by ASC 2.0 against
-playerglobal into a SWF of version 18 (Flash Player 11.5's, for JSON;
-the four older ones ran as SWF 10 in the earlier dated rows, and Flash's
-enumeration total moved 3,759 to 3,756 with it),
-and times its sections by the Date. Every section also traces a checksum
+Ruffle's web build: the five above (enumeration, dictionary, vector,
+pixels, random) and eight more; random is timed but not in the tables
+here. Each but lz4 is compiled by ASC 2.0 against playerglobal into a
+SWF of version 18 (Flash Player 11.5's, for JSON; the four older ones
+ran as SWF 10 in the earlier dated rows, and Flash's enumeration total
+moved 3,759 to 3,756 with it), and times its sections by the Date. Every section also traces a checksum
 or a count of its work, which must be as Flash traces it: `players.ts`
 prints a line a player traces otherwise beside Flash's, and still times
 it, so a run is only sound if it prints none for swf2es. Each runs as
