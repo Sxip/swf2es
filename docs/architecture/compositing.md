@@ -32,7 +32,23 @@ frames and BitmapData.draw's passes end), whose id a texture added after
 would take, nor one the last frame drew, whose draws its spans copy
 (`gradient-color-transform-copies`). BitmapData.draw run on a hidden page,
 drawing no frames, so keeps eight. Linear light is
-`gradient-linear-color-transforms`.
+`gradient-linear-color-transforms`. Where instances' transforms change
+every frame, each frame makes as many ramps, so they are made cheaply and
+kept where they cost the least: every gradient's ramp, linear or radial,
+is a line texture (`Textures.addLine`), which the backend keeps as a
+line of one texture of lines, 256 wide as a ramp is, and which is read
+on its line through its row (`Rows.line`) as a texture of its own would
+be read, a radial one's at the place the fill program finds for each
+fragment. It is held, drawn and let go of by its id as any texture, so
+the rule above holds for it unchanged; but the lines a frame set are
+uploaded together, and all of them share one of the fill program's
+slots, where a texture each ended a run as they ran out. One let go of
+is filled again rather than deleted for one made anew. A ramp is
+spanned straight into the bytes uploaded, each entry's place between its
+stops from a table of fractions rather than divided out, and in linear
+RGB sRGB is looked up both ways rather than raised to a power: a cell of
+linear light's byte, then each byte whose least light it reaches, the
+same bytes the power gives.
 
 A filtered object is the exception: adl colours the bitmap its filters
 make, the glow and the shadow too, not what they are run on. Its
@@ -491,10 +507,15 @@ filters run, as its scroll rectangle does, as adl draws it (the
 and a glow or a shadow follows the masked outline past the mask. The
 view writes the mask inside the filters' layer, and draws it only when
 they run; their kept output is made anew when the mask moves against the
-object or anything in it changes (`keptOutput`). A mask on a parent of
-the filtered object, and a timeline's mask, even with the masked clip
-filtered, clip what the filters made (`filter-clip-depth`), as do masks
-on unfiltered objects, from outside the layer a blend draws them in.
+object or anything in it changes (`keptOutput`), but not when the two
+move together: a translation of the mask's own matrix, its a b c d
+unchanged (a 9-slice and its lines follow those), leaves its
+`changedInPlaceAt` be, as its place is compared apart, to within far
+less than a twip. A mask on a
+parent of the filtered object, and a timeline's mask, even with the
+masked clip filtered, clip what the filters made (`filter-clip-depth`),
+as do masks on unfiltered objects, from outside the layer a blend draws
+them in.
 
 A script's mask (`mask`, or AVM1's `setMask`) masks by its alpha
 instead, where it and what it masks are both cached as bitmaps

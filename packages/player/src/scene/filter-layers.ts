@@ -32,6 +32,13 @@ import { GRADIENT_IDLE_FRAMES, type Paints } from "./paints.js";
 import { kernelGlslOf, kernelParameters } from "./pixel-bender-glsl.js";
 
 /**
+ * How far, in stage pixels, a mask's offset from its object may differ from the one its output was
+ * made at and still be the same: the difference of two places on the stage rounds otherwise from
+ * frame to frame where both moved, by far less than a twip, a 20th of a pixel, which moves it.
+ */
+const SAME_OFFSET = 1e-6;
+
+/**
  * A filtered object's output as last made: whether it was kept, as which
  * kept output, for which plan and generation; its scale and turn on the
  * stage and its place there in target pixels; its area as measured and
@@ -132,7 +139,8 @@ export class FilterLayers {
    * `frames` and `generation` are the view's: the stage's frames drawn, and what outputs are kept
    * at; `whole` how its layer covers whole pixels (@swf2es/render's SceneList.wholes). `mask`,
    * placed on the stage at `maskPlace`, clips what they run on, by its alpha where `byAlpha` says:
-   * kept while it clips as it did, stands as it did against the object and nothing in it changed.
+   * kept while it clips as it did, stands as it did against the object and nothing in it changed
+   * but where it stands.
    * Whether it clips by alpha follows where it is on the list, which moves nothing in it.
    */
   keptOutput(
@@ -196,9 +204,9 @@ export class FilterLayers {
           mp[1] !== maskPlace.b ||
           mp[2] !== maskPlace.c ||
           mp[3] !== maskPlace.d ||
-          mp[4] !== mx ||
-          mp[5] !== my)) ||
-      (mask !== null && changedSince(mask, k.madeAt));
+          !(Math.abs(mp[4] - mx) <= SAME_OFFSET) ||
+          !(Math.abs(mp[5] - my) <= SAME_OFFSET))) ||
+      (mask !== null && maskChangedSince(mask, k.madeAt));
     // One not drawn on the frame before was hidden, or off the list, where a walk cleared its flags
     // and its children's without it hearing of a change.
     // A slice moves what it draws as its owner's other children change, which its flags miss.
@@ -552,6 +560,28 @@ function drawnWithin(scene: SceneList, layer: number): boolean {
   }
 
   return true;
+}
+
+/**
+ * Whether mask `mask` or anything in it changed after `stamp`, a pickWork.changes, but by a move of
+ * its own: where it stands on the stage is compared apart, against the object, so that a mask moved
+ * with what it masks keeps its output. A move in it changes what it clips.
+ */
+function maskChangedSince(mask: DisplayObject, stamp: number): boolean {
+  if (mask.changedInPlaceAt > stamp) {
+    return true;
+  }
+
+  if (mask instanceof Container) {
+    const children = mask.children;
+    for (let i = 0; i < children.length; i++) {
+      if (changedSince(children[i], stamp)) {
+        return true;
+      }
+    }
+  }
+
+  return false;
 }
 
 /** Whether `o` or anything in it changed after `stamp`, a pickWork.changes (DisplayObject.changedAt). */

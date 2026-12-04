@@ -415,12 +415,30 @@ clamp, repeat and mirrored repeat do with a ramp of 256 texels. So a
 linear gradient is its ramp as a texture of 256 by 1, sampled nearest,
 through the gradient's matrix (a SWF's square is in twips as its shape
 is, so only the translation goes to pixels) moved half a pixel for the
-corner. A radial one is not affine: its texture is computed over the
-bounds of what it fills, a texel a pixel up to 512 a side, each texel
-the ramp's entry at its corner, so an unscaled shape's pixels are
-Flash's and any spread reaches past the gradient's circle; at a focal
-point off the centre Flash draws the last stop, at a centred one's
-centre the first. `beginGradientFill` refuses a type but `linear` and
+corner. A radial one is not affine: its vertices carry the gradient
+square's place, half a pixel back as well, and the fill program finds
+each fragment's t from it (`radialPlace`, as `display/gradients.ts`'s
+`radialPixels` finds it on the CPU) and reads the same ramp there, so
+any spread reaches past the gradient's circle. That path is a program of
+its own (`radialFillFragment`), which draws only the runs that hold a
+radial gradient's fill (`RADIAL_FILL`): in the fill program, untaken, it
+made plain fills slower on Intel's GPUs. The blend program, which draws
+a lone fill straight in a blend mode, has a radial variant of its own
+that has it (`radialBlendFillFragment`), and the stage fill program has
+it too. The half pixel is taken
+in the shape's space, so each pixel reads at its corner only where the
+shape is drawn at its own size: scaled by s, it reads (s − 1) / 2 stage
+pixels up and left of it, where adl reads at the corner still. A radial
+one's t is rounded to the nearest entry, round(256 · t), where a linear
+one's is floored, and a padded one centred on its circle reads entry 8
+at least: adl draws a disc of 8 at its centre, out to where t reaches
+it, the same in entries however large the gradient (`radialIndex`; the
+row carries that least entry, `Rows.radial`). At a focal point off the
+centre Flash draws the last stop, and reads down to 0 beside it.
+Repeating and reflecting radials are not followed so closely: adl's
+samples lie some 0.2 pixels left and 0.4 up of the fill program's, and
+at the centre of one 8 pixels in radius adl reads entry 14 where the
+fill program reads 0. `beginGradientFill` refuses a type but `linear` and
 `radial` (ArgumentError 2008) and null colours (TypeError 2007), takes
 null alphas as opaque and null ratios as even, floor(255 · k / (n − 1));
 arrays of different lengths or a ratio outside 0 to 255 draw nothing,

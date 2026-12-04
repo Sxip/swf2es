@@ -10,10 +10,10 @@
   "bounce": {
     "calls": 15,
     "subDraws": 15,
-    "useProgram": 3.08,
+    "useProgram": 3.52,
     "bindVertexArray": 2.5,
     "bindFramebuffer": 1.25,
-    "uniforms": 78.45
+    "uniforms": 79.28
   },
   "mixed-crowd": {
     "calls": 1,
@@ -66,10 +66,10 @@
   "bounce without multi-draw": {
     "calls": 15,
     "subDraws": 15,
-    "useProgram": 3.08,
+    "useProgram": 3.52,
     "bindVertexArray": 2.5,
     "bindFramebuffer": 1.25,
-    "uniforms": 78.45
+    "uniforms": 79.32
   },
   "mixed-crowd without multi-draw": {
     "calls": 1,

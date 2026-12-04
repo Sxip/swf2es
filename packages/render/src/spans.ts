@@ -22,7 +22,7 @@ export interface Span {
   rowsEnd: number;
 }
 
-/** A row's floats by name (rows.ts), the two after the translation unused. */
+/** A row's floats by name (rows.ts): the line after the translation (Rows.line), one unused. */
 const ROW_NAMES = [
   "a",
   "b",
@@ -30,7 +30,7 @@ const ROW_NAMES = [
   "d",
   "tx",
   "ty",
-  "pad 6",
+  "line",
   "pad 7",
   "rMul",
   "gMul",

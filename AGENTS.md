@@ -143,6 +143,8 @@ node tests/player/context-loss.ts   # a WebGL context lost and given back mid-pl
                               # in Chrome (part of pnpm test)
 node tests/player/pixel-bender.ts [--gpu]   # Pixel Bender kernels as GLSL in Chrome against the CPU
                               # interpreter on random images (part of pnpm test)
+node tests/player/radial-place.ts [--gpu]   # radial gradients' places as the fill program finds
+                              # them in Chrome against the CPU's radialPlace (part of pnpm test)
 node tests/web/run.ts               # @swf2es/web's element, replaceFlash and ExternalInterface in
                               # Chrome (part of pnpm test)
 node packages/swf2es/build.ts       # the browser build, swf2es: @swf2es/web bundled by Rspack into
@@ -259,6 +261,9 @@ node tests/bench/native-collections/run.ts [<dir A> <dir B>] [runs]   # the nati
                               # and Vectors (map, filter, sort, conversion), as the one above
 node tests/bench/bitmap-draws.ts <checkout A> <checkout B> [cases] [seed] [--big]   # random
                               # BitmapData draws and copies in two built checkouts, every pixel compared
+node tests/bench/filters.ts [<checkout A> <checkout B>] [runs] [--calls N] [--size N] [case...]
+                              # applyFilter's glows and drop shadows on a half-transparent bitmap
+                              # in node, two checkouts interleaved, whether their pixels are equal
 node tests/bench/enumeration/run.ts [<dir A> <dir B>] [runs]   # for-in and for each over Arrays,
                               # Vectors, Objects and Dictionaries, as the two above
 node tests/bench/avm1-names.ts [<checkout A> <checkout B>] [runs]   # AVM1 names on clips of many

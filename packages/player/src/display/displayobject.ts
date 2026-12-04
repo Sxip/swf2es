@@ -8,7 +8,7 @@ import type { ButtonObject } from "./buttonobject.js";
 import type { Container } from "./container.js";
 import type { Drawing } from "./drawing.js";
 import { type Filter, filterOfSwf } from "./filters.js";
-import { type Rect, shifted } from "./geometry.js";
+import { type Rect, sameLinear, shifted } from "./geometry.js";
 import { compose3D, decompose3D, identity3D } from "./matrix3d.js";
 import { placedInPerspective } from "./perspective.js";
 import type { Places } from "./places.js";
@@ -529,16 +529,33 @@ export class DisplayObject {
    * of it into a bitmap draws so again while this is no later than then.
    */
   changedAt = 0;
+  /**
+   * changedAt but for the changes `invalidate` was told were moves: its 2D
+   * matrix translated, its scale, turn and skew (a b c d) as they were, and
+   * nothing else. Since then it draws as it did, wherever it stands, which a
+   * filtered object's mask is held to apart from its place
+   * (FilterLayers.keptOutput). Not a scale: a 9-slice and line widths
+   * follow an object's own a b c d, whatever its place on the stage.
+   */
+  changedInPlaceAt = 0;
 
   /** A store it shows or fills with changed its pixels, or was disposed. */
   pixelsChanged(disposed: boolean): void {
     this.invalidate(disposed ? CONTENT : PIXELS);
   }
 
-  /** Mark a change, and that its ancestors have a changed descendant. */
-  invalidate(what: number): void {
+  /**
+   * Mark a change, and that its ancestors have a changed descendant. A
+   * `move` translated its 2D matrix and changed nothing else, which leaves
+   * changedInPlaceAt be; told so of more than TRANSFORM, it is a change.
+   */
+  invalidate(what: number, move = false): void {
     this.dirty |= what;
     this.changedAt = ++pickWork.changes;
+    if (!move || what !== TRANSFORM) {
+      this.changedInPlaceAt = this.changedAt;
+    }
+
     for (let p = this.parent; p && !p.descendantsDirty; p = p.parent) {
       p.descendantsDirty = true;
     }
@@ -672,6 +689,8 @@ export class DisplayObject {
 
   /** As setMatrix, with a matrix made for it, which it keeps: a place's, on each move of each frame. */
   private adoptMatrix(m: Matrix): void {
+    // Out of 3D, or scaled, turned or skewed, it may draw otherwise than moved.
+    const move = this.space === null && sameLinear(this.matrix, m);
     this.space = null;
     this.unmade = false;
     this.matrix = m;
@@ -679,7 +698,7 @@ export class DisplayObject {
     this.scaleY = Math.hypot(m.c, m.d);
     this.rotation = Math.atan2(m.b, m.a) * DEGREES;
     this.skew = normalizeDegrees(Math.atan2(-m.c, m.d) * DEGREES - this.rotation);
-    this.invalidate(TRANSFORM);
+    this.invalidate(TRANSFORM, move);
   }
 
   /**

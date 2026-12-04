@@ -2,8 +2,7 @@
 // call by @swf2es/native's tessellator, which flattens their curves itself.
 // Nothing here draws.
 import type { GeometryData } from "@swf2es/render";
-import type { Region as Area } from "../display/gradients.js";
-import { flatten, type Path, type ShapeLayer } from "../display/shapes.js";
+import type { Path, ShapeLayer } from "../display/shapes.js";
 
 /** Triangles a tessellator made of a fill: positions, two a vertex, and indices, three a triangle. */
 export interface FillGeometry {
@@ -177,29 +176,4 @@ function trianglesArea(
   }
 
   return twice / 2;
-}
-
-/** The bounds of a fill's contours, whole pixels out. */
-export function regionOf(contours: Path[]): Area {
-  let x0 = Number.POSITIVE_INFINITY;
-  let y0 = Number.POSITIVE_INFINITY;
-  let x1 = Number.NEGATIVE_INFINITY;
-  let y1 = Number.NEGATIVE_INFINITY;
-  for (const path of contours) {
-    const points = flatten(path);
-    for (let i = 0; i < points.length; i += 2) {
-      x0 = Math.min(x0, points[i]);
-      x1 = Math.max(x1, points[i]);
-      y0 = Math.min(y0, points[i + 1]);
-      y1 = Math.max(y1, points[i + 1]);
-    }
-  }
-
-  if (!(x1 >= x0 && y1 >= y0)) {
-    return { x: 0, y: 0, width: 1, height: 1 };
-  }
-
-  const x = Math.floor(x0);
-  const y = Math.floor(y0);
-  return { x, y, width: Math.max(1, Math.ceil(x1) - x), height: Math.max(1, Math.ceil(y1) - y) };
 }

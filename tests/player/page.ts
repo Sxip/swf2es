@@ -916,6 +916,13 @@ function meter(gl: WebGL2RenderingContext): { read(): Record<string, number> } {
     }
   });
   wrap(gl, "texSubImage2D", () => add("texUploads"));
+  // A texture made with its pixels uploads them too, as a gradient's made each frame does; one
+  // made empty, to be drawn or cleared into, uploads nothing.
+  wrap(gl, "texImage2D", (args) => {
+    if ((args.length >= 9 ? args[8] : args[5]) != null) {
+      add("texUploads");
+    }
+  });
   // Pixels brought back from the GPU, each a wait for it to finish; the
   // bench's own wait, a single pixel, is not the player's.
   wrap(gl, "readPixels", (args) => {
@@ -1116,7 +1123,15 @@ function installCensus(view: RenderView): Census {
   const textures = censusField<unknown[]>(censusField<object>(backend, "gpu"), "textures");
   const compositor = censusField<Record<string, unknown>>(backend, "compositor");
   const masks = censusField<Record<string, unknown>>(v, "masks");
-  for (const name of ["program", "blendProgram", "mesh", "glyphProgram", "stageProgram"]) {
+  for (const name of [
+    "plain",
+    "radial",
+    "blend",
+    "radialBlend",
+    "mesh",
+    "glyphProgram",
+    "stageProgram",
+  ]) {
     censusField(draws, name);
   }
 
@@ -1238,13 +1253,18 @@ function installCensus(view: RenderView): Census {
   // vertex array or another.
   let program = gl.getParameter(gl.CURRENT_PROGRAM) as unknown;
   let vertexArray = gl.getParameter(gl.VERTEX_ARRAY_BINDING) as unknown;
+  // The program of Draws' field `name` (webgl/draws.ts): the fill programs, plain and radial
+  // (FillProgram), which draw fills alike, and the blend programs, plain and radial (BlendProgram),
+  // which draw one blended straight.
+  const programOf = (name: string) =>
+    (draws[name] as { program: unknown } | null)?.program ?? Number.NaN;
   const path = (by: number) => {
     const key =
-      program === draws.program
+      program === programOf("plain") || program === programOf("radial")
         ? vertexArray === batches.vertexArray
           ? "path.merged"
           : "path.single"
-        : program === draws.blendProgram
+        : program === programOf("blend") || program === programOf("radialBlend")
           ? "path.blended"
           : program === draws.mesh
             ? "path.mesh"

@@ -146,6 +146,12 @@ export const SNAP = 32;
  * draws one.
  */
 export const SHADED = 64;
+/**
+ * A radial gradient's draw, whose row says so (Rows.radial): drawn by a
+ * fill program that finds each fragment's place on its ramp, which the
+ * plain fill program leaves out (webgl/programs.ts, radialFillFragment).
+ */
+export const RADIAL_FILL = 128;
 
 /**
  * Which pixels a filtered layer's object covers (SceneList.wholes): those

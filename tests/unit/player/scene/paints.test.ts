@@ -8,8 +8,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BitmapStore, rgbaInto, rgbaOf } from "../../../../packages/player/dist/bitmap/bitmap.js";
-import { Paints } from "../../../../packages/player/dist/scene/paints.js";
-import { KEEP_FRAMES, Textures } from "../../../../packages/render/dist/index.js";
+import { Paints, paintSampler } from "../../../../packages/player/dist/scene/paints.js";
+import {
+  CLAMP,
+  KEEP_FRAMES,
+  MIRROR,
+  REPEAT,
+  Textures,
+} from "../../../../packages/render/dist/index.js";
 
 /** rgbaOf a byte at a time, as the texture reads it. */
 function bytewise(pixels: Uint32Array, opaque = false): number[] {
@@ -204,22 +210,20 @@ test("bytes a texture set again keeps go once it stops changing, and spare ones 
 });
 
 /** A red to blue gradient fill, and a part of a shape painted with it. */
-function gradientPart() {
+function gradientPart(radial = false, spread = 0) {
   const fill = {
     type: "gradient" as const,
-    radial: false,
+    radial,
     linearRgb: false,
     focal: 0,
-    spread: 0,
+    spread,
     matrix: { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 },
     stops: [
       { ratio: 0, color: 0xffff0000 },
       { ratio: 255, color: 0xff0000ff },
     ],
   };
-  return { paint: fill, mesh: null, region: null } as unknown as Parameters<
-    Paints["paintTexture"]
-  >[0];
+  return { paint: fill, mesh: null } as unknown as Parameters<Paints["paintTexture"]>[0];
 }
 
 /** A red offset of `rAdd`, which clamps the gradient's red stop. */
@@ -277,4 +281,24 @@ test("a gradient drawn alone again and again with no frame keeps no more than ei
   }
 
   assert.ok(textures.count <= 8, `${textures.count} textures`);
+});
+
+test("a gradient's ramp is a line, radial or linear, sampled texel by texel as its spread wraps", () => {
+  const textures = new Textures();
+  const paints = new Paints(textures);
+  for (const radial of [false, true]) {
+    for (const [spread, sampling] of [
+      [0, CLAMP],
+      [1, MIRROR],
+      [2, REPEAT],
+    ]) {
+      const part = gradientPart(radial, spread);
+      const plain = paints.paintTexture(part);
+      const tinted = paints.paintTexture(part, tint(40));
+      assert.ok(plain && tinted);
+      assert.ok(textures.lineOf(plain.id) >= 0 && textures.lineOf(tinted.id) >= 0);
+      assert.equal(textures.get(plain.id)?.width, 256);
+      assert.equal(paintSampler(part, true), sampling);
+    }
+  }
 });

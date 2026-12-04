@@ -52,6 +52,17 @@
 // plain shape instead, the same art with no mask, which bounds what any
 // cheaper clip (a scissor) could gain.
 //
+// --masked-filters N plays instead N sprites, each with a glow or a drop shadow under a script's
+// mask of its own, a disc beside it on the stage: what a filtered object's kept output costs when
+// its mask is drawn into it before the filters run. --mask-mode says what moves each frame:
+// moving (the masks, against their sprites; the default), together (the sprites and their masks,
+// by a script, alike), parent (a holder each pair is in), static (nothing, but a marker), the
+// two alpha-moving and alpha-static (as moving and static with both cached as bitmaps, so that
+// the masks clip by their alpha), or unmasked (as moving with no mask set, the discs drawn).
+// --mask-offset P stands each mask P pixels right of its sprite (0), as masks seldom stand on
+// their objects' origins: a fraction of a pixel, whose offset on the stage rounds otherwise
+// from frame to frame as the two move.
+//
 // --blends N plays instead N shapes alone in a blend mode each, over bands
 // of colour: half filled with a bitmap, half with a colour part clear, in
 // add, screen, multiply, lighten, overlay and hard light in turn, every
@@ -204,6 +215,15 @@
 // frame, as a SWF spawns copies of a bitmap symbol over and over: each a new store of the
 // bitmap's pixels, which another kept or let go of may have to make again.
 //
+// --gradients N plays instead N gradient fills, linear and radial in turn, of three stops, each
+// shared by --copies K (12) shapes (Graphics.copyFrom), all moving each frame, under --tint
+// none, a colour transform of their own that changes each frame and clamps no stop (scale), one
+// whose offsets clamp the stops (clamp), a fixed clamping one each (still), or LINEAR_RGB fills
+// under changing multipliers (linear). The last three take the transform into the stops, a ramp
+// for each copy (docs/architecture/compositing.md): what such ramps cost when many instances'
+// differ, made anew each frame. The transforms never come round again within a run. --size S
+// (36) makes the shapes S pixels a side.
+//
 // --still-shapes N plays instead N shapes of their own, each a wobbly outline of curves filled
 // with a gradient and a disc of a colour inside it, both outlined, standing still on a grid: what
 // the geometries of a library of distinct art hold once drawn (the geometry line). --change-every
@@ -243,11 +263,15 @@
 //     | --branches N | --toggle-branches N | --toggle N
 //     | --toggle-static N | --still-shapes N [--change-every K] | --drawn-once N [--per-frame K] | --masks N [--unmasked] | --blends N [--blend-fills K] [--blend-clips]
 //     [--blend-fresh] [--blend-after F]
+//     | --masked-filters N [--mask-mode moving|together|parent|static|alpha-moving|alpha-static|unmasked] [--mask-offset P]
 //     | --scripted N [--still] | --town N | --still-crowd N | --timelines N [--loop K] [--apart]
 //     | --scroll N | --readback N [--opaque] | --stamps N | --pen N
 //     | --triangles N [--culled] | --redraw N | --burst N [--every K] | --vectors N | --text N [--normal | --device]
 //     | --deck N [--paint solid|gradient|bitmap] [--ratio-change] [--deck-turn T]
-//     | --bitmaps N [--drawn K] [--respawn]] [--toggle-every K] [--frames N] [--idle K]
+//     | --bitmaps N [--drawn K] [--respawn]
+//     | --gradients N [--copies K] [--size S] [--tint none|scale|clamp|still|linear]]
+//     [--toggle-every K]
+//     [--frames N] [--idle K]
 //     [--swap] [--gpu] [--antialias] [--allocs [--profile FILE]] [--counts] [--census] [--pace MS]
 //     [--hover] [--json] [--write-swf FILE] [--cpu-profile FILE] [--pipelined] [--snapshot FILE]
 //     [--checkout DIR] [--no-multi-draw]
@@ -289,6 +313,16 @@ import { libraryAbcs } from "./libraries.ts";
 import { compiler } from "./scripts.ts";
 
 const args = process.argv.slice(2);
+/** What each --mask-mode moves (BenchMaskedFilters.as.template's MOTION), and how its masks clip. */
+const MASK_MODES: Record<string, { motion: number; alpha: boolean; masked: boolean }> = {
+  static: { motion: 0, alpha: false, masked: true },
+  moving: { motion: 1, alpha: false, masked: true },
+  together: { motion: 2, alpha: false, masked: true },
+  parent: { motion: 3, alpha: false, masked: true },
+  "alpha-static": { motion: 0, alpha: true, masked: true },
+  "alpha-moving": { motion: 1, alpha: true, masked: true },
+  unmasked: { motion: 1, alpha: false, masked: false },
+};
 const option = (name: string, fallback: number) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? Number(args[i + 1]) : fallback;
@@ -305,6 +339,9 @@ const toggleEvery = Math.max(1, option("toggle-every", 1));
 const idleRenders = option("idle", 0);
 const toggle = option("toggle", 0);
 const masks = option("masks", 0);
+const maskedFilters = option("masked-filters", 0);
+const maskMode = args.includes("--mask-mode") ? args[args.indexOf("--mask-mode") + 1] : "moving";
+const maskOffset = option("mask-offset", 0);
 const blends = option("blends", 0);
 const blendFills = Math.max(1, option("blend-fills", 1));
 const blendClips = args.includes("--blend-clips");
@@ -330,6 +367,14 @@ const triangles = option("triangles", 0);
 const texts = option("text", 0);
 const deck = option("deck", 0);
 const bitmaps = option("bitmaps", 0);
+const gradients = option("gradients", 0);
+const copies = Math.max(1, option("copies", 12));
+const gradientSize = Math.max(2, option("size", 36));
+const tint = args.includes("--tint") ? args[args.indexOf("--tint") + 1] : "clamp";
+if (!["none", "scale", "clamp", "still", "linear"].includes(tint)) {
+  console.error("--tint is none, scale, clamp, still or linear");
+  process.exit(2);
+}
 const drawnBitmaps = Math.min(bitmaps, option("drawn", Math.max(1, Math.floor(bitmaps / 10))));
 const paint = args.includes("--paint") ? args[args.indexOf("--paint") + 1] : "solid";
 const ratioChange = args.includes("--ratio-change");
@@ -340,6 +385,11 @@ if (!["solid", "gradient", "bitmap"].includes(paint)) {
   console.error("--paint is solid, gradient or bitmap");
   process.exit(2);
 }
+if (!Object.hasOwn(MASK_MODES, maskMode)) {
+  console.error(`--mask-mode is ${Object.keys(MASK_MODES).join(", ")}`);
+  process.exit(2);
+}
+
 const cpuProfile = args.includes("--cpu-profile")
   ? args[args.indexOf("--cpu-profile") + 1]
   : undefined;
@@ -1148,6 +1198,42 @@ function stampsSwf(count: number): Uint8Array {
   });
 }
 
+/** The masked filtered sprites' class (--masked-filters): COUNT sprites, each under a mask, moved as MOTION_VALUE says. */
+const MASKED_FILTERS_SOURCE = readFileSync(
+  new URL("./scripts/BenchMaskedFilters.as.template", import.meta.url),
+  "utf8",
+);
+
+/**
+ * `count` filtered sprites, each under a script's mask `offset` pixels right of it, moved as
+ * --mask-mode `mode` says.
+ */
+function maskedFiltersSwf(count: number, mode: string, offset: number): Uint8Array {
+  const { motion, alpha, masked } = MASK_MODES[mode];
+  const source = MASKED_FILTERS_SOURCE.replaceAll("COUNT", String(count))
+    .replaceAll("MOTION_VALUE", String(motion))
+    .replaceAll("OFFSET", String(offset))
+    .replaceAll("ALPHA", String(alpha))
+    .replaceAll("MASKED", String(masked));
+  const name = `BenchMaskedFilters${count}${mode.replace("-", "")}${String(offset).replace(/\W/g, "_")}`;
+  const abc = compiler()(name, source);
+  libraryAbcs();
+  return w.swf({
+    width: WIDTH,
+    height: HEIGHT,
+    frameRate: 30,
+    frameCount: 1,
+    tags: [
+      w.fileAttributes(true),
+      w.backgroundColor(0xffffff),
+      w.doAbc(abc, name),
+      w.symbolClass([[0, "Main"]]),
+      w.showFrame(),
+      w.end(),
+    ],
+  });
+}
+
 /** The pen (--pen): COUNT dots and lines drawn and stamped each frame, sprites measured, others kept off the list. */
 const PEN_SOURCE = readFileSync(new URL("./scripts/BenchPen.as.template", import.meta.url), "utf8");
 
@@ -1386,6 +1472,85 @@ function redrawSwf(count: number): Uint8Array {
   }
 }`;
   const abc = compiler()(`BenchRedraw${count}`, source);
+  libraryAbcs();
+  return w.swf({
+    width: WIDTH,
+    height: HEIGHT,
+    frameRate: 24,
+    frameCount: 1,
+    tags: [
+      w.fileAttributes(true),
+      w.backgroundColor(0xffffff),
+      w.doAbc(abc, "Main"),
+      w.symbolClass([[0, "Main"]]),
+      w.showFrame(),
+      w.end(),
+    ],
+  });
+}
+
+/**
+ * `fills` gradient fills, each shared by `copies` shapes `size` pixels a side, moving, under
+ * colour transforms as `tint` says (--gradients, --copies, --size, --tint).
+ */
+function gradientsSwf(fills: number, copies: number, tint: string, size: number): Uint8Array {
+  const half = size / 2;
+  const mode = ["none", "scale", "clamp", "still", "linear"].indexOf(tint);
+  const source = `package {
+  import flash.display.*;
+  import flash.events.Event;
+  import flash.geom.*;
+
+  public class Main extends Sprite {
+    private var shapes:Vector.<Shape> = new Vector.<Shape>();
+    private var frame:int = 0;
+
+    public function Main() {
+      for (var j:int = 0; j < ${fills}; j++) {
+        var source:Shape = new Shape();
+        var box:Matrix = new Matrix();
+        box.createGradientBox(${size}, ${size}, j * 0.3, -${half}, -${half});
+        var first:uint = 0xff0000 + ((j * 2654435761) & 0x00ffff);
+        var last:uint = 0x0000ff + ((j * 40503) & 0xffff00);
+        source.graphics.beginGradientFill(j % 2 == 0 ? GradientType.LINEAR : GradientType.RADIAL,
+          [first, 0xffffff, last], [1, 0.8, 1], [0, 128, 255], box, SpreadMethod.PAD,
+          ${mode === 4 ? "InterpolationMethod.LINEAR_RGB" : "InterpolationMethod.RGB"});
+        source.graphics.drawRoundRect(-${half}, -${half}, ${size}, ${size}, 10, 10);
+        source.graphics.endFill();
+        for (var i:int = 0; i < ${copies}; i++) {
+          var shape:Shape = new Shape();
+          shape.graphics.copyFrom(source.graphics);
+          if (${mode} == 3) {
+            shape.transform.colorTransform = new ColorTransform(1, 1, 1, 1, 20 + i * 18, 0, 0, -40 - i * 6);
+          }
+
+          addChild(shape);
+          shapes.push(shape);
+        }
+      }
+
+      addEventListener(Event.ENTER_FRAME, step);
+    }
+
+    private function step(e:Event):void {
+      frame++;
+      for (var i:int = 0; i < shapes.length; i++) {
+        var shape:Shape = shapes[i];
+        var t:Number = frame * 0.02 + i * 0.37;
+        shape.x = ${WIDTH / 2} + Math.cos(t * 1.3 + i) * ${WIDTH / 2 - 30};
+        shape.y = ${HEIGHT / 2} + Math.sin(t * 0.9 + i * 0.5) * ${HEIGHT / 2 - 30};
+        // Never the same twice in a run: each frame's transforms are new.
+        var p:Number = 0.5 + 0.5 * Math.sin(frame * 0.05 + i * 0.37);
+        if (${mode} == 1 || ${mode} == 4) {
+          shape.transform.colorTransform = new ColorTransform(0.5 + p * 0.5, 1 - p * 0.4, 0.7 + p * 0.3, 1, 0, 0, 0, 0);
+        } else if (${mode} == 2) {
+          shape.transform.colorTransform = new ColorTransform(1, 1, 1, 1, 30 + p * 200, 0, 0, -30 - p * 120);
+        }
+      }
+    }
+  }
+}`;
+  const abc = compiler()(`BenchGradients${fills}x${copies}${tint}${size}`, source);
   libraryAbcs();
   return w.swf({
     width: WIDTH,
@@ -2577,25 +2742,39 @@ const swf =
                                               )
                                             : masks > 0
                                               ? masksSwf(masks, args.includes("--unmasked"))
-                                              : blends > 0
-                                                ? blendsSwf(
-                                                    blends,
-                                                    blendFills,
-                                                    blendClips,
-                                                    blendAfter,
-                                                    blendFresh,
+                                              : maskedFilters > 0
+                                                ? maskedFiltersSwf(
+                                                    maskedFilters,
+                                                    maskMode,
+                                                    maskOffset,
                                                   )
-                                                : branches > 0
-                                                  ? branchSwf(branches)
-                                                  : rig > 0
-                                                    ? rigSwf(
-                                                        rig,
-                                                        args.includes("--swap"),
-                                                        args.includes("--fresh"),
-                                                        args.includes("--blurred") || filtered > 0,
-                                                        args.includes("--glide"),
-                                                      )
-                                                    : synthetic();
+                                                : blends > 0
+                                                  ? blendsSwf(
+                                                      blends,
+                                                      blendFills,
+                                                      blendClips,
+                                                      blendAfter,
+                                                      blendFresh,
+                                                    )
+                                                  : branches > 0
+                                                    ? branchSwf(branches)
+                                                    : rig > 0
+                                                      ? rigSwf(
+                                                          rig,
+                                                          args.includes("--swap"),
+                                                          args.includes("--fresh"),
+                                                          args.includes("--blurred") ||
+                                                            filtered > 0,
+                                                          args.includes("--glide"),
+                                                        )
+                                                      : gradients > 0
+                                                        ? gradientsSwf(
+                                                            gradients,
+                                                            copies,
+                                                            tint,
+                                                            gradientSize,
+                                                          )
+                                                        : synthetic();
 if (args.includes("--write-swf")) {
   writeFileSync(args[args.indexOf("--write-swf") + 1], swf);
   process.exit(0);
@@ -2692,13 +2871,17 @@ const summary = {
                                             ? `pulsing rig of ${pulse}, loop of ${option("loop", 96)}, lines ${option("line", 1)} twips${pace > 0 ? `, ${pace} ms apart` : ""}`
                                             : masks > 0
                                               ? `${masks} masked lists${args.includes("--unmasked") ? ", unmasked" : ""}`
-                                              : blends > 0
-                                                ? `${blends} blended shapes${blendFills > 1 ? `, ${blendFills} fills to a coloured one` : ""}${blendClips || blendFresh ? ", each in a blended clip" : ""}${blendFresh ? " over the other in invert" : ""}`
-                                                : branches > 0
-                                                  ? `${branches} branches`
-                                                  : rig > 0
-                                                    ? `rig of ${rig}${["swap", "fresh", "blurred", "glide"].map((o) => (args.includes(`--${o}`) ? `, ${o}` : "")).join("")}${filtered > 0 ? `, every ${ordinal(filtered)} part blurred` : ""}${added ? ", added" : ""}`
-                                                    : shapes,
+                                              : maskedFilters > 0
+                                                ? `${maskedFilters} filtered sprites under masks, ${maskMode}${maskOffset ? `, ${maskOffset} px apart` : ""}`
+                                                : blends > 0
+                                                  ? `${blends} blended shapes${blendFills > 1 ? `, ${blendFills} fills to a coloured one` : ""}${blendClips || blendFresh ? ", each in a blended clip" : ""}${blendFresh ? " over the other in invert" : ""}`
+                                                  : branches > 0
+                                                    ? `${branches} branches`
+                                                    : rig > 0
+                                                      ? `rig of ${rig}${["swap", "fresh", "blurred", "glide"].map((o) => (args.includes(`--${o}`) ? `, ${o}` : "")).join("")}${filtered > 0 ? `, every ${ordinal(filtered)} part blurred` : ""}${added ? ", added" : ""}`
+                                                      : gradients > 0
+                                                        ? `${gradients} gradients, ${copies} copies each, ${gradientSize} pixels, tint ${tint}`
+                                                        : shapes,
   counts: result.counts,
   heapMb: result.heap.map((b) => Math.round(b / 1e5) / 10),
   geometry: result.geometry,

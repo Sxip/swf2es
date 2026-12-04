@@ -400,8 +400,7 @@ export class WebGLBackend {
     const state = this.state;
     state.scissor(null);
     state.colorMask(15);
-    state.useProgram(this.draws.program);
-    state.bindTexture(0, this.gpu.rowsTexture);
+    this.draws.useFill();
     // As many samples as the GPU takes; a BitmapData's frame supersamples instead, as Flash's draw
     // does. Its layers take the stage's, so that their edges are the stage's.
     const stage = root ? null : this.stage.stageBuffers(target.width, target.height, this.samples);
