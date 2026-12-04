@@ -32,9 +32,14 @@ frames and BitmapData.draw's passes end), whose id a texture added after
 would take, nor one the last frame drew, whose draws its spans copy
 (`gradient-color-transform-copies`). BitmapData.draw run on a hidden page,
 drawing no frames, so keeps eight. Linear light is
-`gradient-linear-color-transforms`. In linear RGB, sRGB is looked up both
-ways rather than raised to a power for each channel of each entry: the
-same bytes, a cell of linear light computed only where a byte ends in it.
+`gradient-linear-color-transforms`. Where instances' transforms change
+every frame, each frame makes as many ramps, so they are made cheaply: a
+gradient's texture let go of is filled again rather than deleted for one
+made anew, and the ramp entries a radial one's texels take, which no
+colour changes, are kept for its region's other transforms. In linear
+RGB, sRGB is looked up both ways rather than raised to a power for each
+channel of each entry: the same bytes, a cell of linear light computed
+only where a byte ends in it.
 
 A filtered object is the exception: adl colours the bitmap its filters
 make, the glow and the shadow too, not what they are run on. Its
