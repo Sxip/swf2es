@@ -591,10 +591,20 @@ export class Draws {
     }
   }
 
-  /** The radial fill program, linked as first asked for. */
+  /**
+   * The radial fill program, linked as first asked for: from radialPending,
+   * or begun again where its link failed and the frame was conceded without
+   * a setUp (LinkLosses), as endProgram deletes a program it cannot link.
+   */
   private radialFill(): FillProgram {
     if (!this.radial) {
-      const pending = this.radialPending as PendingProgram;
+      const pending =
+        this.radialPending ??
+        beginProgram(
+          this.gl,
+          fillVertex(this.multi !== null, true, false, true),
+          radialFillFragment,
+        );
       this.radialPending = null;
       this.radial = this.fillProgram(endProgram(this.gl, pending));
     }
