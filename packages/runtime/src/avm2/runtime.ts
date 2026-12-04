@@ -2010,10 +2010,15 @@ export class Runtime {
   private builtinObjectString(key: AsObject): string | null {
     const f = this.objectToString;
     const traits: Traits | undefined = key.$traits;
+    // Traits whose names fillCache never caches (a Vector's, a ByteArray's)
+    // would be looked up here and again by the toString call: they take it.
     if (
       f === NOT_FOUND ||
       traits === undefined ||
       traits.properties !== null ||
+      traits.refusesNames ||
+      traits.getIndex !== undefined ||
+      traits.index !== undefined ||
       key.$it !== undefined ||
       key.$f !== undefined ||
       key.$d?.has("toString")
