@@ -113,6 +113,11 @@ export class Paints {
   private readonly gradients = new WeakMap<GradientFill, KeptGradient[]>();
   /** A ramp in ARGB, on a big-endian machine (rampInto). */
   private readonly colors = new Uint32Array(RAMP);
+  /**
+   * Each ramp's bytes as words (rampInto), by the bytes: Textures lends the
+   * same ones again once uploaded, so a ramp made each frame makes no view.
+   */
+  private readonly words = new WeakMap<Uint8Array, Uint32Array>();
 
   /** A store's texture held for draws alone let go of if the store is collected undisposed. */
   private readonly collected = new FinalizationRegistry<TextureHandle>((handle) => {
@@ -359,7 +364,13 @@ export class Paints {
    */
   private rampInto(stops: readonly GradientStop[], linearRgb: boolean, bytes: Uint8Array): void {
     if (LITTLE_ENDIAN && bytes.byteOffset % 4 === 0) {
-      ramp(stops, linearRgb, new Uint32Array(bytes.buffer, bytes.byteOffset, RAMP), true);
+      let words = this.words.get(bytes);
+      if (!words) {
+        words = new Uint32Array(bytes.buffer, bytes.byteOffset, RAMP);
+        this.words.set(bytes, words);
+      }
+
+      ramp(stops, linearRgb, words, true);
       return;
     }
 
