@@ -18,7 +18,19 @@ export interface TextureData {
   fill: number | null;
   /** Host image, interpreted only by the backend; core has no DOM dependency. */
   source?: object | null;
+  /** Its line of the lines' texture where it is a line (addLine). */
+  line?: number;
 }
+
+/**
+ * Texels a line texture has (addLine): a gradient's ramp's, 256 across. The
+ * lines' texture is as wide, so that a ramp wraps across it as across a
+ * texture of its own.
+ */
+export const LINE_TEXELS = 256;
+
+/** The most lines there are at once: the lines' texture's height, which every WebGL 2 allows. */
+const LINES_MOST = 2048;
 
 /**
  * How many frames a texture keeps the bytes it was last set from without
@@ -60,6 +72,9 @@ export class Textures extends Registry {
   private readonly lent = new WeakSet<Uint8Array>();
   /** Added or set again since the backend last took them. */
   pending: number[] = [];
+  /** Lines let go of, to give again, and how many have been given (addLine). */
+  private readonly freeLines: number[] = [];
+  private lineTop = 0;
 
   /**
    * `length` bytes to fill and add or set a texture from: those texture `id`
@@ -95,6 +110,36 @@ export class Textures extends Registry {
     this.changing[handle.id] = false;
     this.pending.push(handle.id);
     return handle;
+  }
+
+  /**
+   * A texture of `pixels`, LINE_TEXELS by 1, kept by the backend as a line of
+   * one texture of many (lineOf): drawn on that line by its row (Rows.line),
+   * all of them take one of the fill program's slots, and those a frame
+   * added or set are uploaded together, where many textures of their own, as
+   * a gradient's ramps under many colour transforms are, each took a slot,
+   * ending a run as they ran out, and an upload. Null where there are as
+   * many lines as there may be. It is set again as any other, at its size.
+   */
+  addLine(pixels: Uint8Array, idle = IDLE_FRAMES): TextureHandle | null {
+    const line = this.freeLines.pop() ?? (this.lineTop < LINES_MOST ? this.lineTop++ : -1);
+    if (line < 0) {
+      return null;
+    }
+
+    const handle = this.add(LINE_TEXELS, 1, pixels, idle);
+    (this.data[handle.id] as TextureData).line = line;
+    return handle;
+  }
+
+  /** `id`'s line of the lines' texture, or -1 for a texture of its own. */
+  lineOf(id: number): number {
+    return this.data[id]?.line ?? -1;
+  }
+
+  /** How many lines the lines' texture has room for at least: those given, the free among them. */
+  get lines(): number {
+    return this.lineTop;
   }
 
   /**
@@ -191,6 +236,11 @@ export class Textures extends Registry {
   }
 
   protected override dropped(id: number): void {
+    const line = this.data[id]?.line;
+    if (line !== undefined) {
+      this.freeLines.push(line);
+    }
+
     this.data[id] = null;
     const bytes = this.kept[id];
     this.kept[id] = null;

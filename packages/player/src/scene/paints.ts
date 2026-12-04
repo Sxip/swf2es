@@ -55,6 +55,8 @@ interface KeptGradient {
    * into its stops, which its region's textures under other colours share.
    */
   indices: Uint16Array | null;
+  /** Whether it is a line texture (Textures.addLine). */
+  line: boolean;
 }
 
 /** A texture made of pixels that change: a store's, kept as of its version. */
@@ -307,6 +309,8 @@ export class Paints {
    * A gradient's texture: a linear one's ramp of 256 colours, a radial one
    * computed over its region, a texel a pixel up to 512 a side
    * (display/gradients.ts); its stops transformed by `ct` first, unless null.
+   * A linear one's under a colour is a line texture (Textures.addLine),
+   * which instances under many colours share a slot of the fill program in.
    */
   private gradientTexture(
     fill: GradientFill,
@@ -351,10 +355,11 @@ export class Paints {
     const radial = fill.radial ? region : null;
     const width = radial ? radialTexels(radial.width) : colors.length;
     const height = radial ? radialTexels(radial.height) : 1;
+    const line = ct !== null && !radial;
     // A texture of its kind let go of as makeRoom would let it go, filled again rather than
     // removed for one made anew: instances whose colours change every frame make as many each
     // frame, which a texture made and deleted for each cost the GPU far more than its texels.
-    const reused = known ? null : this.reusable(made, width, height);
+    const reused = known ? null : this.reusable(made, width, height, line);
     const bytes = this.textures.bytes(width * height * 4, reused ? reused.handle.id : -1);
     let indices: Uint16Array | null = null;
     if (radial) {
@@ -378,11 +383,14 @@ export class Paints {
       return reused.handle;
     }
 
-    const handle = this.textures.add(width, height, bytes, GRADIENT_IDLE_FRAMES);
+    // A line where there is one left, else a texture of its own.
+    const lineHandle = line ? this.textures.addLine(bytes, GRADIENT_IDLE_FRAMES) : null;
+    const handle = lineHandle ?? this.textures.add(width, height, bytes, GRADIENT_IDLE_FRAMES);
     // Its region's texture made again, or a new region's kept: those let go of forgotten, and the
     // least lately used past GRADIENT_REGIONS (makeRoom).
     if (known) {
       known.handle = handle;
+      known.line = lineHandle !== null;
       known.indices = kept;
     } else {
       this.makeRoom(made);
@@ -393,6 +401,7 @@ export class Paints {
         width,
         height,
         indices: kept,
+        line: lineHandle !== null,
       });
     }
 
@@ -410,10 +419,16 @@ export class Paints {
   }
 
   /**
-   * The least lately used of a gradient's textures `width` by `height` that
-   * makeRoom would let go of, where the list is full.
+   * The least lately used of a gradient's textures `width` by `height`, a
+   * line or not as `line` says, that makeRoom would let go of, where the
+   * list is full.
    */
-  private reusable(list: KeptGradient[], width: number, height: number): KeptGradient | null {
+  private reusable(
+    list: KeptGradient[],
+    width: number,
+    height: number,
+    line: boolean,
+  ): KeptGradient | null {
     if (list.length < GRADIENT_REGIONS) {
       return null;
     }
@@ -421,6 +436,7 @@ export class Paints {
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
       if (
+        e.line === line &&
         e.width === width &&
         e.height === height &&
         this.textures.alive(e.handle) &&

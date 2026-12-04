@@ -109,7 +109,8 @@ if (FILL_TEXTURES >= STAGE_TEXEL) {
  * `multi`, a merged fill's vertices carry as aDraw where its packed row is
  * in uMergedRows, which the stream keeps for its copy, so that the row
  * changes from frame to frame where the vertices need not; the atlas leaves
- * that attribute disabled and negative. With `stage`, the stage fill
+ * that attribute disabled and negative. A row's line (Rows.line) puts the
+ * texel on that line of its texture. With `stage`, the stage fill
  * program's (stageFillFragment), a texel of TARGET_TEXEL or below samples
  * the stage's pixel under the fragment instead.
  */
@@ -146,13 +147,15 @@ void main(void) {
 
   gl_Position = vec4(p * uView.xy + uView.zw, 0.0, 1.0);
   vColor = aColor;
+  // A ramp kept as a line of a texture of many (Rows.line) is read on that line's centre.
+  vec2 texel = t.z > 0.0 ? vec2(aTexel.x, t.z) : aTexel;
 ${
   stage
     ? `  // The fragment finds the stage's pixel from its place (STAGE_TEXEL in vSlot).
   bool onStage = aTexel.x <= ${TARGET_TEXEL / 2};
-  vTexel = onStage ? p : aTexel;
+  vTexel = onStage ? p : texel;
   vSlot |= onStage ? ${STAGE_TEXEL} : 0;`
-    : "  vTexel = aTexel;"
+    : "  vTexel = texel;"
 }
 }
 `;
