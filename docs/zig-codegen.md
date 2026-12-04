@@ -172,6 +172,19 @@ free chunks, runs of adjacent chunks for anything larger, and
 returns its chunks; adjacent free chunks are one run again, so nothing
 is kept apart by who freed it.
 
+*Since 0.1.46:* memory grows ahead of what is needed by a thirty-second
+of what it reaches, 2 MiB at most, where the limit leaves room
+(`grow_ahead`). V8 takes 0.1 to 0.15 ms for each `memory.grow`, whether
+it adds one wasm page or megabytes. The cost is the call, not the
+memory: an mprotect and some six futex calls. After #1284 an instance
+moved to is tight, with nothing free, so a 4 MB ABC linked there grew it
+11 MB in about 90 grows. That took the step from 11.5 ms, the same link
+in an instance with room, to 24 to 27 ms, the busy page's worst slice.
+Ahead by 2 MiB it takes 5 grows and about 17 ms. What is left beyond
+11.5 ms is mostly the first touch of the new pages. At most a
+thirty-second of memory reached, and never more than 2 MiB, is left
+unused for this.
+
 Tables are segmented lists (the slice's `Chunked`, with shelves that
 double up to one chunk): rows never move, so a growing table leaves no
 old copy behind in a bump arena, and a link that fails rolls back by

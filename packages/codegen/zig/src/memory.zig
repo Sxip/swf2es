@@ -10,11 +10,12 @@
 //
 // All take runs of chunks from one page allocator, `Pages`, over the
 // module's memory: fixed chunks, a bitmap of the free ones, runs of
-// adjacent chunks for anything larger, and memory.grow by what is needed,
-// never by doubling. A freed run's chunks are free chunks again, adjacent
-// ones one run, whoever freed them. The call arena takes its runs from the
-// top, so that its last allocation (the output, a decoder's scratch) grows
-// in place by growing memory; domains take theirs first-fit from below.
+// adjacent chunks for anything larger, and memory.grow by what is needed
+// and a little ahead, never by doubling. A freed run's chunks are free
+// chunks again, adjacent ones one run, whoever freed them. The call arena
+// takes its runs from the top, so that its last allocation (the output, a
+// decoder's scratch) grows in place by growing memory; domains take theirs
+// first-fit from below.
 //
 // Nothing here zeroes memory: an arena hands back the bytes of whatever
 // was there before, so code that relied on AssemblyScript's zeroed
@@ -33,6 +34,13 @@ const Alignment = std.mem.Alignment;
 pub const chunk_size: u32 = 16 * 1024;
 /// What memory.grow adds at least: a wasm page, in chunks.
 const grow_chunks: u32 = std.wasm.page_size / chunk_size;
+/// What memory.grow adds ahead of a run's need: a thirty-second of what
+/// memory reaches, 2 MiB at most, in chunks. V8 takes a tenth of a
+/// millisecond or more for each memory.grow, whatever it adds, so growing
+/// by each run's need alone made a large ABC linked in a fresh instance
+/// grow it 11 MB in some 90 calls, 13 ms of a 25 ms step.
+const ahead_shift: u5 = 5;
+const grow_ahead: u32 = (2 << 20) / chunk_size;
 /// wasm32's 4 GiB, in chunks.
 const max_chunks: u32 = 1 << 18;
 
@@ -47,7 +55,8 @@ pub const poison_byte: u8 = 0xAA;
 const wasm = builtin.cpu.arch.isWasm();
 
 /// Chunks of memory, each in use or free, from `base` up to as far as
-/// memory reaches, which grows by what a run needs and never shrinks.
+/// memory reaches, which grows by what a run needs and a little ahead,
+/// and never shrinks.
 pub const Pages = struct {
     /// Where chunk 0 starts, chunk-aligned.
     base: usize,
@@ -193,15 +202,24 @@ pub const Pages = struct {
         return count;
     }
 
-    /// Memory grown by at least `count` chunks, by whole wasm pages: whether it could be.
+    /// Memory grown by at least `count` chunks, by whole wasm pages, and
+    /// ahead of them where the limit leaves room and memory.grow gives it:
+    /// whether it could be.
     fn grow(self: *Pages, count: u32) bool {
-        const more = std.mem.alignForward(u32, count, grow_chunks);
-        if (more > self.limit - self.chunks) {
+        const room = self.limit - self.chunks;
+        const needed = std.mem.alignForward(u32, count, grow_chunks);
+        if (needed > room) {
             return false;
         }
 
+        const ahead = @min(grow_ahead, std.mem.alignForward(u32, self.chunks >> ahead_shift, grow_chunks));
+        var more = @max(needed, @min(ahead, room - room % grow_chunks));
         if (wasm and @wasmMemoryGrow(0, more / grow_chunks) < 0) {
-            return false;
+            if (more == needed or @wasmMemoryGrow(0, needed / grow_chunks) < 0) {
+                return false;
+            }
+
+            more = needed;
         }
 
         // Fresh memory is zero, which code may come to rely on as much as on what it freed.
@@ -698,6 +716,28 @@ test "memory grows by what a run needs, a wasm page at a time, never by doubling
     try testing.expectEqual(4, big);
     try testing.expectEqual(104, p.chunks);
     try testing.expectEqual(104, p.used);
+}
+
+test "memory grows ahead by a thirty-second of what it reaches, 2 MiB at most, within its limit" {
+    const reach = (@as(u32, 1) << ahead_shift) * grow_ahead;
+    const t = try TestPages.init((reach + grow_ahead + 3 * grow_chunks) * chunk_size);
+    defer t.deinit();
+    const p = &t.pages;
+
+    try testing.expect(p.grow(1));
+    try testing.expectEqual(grow_chunks, p.chunks);
+    try testing.expect(p.grow(2048 - grow_chunks));
+    try testing.expectEqual(2048, p.chunks);
+    try testing.expect(p.grow(1));
+    try testing.expectEqual(2048 + 64, p.chunks);
+    try testing.expect(p.grow(reach - p.chunks));
+    try testing.expectEqual(reach, p.chunks);
+    try testing.expect(p.grow(1));
+    try testing.expectEqual(reach + grow_ahead, p.chunks);
+    // Near the limit, only as far as it.
+    try testing.expect(p.grow(1));
+    try testing.expectEqual(reach + grow_ahead + 3 * grow_chunks, p.chunks);
+    try testing.expect(!p.grow(1));
 }
 
 test "freed chunks are one run again and serve any later run, whoever freed them" {
