@@ -44,6 +44,8 @@ export class GpuTextures {
    */
   lines: WebGLTexture | null = null;
   private lineBytes = new Uint8Array(0);
+  /** lineBytes as words, which a ramp spanned on the CPU is written into (rampOf). */
+  private lineWords = new Uint32Array(0);
   lineRoom = 0;
   /**
    * The records of the lines built from them (Textures.addRamp), a line's at
@@ -69,6 +71,7 @@ export class GpuTextures {
     this.outlineRows = 0;
     this.lines = null;
     this.lineBytes = new Uint8Array(0);
+    this.lineWords = new Uint32Array(0);
     this.lineRoom = 0;
     this.rampRecords = new Uint8Array(0);
     this.built = new Uint8Array(0);
@@ -170,13 +173,15 @@ export class GpuTextures {
       this.growLines(textures.lines);
     }
 
+    const pending = textures.pending;
     let ramps = 0;
-    for (const id of textures.pending) {
-      ramps += textures.get(id)?.ramp ? 1 : 0;
+    for (let k = 0; k < pending.length; k++) {
+      ramps += textures.get(pending[k])?.ramp ? 1 : 0;
     }
 
     const onGpu = ramps >= RAMPS_ON_GPU || !LITTLE_ENDIAN;
-    for (const id of textures.pending) {
+    for (let k = 0; k < pending.length; k++) {
+      const id = pending[k];
       const data = textures.get(id);
       const fill = data?.pixels ? null : (data?.fill ?? null);
       if (!data || (!data.pixels && !data.source && fill === null)) {
@@ -185,7 +190,8 @@ export class GpuTextures {
 
       if (data.line !== undefined && data.pixels instanceof Uint8Array && data.ramp) {
         const line = data.line;
-        const record = data.pixels.subarray(0, RAMP_BYTES);
+        const record =
+          data.pixels.length === RAMP_BYTES ? data.pixels : data.pixels.subarray(0, RAMP_BYTES);
         this.rampRecords.set(record, line * RAMP_BYTES);
         this.built[line] = onGpu ? 1 : 0;
         this.textures[id] = this.lines;
@@ -195,8 +201,7 @@ export class GpuTextures {
           continue;
         }
 
-        const at = line * LINE_TEXELS * 4;
-        rampOf(record, new Uint32Array(this.lineBytes.buffer, at, LINE_TEXELS), true);
+        rampOf(record, this.lineWords, true, line * LINE_TEXELS);
         linesFrom = Math.min(linesFrom, line);
         linesTo = Math.max(linesTo, line + 1);
         continue;
@@ -381,6 +386,7 @@ export class GpuTextures {
     const bytes = new Uint8Array(room * LINE_TEXELS * 4);
     bytes.set(this.lineBytes);
     this.lineBytes = bytes;
+    this.lineWords = new Uint32Array(bytes.buffer);
     const records = new Uint8Array(room * RAMP_BYTES);
     records.set(this.rampRecords);
     this.rampRecords = records;

@@ -55,9 +55,15 @@ const BYTES = Uint8Array.from({ length: 256 }, (_, c) => c);
  * `out`: the first stop's colour up to its ratio, a span from each stop to
  * the next, the last stop's colour on to the end. With `swapped`, each
  * entry's red and blue swapped, the word a little-endian machine keeps a
- * texel's red, green, blue and alpha bytes in.
+ * texel's red, green, blue and alpha bytes in. From `offset` in `out`, so
+ * that a line of a larger texture's words needs no view of its own.
  */
-export function rampOf(record: Uint8Array, out: Uint32Array, swapped = false): Uint32Array {
+export function rampOf(
+  record: Uint8Array,
+  out: Uint32Array,
+  swapped = false,
+  offset = 0,
+): Uint32Array {
   const count = record[RAMP_COUNT];
   const back = record[RAMP_LINEAR] ? TO_SRGB : BYTES;
   const red = swapped ? 0 : 16;
@@ -67,23 +73,23 @@ export function rampOf(record: Uint8Array, out: Uint32Array, swapped = false): U
   const firstRatio = record[RAMP_RATIOS];
   const first = entryAt(record, 0, back, red, blue);
   for (; at <= firstRatio; at++) {
-    out[at] = first;
+    out[offset + at] = first;
   }
 
   for (let i = 1; i < count && at < 256; i++) {
-    at = span(record, i - 1, at, back, out, red, blue);
+    at = span(record, i - 1, at, back, out, offset, red, blue);
   }
 
   const last = entryAt(record, count - 1, back, red, blue);
   for (; at < 256; at++) {
-    out[at] = last;
+    out[offset + at] = last;
   }
 
   return out;
 }
 
 /**
- * Stop `from`'s span to the next, from entry `at`, into `out`: each channel
+ * Stop `from`'s span to the next, from entry `at`, into `out` from `offset`: each channel
  * c0 + floor(d * j / w) for the entry j past the stop, stepped on by
  * floor(d / w) and the remainder carried (STEPS), the same integers as
  * dividing for each. The entry after the last written.
@@ -94,13 +100,14 @@ function span(
   at: number,
   back: Uint8Array,
   out: Uint32Array,
+  offset: number,
   red: number,
   blue: number,
 ): number {
   const r0 = record[RAMP_RATIOS + from];
   const width = record[RAMP_RATIOS + from + 1] - r0;
   if (width <= 0) {
-    out[at] = entryAt(record, from, back, red, blue);
+    out[offset + at] = entryAt(record, from, back, red, blue);
     return at + 1;
   }
 
@@ -113,7 +120,7 @@ function span(
 
   const s = STEPS;
   for (; at <= end; at++) {
-    out[at] = packed(
+    out[offset + at] = packed(
       s[12] & 0xff,
       back[s[0] & 0xff],
       back[s[4] & 0xff],
