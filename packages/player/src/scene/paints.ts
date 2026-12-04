@@ -359,6 +359,8 @@ export class Paints {
     // A texture of its kind let go of as makeRoom would let it go, filled again rather than
     // removed for one made anew: instances whose colours change every frame make as many each
     // frame, which a texture made and deleted for each cost the GPU far more than its texels.
+    // Refilled without makeRoom, a list past GRADIENT_REGIONS, as a frame of many instances
+    // leaves it, keeps its length till its textures go idle (GRADIENT_IDLE_FRAMES).
     const reused = known ? null : this.reusable(made, width, height, line);
     const bytes = this.textures.bytes(width * height * 4, reused ? reused.handle.id : -1);
     let indices: Uint16Array | null = null;
@@ -373,7 +375,7 @@ export class Paints {
     const kept = ct ? indices : null;
     if (reused) {
       const id = reused.handle.id;
-      this.textures.set(id, width, height, bytes, GRADIENT_IDLE_FRAMES);
+      this.textures.refill(id, width, height, bytes, GRADIENT_IDLE_FRAMES);
       // Named now, so that no draw later in the frame takes it as well.
       this.textures.use(id);
       reused.region = region && { ...region };

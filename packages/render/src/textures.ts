@@ -161,20 +161,17 @@ export class Textures extends Registry {
    * let go of after as many undrawn frames where that is fewer.
    */
   set(id: number, width: number, height: number, pixels: Uint8Array, idle?: number): void {
-    const data = this.data[id];
-    if (data) {
-      data.width = width;
-      data.height = height;
-      data.pixels = pixels;
-      data.source = null;
-      data.fill = null;
-      this.keep(id, pixels);
-      this.changing[id] = true;
-      this.pending.push(id);
-      if (idle !== undefined) {
-        this.idleWithin(id, idle);
-      }
-    }
+    this.setAs(id, width, height, pixels, idle, true);
+  }
+
+  /**
+   * As set, for pixels made anew whole each time, as a gradient's are for
+   * each colour transform taken into its stops: their bytes are spared once
+   * uploaded, as an added texture's are, not kept for KEEP_FRAMES, so that
+   * textures refilled every frame hold no more than the spare bytes' cap.
+   */
+  refill(id: number, width: number, height: number, pixels: Uint8Array, idle?: number): void {
+    this.setAs(id, width, height, pixels, idle, false);
   }
 
   /** A host image uploaded directly, without making a CPU copy for the renderer. */
@@ -246,6 +243,30 @@ export class Textures extends Registry {
     this.kept[id] = null;
     if (bytes) {
       this.spareOf(bytes);
+    }
+  }
+
+  private setAs(
+    id: number,
+    width: number,
+    height: number,
+    pixels: Uint8Array,
+    idle: number | undefined,
+    changing: boolean,
+  ): void {
+    const data = this.data[id];
+    if (data) {
+      data.width = width;
+      data.height = height;
+      data.pixels = pixels;
+      data.source = null;
+      data.fill = null;
+      this.keep(id, pixels);
+      this.changing[id] = changing;
+      this.pending.push(id);
+      if (idle !== undefined) {
+        this.idleWithin(id, idle);
+      }
     }
   }
 
