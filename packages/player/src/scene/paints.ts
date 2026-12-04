@@ -476,10 +476,11 @@ export class Paints {
    */
   private radialInto(bytes: Uint8Array, indices: Uint16Array, colors: Uint32Array): void {
     rgbaInto(colors, this.rampBytes);
-    const ramp = this.rampWords;
+    const entries = this.rampWords;
     const out = new Uint32Array(bytes.buffer, bytes.byteOffset, indices.length);
+
     for (let i = 0; i < indices.length; i++) {
-      out[i] = ramp[indices[i]];
+      out[i] = entries[indices[i]];
     }
   }
 

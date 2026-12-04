@@ -292,6 +292,7 @@ export function radialPixels(
 ): Uint32Array {
   const indices = radialIndices(m, focal, spread, region, columns, rows);
   const out = new Uint32Array(indices.length);
+
   for (let i = 0; i < indices.length; i++) {
     out[i] = colors[indices[i]];
   }

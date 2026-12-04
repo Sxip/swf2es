@@ -134,6 +134,7 @@ export class GpuTextures {
     }
 
     textures.removed.length = 0;
+
     // The lines a frame added or set, from the first to the one past the last, uploaded in one
     // call after the rest; all of them where the texture was made larger.
     let linesFrom = Number.POSITIVE_INFINITY;
@@ -287,6 +288,7 @@ export class GpuTextures {
     }
 
     textures.pending.length = 0;
+
     if (grown || linesTo > 0) {
       this.uploadLines(grown ? 0 : linesFrom, grown ? this.lineRoom : linesTo);
     }
