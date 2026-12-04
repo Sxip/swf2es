@@ -74,7 +74,8 @@ test("a ramp is Flash's: straight interpolation truncated, premultiplied as c * 
     "ff0c00fe",
     "ff0000fe",
   ]);
-  // No stops: black. Ratios that go back are skipped, the last colour on to the end.
+  // No stops: black. A ratio that goes back spans one entry, of the colour before it, and the
+  // last colour goes on from there to the end.
   assert.equal(ramp([], false)[128], 0xff000000);
   const unsorted = ramp(stops([0, 0xff000000], [200, 0xffffffff], [100, 0xffff0000]), false);
   assert.deepEqual(
