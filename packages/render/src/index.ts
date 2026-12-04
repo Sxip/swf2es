@@ -53,6 +53,16 @@ export {
   wholeBitmap,
 } from "./measure.js";
 export { plan } from "./plan.js";
+export {
+  RAMP_BYTES,
+  RAMP_COLORS,
+  RAMP_COUNT,
+  RAMP_LINEAR,
+  RAMP_RATIOS,
+  RAMP_STOPS,
+  rampOf,
+  TO_LINEAR,
+} from "./ramps.js";
 export { type ColorRow, ROW_FLOATS, ROWS_A_LINE, Rows } from "./rows.js";
 export {
   ADD,

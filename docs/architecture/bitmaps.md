@@ -403,12 +403,20 @@ disposed BitmapData without an error.
 
 Gradient fills, a shape's linear, radial and focal ones and
 `beginGradientFill`'s, are drawn from Flash's own ramp, which adl gives
-pixel for pixel (the `gradients` case and `display/gradients.ts`'s tests): 256
-colours, each channel interpolated straight between the stops and
-truncated, alpha too, then premultiplied as c · (a + 1) >> 8; in linear
-RGB, interpolated in sRGB's linear light, the ends through it too, which
-takes 255 to 254. The stops fill the ramp in order, a span that goes
-back skipped and the last colour on to the end; no stops are black. A
+pixel for pixel (the `gradients` and `gradient-ramps` cases and
+`display/gradients.ts`'s tests): 256 colours, each channel spanned
+between two stops in integers, c₀ + ⌊(c₁ − c₀) · j / w⌋ for the entry j
+past the stop of a span w wide, alpha too, then premultiplied as
+c · (a + 1) >> 8; in linear RGB, spanned in 8-bit linear light, each
+byte taken there and back by floored tables, the ends too, which takes
+255 to 254. The stops fill the ramp in order, each span one entry at
+least, as Flash's loop writes one before it tests: one of no width or
+going back takes its first stop's colour, and one ending behind where
+the ramp has got to is carried on past its end, each channel wrapped
+into its byte; the last colour goes on to the end, and no stops are
+black. `@swf2es/render`'s `ramps.ts` builds a ramp so from a record of
+its stops, on the GPU (`webgl/ramps.ts`) or the CPU (`rampOf`), to the
+same bytes. A
 pixel takes entry floor(256 · t), t read at its top left corner, not its
 centre; pad clamps, repeat wraps and reflect mirrors t, as a texture's
 clamp, repeat and mirrored repeat do with a ramp of 256 texels. So a

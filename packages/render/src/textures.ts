@@ -20,6 +20,8 @@ export interface TextureData {
   source?: object | null;
   /** Its line of the lines' texture where it is a line (addLine). */
   line?: number;
+  /** Whether its pixels are a ramp's record, which the backend builds the line from (addRamp). */
+  ramp?: boolean;
 }
 
 /**
@@ -129,6 +131,21 @@ export class Textures extends Registry {
 
     const handle = this.add(LINE_TEXELS, 1, pixels, idle);
     (this.data[handle.id] as TextureData).line = line;
+    return handle;
+  }
+
+  /**
+   * A line texture (addLine) whose texels the backend builds from `record`,
+   * a ramp's stops (ramps.ts), rather than uploads: RAMP_BYTES set in its
+   * place, and no span of a ramp in script. Set again, refilled, from
+   * another record. Null where there are as many lines as there may be.
+   */
+  addRamp(record: Uint8Array, idle = IDLE_FRAMES): TextureHandle | null {
+    const handle = this.addLine(record, idle);
+    if (handle) {
+      (this.data[handle.id] as TextureData).ramp = true;
+    }
+
     return handle;
   }
 
