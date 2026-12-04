@@ -29,6 +29,7 @@ import { warmAudioFor } from "../media/sounds.js";
 import type { Pieces } from "../pieces.js";
 import type { Avm1 } from "./avm1.js";
 import { formRequest } from "./globals/LoadVars.js";
+import type { Gathered } from "./imports.js";
 import { textFor } from "./net.js";
 import { CALL, NO_BLOCKS, NORMAL, Queued } from "./queue.js";
 import { Avm1Swf, readRootFrames } from "./swf.js";
@@ -120,7 +121,7 @@ interface MovieLoad {
 /** What a load brought, its blocks compiled where it is a SWF. */
 type Arrived =
   | Exclude<Arrival, { type: "swf" }>
-  | (Extract<Arrival, { type: "swf" }> & { blocks: avm1.Blocks });
+  | (Extract<Arrival, { type: "swf" }> & { blocks: avm1.Blocks; imports: Gathered[] });
 
 /** What a load replaced or cancelled before it was read brings: nothing it reads. */
 const SKIPPED: Arrived = { type: "failed", status: 0 };
@@ -253,7 +254,12 @@ export class MovieLoads {
 
         // Its sounds' device opens as it arrives, before the frame that shows it.
         warmAudioFor(this.movie.audio, a.library);
-        return { ...a, blocks: await this.movie.compile(a.swf, a.library.actions ?? null) };
+        // What it imports is in before its first frame, which may place it.
+        const [blocks, imports] = await Promise.all([
+          this.movie.compile(a.swf, a.library.actions ?? null),
+          this.movie.imports.gather(a.swf, load.url),
+        ]);
+        return { ...a, blocks, imports };
       })
       .catch((): Arrived => ({ type: "unknown", status: 0 }));
     // After the loads asked before it into the same clip or by the same loader, which
@@ -453,6 +459,8 @@ export class MovieLoads {
         this.movie.adopt(swf);
         readRootFrames(file, swf);
         this.movie.fill(target, swf);
+        // Given what it imports once it has its clip, which their #initclip runs on.
+        this.movie.installImports(library, arrived.imports, target);
         // A level's new root has the player's version, as the main timeline has, then the URL's
         // query as its variables, as a movie's parameters.
         if (face !== undefined) {

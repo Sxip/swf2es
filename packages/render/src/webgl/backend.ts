@@ -121,6 +121,17 @@ export class WebGLBackend {
   private readonly rect = { x: 0, y: 0, width: 0, height: 0 };
   /** The blends drawn direct that share the copy of what is below made last (shareCopy). */
   private readonly backdrops = new Backdrops();
+  /**
+   * The blends drawn direct that shareCopy's look-ahead found, from command
+   * `aheadFrom` to before `aheadTo`, one every three commands: where each
+   * lies on its target (Compositor.cover), four numbers each in aheadPlaces
+   * (x and y in its framebuffer, width and height, of no size off it). As
+   * nothing draws between them but they, blendDirect takes these rather
+   * than finding them again. This frame's commands alone (execute).
+   */
+  private aheadFrom = 0;
+  private aheadTo = 0;
+  private readonly aheadPlaces: number[] = [];
   /** The mask counts of the targets below the layers drawn into now, two numbers each. */
   private readonly below: number[] = [];
   /** The program `compositeOver` draws with, linked ahead (programs); null till then and after a lost context. */
@@ -420,6 +431,8 @@ export class WebGLBackend {
     };
     this.layers.length = 0;
     this.backdrops.begin(false);
+    this.aheadFrom = 0;
+    this.aheadTo = 0;
     this.draws.drawInto(canvas, target);
 
     this.draws.forgetRow();
@@ -1147,7 +1160,9 @@ export class WebGLBackend {
    * drawn direct before it (shareCopy). Whether it was.
    */
   private blendDirect(commands: Commands, k: number, scene: SceneList, canvas: Open): boolean {
-    if (!this.drawsDirect(commands, k, scene)) {
+    const ahead = k - this.aheadFrom;
+    const known = k < this.aheadTo && ahead >= 0 && ahead % 3 === 0;
+    if (!known && !this.drawsDirect(commands, k, scene)) {
       return false;
     }
 
@@ -1157,7 +1172,27 @@ export class WebGLBackend {
     const mode = ops[pop + 1];
     const below = ops[k * 4 + 3] >> 1;
     const compositor = this.compositor;
-    if (!compositor.cover(this.rectAt(commands, k), under)) {
+    let fx: number;
+    let fy: number;
+    let width: number;
+    let height: number;
+    if (known) {
+      const places = this.aheadPlaces;
+      const at = (ahead / 3) * 4;
+      fx = places[at];
+      fy = places[at + 1];
+      width = places[at + 2];
+      height = places[at + 3];
+    } else {
+      const place = compositor.place;
+      compositor.cover(this.rectAt(commands, k), under);
+      fx = place.fx;
+      fy = place.fy;
+      width = place.width;
+      height = place.height;
+    }
+
+    if (!(width > 0 && height > 0)) {
       return true;
     }
 
@@ -1171,16 +1206,15 @@ export class WebGLBackend {
       const backdrops = this.backdrops;
       box = backdrops.copy === compositor.copies ? backdrops.boxFor(k) : -1;
       if (box < 0) {
-        box = this.shareCopy(commands, k, scene, under);
+        box = this.shareCopy(commands, k, scene, under, fx, fy, width, height);
       } else {
         compositor.bindBack();
       }
     }
 
     this.draws.maskBy(this.masks);
-    const place = compositor.place;
     // Kept to the layer's rectangle, as the composite is, past which nothing below is copied.
-    this.state.scissor([place.fx, place.fy, place.width, place.height]);
+    this.state.scissor([fx, fy, width, height]);
     this.draws.drawBlended(
       scene,
       ops[k * 4 + 5],
@@ -1236,20 +1270,44 @@ export class WebGLBackend {
   }
 
   /**
-   * What is below the blend drawn direct at command `k`, which reads it,
+   * What is below the blend drawn direct at command `k`, which reads it and
+   * lies at `fx`, `fy`, `width` by `height` of its target's framebuffer,
    * copied once for it and for the blends drawn direct right after it that
-   * may share the copy (Backdrops): the box that holds its rectangle, and
-   * the compositor's place its own again.
+   * may share the copy (Backdrops): the box that holds its rectangle. What
+   * the look-ahead finds of those blends is kept for them (aheadPlaces).
    */
-  private shareCopy(commands: Commands, k: number, scene: SceneList, under: Open): number {
+  private shareCopy(
+    commands: Commands,
+    k: number,
+    scene: SceneList,
+    under: Open,
+    fx: number,
+    fy: number,
+    width: number,
+    height: number,
+  ): number {
     const compositor = this.compositor;
     const backdrops = this.backdrops;
     const place = compositor.place;
+    const places = this.aheadPlaces;
     backdrops.begin(compositor.copiesWhereLying(under));
+    // Drawn direct and placed already (blendDirect), and the first offered always takes the copy.
+    backdrops.offer(k, fx, fy, width, height, true);
+    places[0] = fx;
+    places[1] = fy;
+    places[2] = width;
+    places[3] = height;
+    let n = 1;
 
-    for (let j = k; j < commands.length && this.drawsDirect(commands, j, scene); j += 3) {
+    for (let j = k + 3; j < commands.length && this.drawsDirect(commands, j, scene); j += 3) {
+      const lies = compositor.cover(this.rectAt(commands, j), under);
+      const at = n++ * 4;
+      places[at] = place.fx;
+      places[at + 1] = place.fy;
+      places[at + 2] = place.width;
+      places[at + 3] = place.height;
       if (
-        compositor.cover(this.rectAt(commands, j), under) &&
+        lies &&
         !backdrops.offer(
           j,
           place.fx,
@@ -1263,9 +1321,10 @@ export class WebGLBackend {
       }
     }
 
+    this.aheadFrom = k;
+    this.aheadTo = k + n * 3;
     compositor.copyBoxes(under, backdrops.boxes, backdrops.boxCount);
     backdrops.copy = compositor.copies;
-    compositor.cover(this.rectAt(commands, k), under);
     return backdrops.boxFor(k);
   }
 }

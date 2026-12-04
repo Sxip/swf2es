@@ -101,7 +101,7 @@ reach; the shell's workers, Mutex and Condition have been built since
 
 `pnpm corpus` plays Ruffle's test corpus (fetched by
 `tests/player/corpus/fetch-ruffle.ts`, not in the repository) in Chrome:
-its `avm1/`, `avm2/` and `timeline/` tests that have Flash's
+its `avm1/`, `avm2/`, `timeline/` and `import_assets/` tests that have Flash's
 `output.txt`, less those Ruffle skips or that need audio, video or a
 default font; the input Ruffle recorded for a test is played into it
 (`tests/player/replay.ts`). Each test's trace is compared with Flash's line by line,

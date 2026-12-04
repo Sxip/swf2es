@@ -41,7 +41,7 @@ import {
   TextObject,
   VideoObject,
 } from "../display/display.js";
-import type { Library } from "../display/timeline.js";
+import type { Library, SoundCharacter } from "../display/timeline.js";
 import { browserFileHost, type FileHost } from "../files.js";
 import {
   browserNavigate,
@@ -57,6 +57,7 @@ import {
   type SocketHost,
   screenCapabilities,
 } from "../hosts.js";
+import { readImported, take } from "../imports.js";
 import type { MenuItem } from "../input/context-menu.js";
 import { LocalConnections } from "../localconnection.js";
 import { type AudioHost, browserAudioHost } from "../media/audio.js";
@@ -111,6 +112,7 @@ import { textSnapshotClass } from "./globals/TextSnapshot.js";
 import { xmlClass } from "./globals/XML.js";
 import { type XmlNodes, xmlNodeClass, serialize as xmlString } from "./globals/XMLNode.js";
 import { xmlSocketClass } from "./globals/XMLSocket.js";
+import { Avm1Imports, type Gathered } from "./imports.js";
 import { Avm1Input } from "./input.js";
 import { MovieLoads, queryVariables } from "./loads.js";
 import { Avm1Net, textFor } from "./net.js";
@@ -146,6 +148,21 @@ function windows1252Decoder(): TextDecoder {
 }
 
 type Value = avm1.Value;
+
+/** Whether `sound` is of `library`'s SWF: its own, or one it imported, or one of a SWF it imported from. */
+function ownsSound(library: Library, sound: SoundCharacter): boolean {
+  if (library.characters.get(sound.id) === sound) {
+    return true;
+  }
+
+  for (const from of library.origins?.values() ?? []) {
+    if (from.characters.get(sound.id) === sound) {
+      return true;
+    }
+  }
+
+  return false;
+}
 
 export interface Avm1Options {
   /** The LocalConnection registry shared with other VMs of this player. */
@@ -424,6 +441,8 @@ export class Avm1 implements Movie, FocusState, BitmapHost, BindingHost {
   private readonly media: Avm1Sounds;
   /** What XML, LoadVars, loadVariables and XMLSocket ask of the network, and its answers for the next frame. */
   readonly net: Avm1Net;
+  /** The SWFs its movies import from, each fetched and read once. */
+  readonly imports: Avm1Imports;
   readonly localConnections: LocalConnections;
   readonly fileHost: FileHost | null;
   readonly fileLifetime = new AbortController();
@@ -476,10 +495,9 @@ export class Avm1 implements Movie, FocusState, BitmapHost, BindingHost {
       options.sendToUrl ?? true,
     );
     this.audio = options.audio === undefined ? browserAudioHost() : options.audio;
-    this.loads = new MovieLoads(
-      this,
-      options.decodeImage === undefined ? decodeInBrowser : options.decodeImage,
-    );
+    const decodeImage = options.decodeImage === undefined ? decodeInBrowser : options.decodeImage;
+    this.loads = new MovieLoads(this, decodeImage);
+    this.imports = new Avm1Imports((url) => this.readImport(url), decodeImage);
     this.external = new ExternalCalls(this, options.externalInterface ?? null);
     this.media = new Avm1Sounds(this, this.audio, options.mixer ?? null);
     this.sounds = this.media.sounds;
@@ -797,7 +815,7 @@ export class Avm1 implements Movie, FocusState, BitmapHost, BindingHost {
     stopSoundsUnder(this.sounds, d, (owner, character) => {
       for (let o: DisplayObject | null = owner; o !== null; o = o.parent) {
         const library = o instanceof MovieClip ? this.contents.get(o)?.library : undefined;
-        if (library?.characters.get(character.id) === character) {
+        if (library && ownsSound(library, character)) {
           return true;
         }
 
@@ -879,6 +897,87 @@ export class Avm1 implements Movie, FocusState, BitmapHost, BindingHost {
     } finally {
       this.timers.end();
     }
+  }
+
+  /**
+   * The imports of a movie of this VM's, at `url`, fetched and given to it
+   * before its first frame (installImports).
+   */
+  async importAssets(swf: Swf, library: Library, url: string, root: MovieClip): Promise<void> {
+    this.installImports(library, await this.imports.gather(swf, url), root);
+  }
+
+  /**
+   * What `library`'s SWF imports, gathered: each SWF it comes from adopted
+   * once, with its blocks, and what that one imports, but no root of it
+   * made; then the importer given its fonts and the characters it names,
+   * whose clips play their own SWF's actions. `root` is the importer's
+   * root clip, which the imported SWFs' #initclip runs on.
+   *
+   * As Flash reads an imported SWF whole where the importer's tags reach
+   * its ImportAssets, before it goes on (the corpus's
+   * do_init_action_child): the importer's first-frame #initclip before
+   * each such tag runs first, then the imported SWF's, every frame's, on
+   * the importer's root, and the importer's own after its last import as
+   * its frame comes. Its exports are its own code's to attach, and none
+   * of its frames plays.
+   */
+  installImports(library: Library, gathered: Gathered[], root: MovieClip): void {
+    const importer = this.swfs.get(library);
+
+    for (const { from, assets, at } of gathered) {
+      if (importer) {
+        this.initsBefore(root, importer, at);
+      }
+
+      if (!this.swfs.has(from.library)) {
+        const imported = from.swf;
+        const list = from.library.actions ?? null;
+        const swf = new Avm1Swf(
+          from.library,
+          list,
+          imported.header.version,
+          from.url,
+          imported.header.fileLength,
+          imported.bytes.length,
+        );
+
+        if (list !== null && list.blocks.length > 0) {
+          swf.blocks = this.lazyBlocks(imported.bytes, list);
+          this.external.ownCode(swf);
+        }
+
+        this.adopt(swf);
+        readRootFrames(imported, swf);
+        this.installImports(from.library, from.imports, root);
+        for (const frame of [...swf.frames.keys()].sort((a, b) => a - b)) {
+          this.frameDefinitions(root, swf, frame);
+        }
+      }
+
+      take(library, from, assets);
+    }
+  }
+
+  /** `swf`'s first frame's #initclip whose tags come before `offset`, queued on `root` now. */
+  private initsBefore(root: MovieClip, swf: Avm1Swf, offset: number): void {
+    for (const { sprite, block } of swf.frames.get(1)?.inits ?? []) {
+      const tag = swf.list?.blocks[block]?.tag ?? offset;
+      if (tag < offset && !swf.initialized.has(sprite)) {
+        swf.initialized.add(sprite);
+        this.queue.enqueue(INIT, new Queued(BLOCK, root, swf, block));
+      }
+    }
+  }
+
+  /** An imported SWF's bytes, asked for as a movie's load asks: null for none or no SWF. */
+  private async readImport(url: string): Promise<Swf | null> {
+    const result = await this.net.request(
+      { url, method: "GET", headers: [], body: null },
+      "content",
+    );
+
+    return result.bytes ? readImported(result.bytes) : null;
   }
 
   /** A loaded SWF's blocks, ready to compile as they first run. */

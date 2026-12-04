@@ -3,19 +3,22 @@
 // codegen.wasm, constructed on the root with the timeline's children in
 // place, its frame scripts run in frame order.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createCodegen } from "@swf2es/codegen";
-import { zlibCompress } from "@swf2es/format";
+import { readSwf, zlibCompress } from "@swf2es/format";
 import { avm2 } from "@swf2es/runtime";
 import { containerEngine } from "../../../oracle/oracle.ts";
 import type {
+  ButtonObject,
   Container,
   MovieClip,
   TextObject,
 } from "../../../packages/player/dist/display/display.js";
+import { readLibrary } from "../../../packages/player/dist/display/timeline.js";
 import type {
   AirApplication,
   SocketEndpoints,
@@ -2032,4 +2035,454 @@ test("a field that names a font class shows its text in the font another SWF reg
   } finally {
     player.destroy();
   }
+});
+
+test("a SWF's imports are fetched and linked before its code, their fonts and clips its own", {
+  skip,
+}, async () => {
+  // A library of a font bound to a class, and a clip of a shape: one field
+  // names the class, the other the font by the id the import gave it, and
+  // the clip is placed by its id, its shape the library's own.
+  const compile = compiler(out);
+  const library = w.swf({
+    width: 20,
+    height: 20,
+    frameCount: 1,
+    tags: [
+      w.fileAttributes(true),
+      w.font3({
+        id: 1,
+        name: "Tiki",
+        ascent: 800,
+        descent: 200,
+        glyphs: [
+          { char: "a", advance: 500, boxes: [[0, -500, 400, 0]] },
+          { char: "b", advance: 500, boxes: [[0, -500, 400, 0]] },
+        ],
+      }),
+      square(2, 0x3366cc),
+      w.sprite(3, 1, [w.place({ depth: 1, character: 2 }), w.showFrame(), w.end()]),
+      w.exportAssets([
+        [1, "Tiki"],
+        [3, "Box"],
+      ]),
+      w.doAbc(
+        compile(
+          "ImportedFonts",
+          `package {
+            import flash.text.Font;
+            public class TikiIsland extends Font {}
+          }`,
+        ),
+      ),
+      w.symbolClass([[1, "TikiIsland"]]),
+      w.showFrame(),
+      w.end(),
+    ],
+  });
+  const swf = w.swf({
+    width: 200,
+    height: 100,
+    frameCount: 1,
+    tags: [
+      w.fileAttributes(true),
+      w.importAssets("../shared/fonts.swf", [
+        [5, "Tiki"],
+        [6, "Box"],
+      ]),
+      w.editText(3, "ab", 4000, 1000, 0, { fontClass: "TikiIsland", useOutlines: true }),
+      w.editText(4, "ab", 4000, 1000, 0, { font: 5, useOutlines: true }),
+      w.doAbc(
+        compile(
+          "ImportingMain",
+          `package {
+            import flash.display.MovieClip;
+            public class Main extends MovieClip {}
+          }`,
+        ),
+      ),
+      w.symbolClass([[0, "Main"]]),
+      w.place({ depth: 1, character: 3 }),
+      w.place({ depth: 2, character: 4 }),
+      w.place({ depth: 3, character: 6 }),
+      w.showFrame(),
+      w.end(),
+    ],
+  });
+  const fetched: string[] = [];
+  const scripting = new Scripting(await createCodegen(wasm), {
+    print: () => {},
+    url: "http://game.test/rooms/loading.swf",
+    fetch: (request) => {
+      fetched.push(request.url);
+      return Promise.resolve({ bytes: library, status: 200, headers: [] });
+    },
+  });
+  await scripting.loadLibraries(libraryAbcs(`${out}libraries/`));
+  const player = new Player(swf, scripting);
+  try {
+    await player.start();
+    assert.deepEqual(fetched, ["http://game.test/shared/fonts.swf"]);
+    for (const depth of [1, 2]) {
+      const field = player.root.depths.get(depth) as TextObject;
+      assert.equal(field.model.defaultFormat.font, "Tiki");
+      assert.ok(field.layout.width > 0);
+    }
+
+    const box = player.root.depths.get(3) as MovieClip;
+    assert.equal(box.depths.get(1)?.character?.type, "shape");
+  } finally {
+    player.destroy();
+  }
+});
+
+/** An AS3 SWF of `tags` and one frame, 20 by 20. */
+function as3Swf(tags: Uint8Array[]): Uint8Array {
+  return w.swf({
+    width: 20,
+    height: 20,
+    frameCount: 1,
+    tags: [w.fileAttributes(true), ...tags, w.showFrame(), w.end()],
+  });
+}
+
+/** A VM at http://a.test/main.swf, whose fetches find `files` by their names there; 404 for others. */
+async function importingVm(
+  files: Record<string, Uint8Array>,
+  options: ConstructorParameters<typeof Scripting>[1] = {},
+): Promise<{ scripting: Scripting; fetched: string[] }> {
+  const fetched: string[] = [];
+  const scripting = new Scripting(await createCodegen(wasm), {
+    print: () => {},
+    url: "http://a.test/main.swf",
+    fetch: (request) => {
+      fetched.push(request.url);
+      const bytes = files[request.url.slice("http://a.test/".length)];
+      return Promise.resolve(
+        bytes ? { bytes, status: 200, headers: [] } : { bytes: null, status: 404, headers: [] },
+      );
+    },
+    ...options,
+  });
+  await scripting.loadLibraries(libraryAbcs(`${out}libraries/`));
+
+  return { scripting, fetched };
+}
+
+/** Whether `promise` settles within ten seconds. */
+function settlesSoon(promise: Promise<unknown>): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  return Promise.race([
+    promise.then(() => true),
+    new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), 10_000);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+test("two libraries that import each other are linked once each, and the importer starts", {
+  skip,
+}, async () => {
+  const b = as3Swf([
+    w.importAssets("c.swf", [[20, "C"]]),
+    square(1, 0x3366cc),
+    w.sprite(2, 1, [w.place({ depth: 1, character: 1 }), w.showFrame(), w.end()]),
+    w.exportAssets([[2, "B"]]),
+  ]);
+  const c = as3Swf([
+    w.importAssets("b.swf", [[21, "B"]]),
+    square(1, 0xcc6633),
+    w.sprite(2, 1, [w.place({ depth: 1, character: 1 }), w.showFrame(), w.end()]),
+    w.exportAssets([[2, "C"]]),
+  ]);
+  const main = as3Swf([
+    w.importAssets("b.swf", [[5, "B"]]),
+    w.importAssets("c.swf", [[6, "C"]]),
+    w.place({ depth: 1, character: 5 }),
+    w.place({ depth: 2, character: 6 }),
+  ]);
+  const { scripting, fetched } = await importingVm({ "b.swf": b, "c.swf": c });
+  const player = new Player(main, scripting);
+  try {
+    assert.equal(await settlesSoon(player.start()), true, "start() never resolved");
+    assert.deepEqual(fetched.sort(), ["http://a.test/b.swf", "http://a.test/c.swf"]);
+
+    for (const depth of [1, 2]) {
+      const clip = player.root.depths.get(depth) as MovieClip;
+      assert.equal(clip.depths.get(1)?.character?.type, "shape");
+    }
+  } finally {
+    player.destroy();
+  }
+});
+
+test("two imports into one domain at once, each of a library that imports the other, both finish", {
+  skip,
+}, async () => {
+  const b = as3Swf([
+    w.importAssets("c.swf", [[20, "C"]]),
+    square(1, 0x3366cc),
+    w.exportAssets([[1, "B"]]),
+  ]);
+  const c = as3Swf([
+    w.importAssets("b.swf", [[21, "B"]]),
+    square(1, 0xcc6633),
+    w.exportAssets([[1, "C"]]),
+  ]);
+  const { scripting } = await importingVm({ "b.swf": b, "c.swf": c });
+  const resolve = (bytes: Uint8Array, url: string) => {
+    const swf = readSwf(bytes);
+    const library = readLibrary(swf);
+    return scripting.imports
+      .resolve(swf, library, scripting.mainDomain, url)
+      .then(() => library.characters.get(5)?.type);
+  };
+  const both = Promise.all([
+    resolve(as3Swf([w.importAssets("b.swf", [[5, "B"]])]), "http://a.test/x.swf"),
+    resolve(as3Swf([w.importAssets("c.swf", [[5, "C"]])]), "http://a.test/y.swf"),
+  ]);
+
+  assert.equal(await settlesSoon(both), true, "the imports never finished");
+  assert.deepEqual(await both, ["shape", "shape"]);
+});
+
+test("an imported symbol is constructed as the class its own SWF binds, its button states of that SWF", {
+  skip,
+}, async () => {
+  // The library binds its clip, id 2, to LibBox. The importer binds its own
+  // clip of that id to OwnBox, and has a clip at id 3, where the library's
+  // button has its shape.
+  const compile = compiler(out);
+  const library = as3Swf([
+    square(3, 0x3366cc),
+    w.sprite(2, 1, [w.place({ depth: 1, character: 3 }), w.showFrame(), w.end()]),
+    w.button2(4, 3),
+    w.exportAssets([
+      [2, "Box"],
+      [4, "Button"],
+    ]),
+    w.doAbc(
+      compile(
+        "ImportedLibBox",
+        `package {
+          import flash.display.MovieClip;
+          public class LibBox extends MovieClip {
+            public function LibBox() { trace("LibBox"); }
+          }
+        }`,
+      ),
+    ),
+    w.symbolClass([[2, "LibBox"]]),
+  ]);
+  const main = as3Swf([
+    w.importAssets("lib.swf", [
+      [7, "Box"],
+      [8, "Button"],
+    ]),
+    square(1, 0xcc6633),
+    w.sprite(2, 1, [w.place({ depth: 1, character: 1 }), w.showFrame(), w.end()]),
+    w.sprite(3, 1, [w.showFrame(), w.end()]),
+    w.doAbc(
+      compile(
+        "ImportingOwnBox",
+        `package {
+          import flash.display.MovieClip;
+          public class OwnBox extends MovieClip {
+            public function OwnBox() { trace("OwnBox"); }
+          }
+        }`,
+      ),
+    ),
+    w.doAbc(
+      compile(
+        "ImportingClassMain",
+        `package {
+          import flash.display.MovieClip;
+          public class Main extends MovieClip {}
+        }`,
+      ),
+    ),
+    w.symbolClass([
+      [0, "Main"],
+      [2, "OwnBox"],
+    ]),
+    w.place({ depth: 1, character: 7 }),
+    w.place({ depth: 2, character: 2 }),
+    w.place({ depth: 3, character: 8 }),
+  ]);
+  const lines: string[] = [];
+  const { scripting } = await importingVm(
+    { "lib.swf": library },
+    { print: (line) => lines.push(line) },
+  );
+  const player = new Player(main, scripting);
+  try {
+    await player.start();
+    assert.deepEqual(lines, ["LibBox", "OwnBox"]);
+
+    const button = player.root.depths.get(3) as ButtonObject;
+    assert.equal(button.upState?.character?.type, "shape");
+    assert.equal(button.hitTestState?.character?.type, "shape");
+  } finally {
+    player.destroy();
+  }
+});
+
+test("an import whose code fails to verify or throws is left out, and its importer plays on", {
+  skip,
+}, async () => {
+  const compile = compiler(out);
+  const throwing = as3Swf([
+    square(1, 0x3366cc),
+    w.exportAssets([[1, "Thrown"]]),
+    w.doAbc(
+      compile(
+        "ImportThrows",
+        `package {
+          public class Thrown {}
+        }
+        throw new Error("library script");`,
+      ),
+    ),
+  ]);
+  const corrupt = as3Swf([
+    square(1, 0x3366cc),
+    w.exportAssets([[1, "Corrupt"]]),
+    w.doAbc(new Uint8Array([16, 0, 46, 0, 0, 0, 0, 0, 0, 0, 0, 255])),
+  ]);
+  const main = as3Swf([
+    w.importAssets("throwing.swf", [[5, "Thrown"]]),
+    w.importAssets("corrupt.swf", [[6, "Corrupt"]]),
+    w.doAbc(
+      compile(
+        "ImportingFailedMain",
+        `package {
+          import flash.display.MovieClip;
+          public class Main extends MovieClip {
+            public function Main() { trace("main"); }
+          }
+        }`,
+      ),
+    ),
+    w.symbolClass([[0, "Main"]]),
+  ]);
+  const lines: string[] = [];
+  const errors: string[] = [];
+  const { scripting } = await importingVm(
+    { "throwing.swf": throwing, "corrupt.swf": corrupt },
+    {
+      print: (line) => lines.push(line),
+      onUncaught: (error) =>
+        errors.push(
+          error instanceof Error ? String(error) : scripting.rt.toString(error as avm2.Value),
+        ),
+    },
+  );
+  const player = new Player(main, scripting);
+  try {
+    await player.start();
+    player.tick();
+
+    assert.deepEqual(lines, ["main"]);
+    assert.equal(errors.length, 2, errors.join("\n"));
+    assert.ok(errors.some((error) => error.includes("library script")));
+  } finally {
+    player.destroy();
+  }
+});
+
+test("an imported SWF that failed to come is fetched again, one that came is not", {
+  skip,
+}, async () => {
+  let fails = 1;
+  const library = as3Swf([square(1, 0x3366cc), w.exportAssets([[1, "Box"]])]);
+  const fetched: string[] = [];
+  const scripting = new Scripting(await createCodegen(wasm), {
+    print: () => {},
+    url: "http://a.test/main.swf",
+    fetch: (request) => {
+      fetched.push(request.url);
+      return Promise.resolve(
+        fails-- > 0
+          ? { bytes: null, status: 404, headers: [] }
+          : { bytes: library, status: 200, headers: [] },
+      );
+    },
+  });
+
+  assert.equal(await scripting.imports.read("http://a.test/lib.swf"), null);
+
+  const swf = await scripting.imports.read("http://a.test/lib.swf");
+  assert.equal(swf?.header.version, 10);
+  assert.equal(await scripting.imports.read("http://a.test/lib.swf"), swf);
+  assert.equal(fetched.length, 2);
+});
+
+test("the main SWF's code, not an import linked before it, is what workers are handed up to", {
+  skip,
+}, async () => {
+  const compile = compiler(out);
+  const library = as3Swf([
+    square(1, 0x3366cc),
+    w.exportAssets([[1, "Box"]]),
+    w.doAbc(compile("ImportedForWorkers", `package { public class Shared {} }`)),
+  ]);
+  const abc = compile(
+    "ImportingWorkerMain",
+    `package {
+      import flash.display.MovieClip;
+      import flash.system.WorkerDomain;
+      public class Main extends MovieClip {
+        public function Main() { trace(WorkerDomain.isSupported); }
+      }
+    }`,
+  );
+  const main = as3Swf([
+    w.importAssets("lib.swf", [[5, "Box"]]),
+    w.doAbc(abc),
+    w.symbolClass([[0, "Main"]]),
+  ]);
+  const { scripting } = await importingVm(
+    { "lib.swf": library },
+    { workerHost: { start: () => assert.fail("no worker is started") } },
+  );
+  const player = new Player(main, scripting);
+  try {
+    await player.start();
+
+    const handed = scripting.code.handedModules();
+    assert.ok(handed, "nothing is handed");
+    assert.ok(handed.hashes.includes(createHash("sha256").update(abc).digest("hex")));
+  } finally {
+    player.destroy();
+  }
+});
+
+test("an import's fetch under way is cut off as its VM is destroyed", { skip }, async () => {
+  let signal: AbortSignal | null = null;
+  const scripting = new Scripting(await createCodegen(wasm), {
+    print: () => {},
+    url: "http://a.test/main.swf",
+    fetch: (_, given) => {
+      signal = given;
+      return new Promise((_resolve, reject) => {
+        given.addEventListener("abort", () => reject(new Error("aborted")));
+      });
+    },
+  });
+  await scripting.loadLibraries(libraryAbcs(`${out}libraries/`));
+
+  const player = new Player(as3Swf([w.importAssets("lib.swf", [[5, "Box"]])]), scripting);
+  const started = player.start();
+  for (let i = 0; i < 10 && !signal; i++) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+
+  assert.ok(signal, "the import was not fetched");
+
+  player.destroy();
+
+  assert.equal((signal as AbortSignal).aborted, true);
+  assert.equal(await settlesSoon(started.catch(() => {})), true);
 });

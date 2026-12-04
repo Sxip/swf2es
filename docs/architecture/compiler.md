@@ -164,6 +164,18 @@ Each method goes through the same steps, in `codegen`:
    write the IR, so what is compiled is exactly what was verified. An ABC's
    methods are verified from its scripts outward, as each becomes
    creatable; methods nothing can create are never verified, as in avmplus.
+   Only a body that may create a function or a class is verified before
+   the module's methods are written, for the scope chains it captures, and
+   without its IR: its code read in order holds a `newfunction` or
+   `newclass`, or something that reading cannot vouch for, as a branch
+   into an instruction (`abc/code/verifier.zig`'s `mayCapture`). Each
+   other reachable body is verified by the decode that writes its IR, as
+   the module's methods are written, rather than decoded twice; it
+   captures nothing, so nothing verified before it waits on it, and its
+   VerifyError and IR are what verifying it first gave. What that decode
+   resolves is logged after the ABC's verification, so every verification
+   the log records leaves the same bodies, a rebuild's and a replay's
+   too, and so does again what the compile's did, in its order.
    Where avmplus changed after the oracle's avmshell was built, swf2es
    follows the newer Flash Player: since PSIRT 3037, a method that can
    throw into a handler needs `max_stack` of at least 1, which the

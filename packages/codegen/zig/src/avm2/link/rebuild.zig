@@ -242,10 +242,15 @@ pub const Rebuild = struct {
                 return false;
             }
 
+            // Charged by the rows it adds, as a link is by its bytes: a
+            // compile's decodes log many, each resolving or signing a whole
+            // class, and a step that replayed them free could run long.
+            const rows = fresh.rows();
             if (!try replay(fresh, dom, e)) {
                 return self.fail();
             }
 
+            spent += fresh.rows() -| rows;
             if (options.checks) {
                 work.replays += 1;
             }

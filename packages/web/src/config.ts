@@ -106,10 +106,16 @@ export interface Configuration {
   relativeUrls?: RelativeUrls;
   /**
    * Whether the modules the compiler writes are kept in IndexedDB for the
-   * page's next visit, which then links them without compiling: off by
-   * default, as a first visit is some 9% slower for the writes.
+   * page's next visit, which then reads them rather than compiling them:
+   * on by default, in at most 64 MiB, the least recently used going first.
+   * `{ maxBytes }` keeps them in another size, as a large game's may want
+   * (one that is not a positive number is the default); false keeps none,
+   * for a page whose storage or consent policy wants that, and holds over
+   * every element; an element's `cache="false"` keeps none for its own SWFs
+   * alone. A browser that keeps no site data, or a database that fails or
+   * is slow to open, is no cache.
    */
-  cache?: boolean;
+  cache?: boolean | { maxBytes?: number };
   /**
    * The API version the SWFs the element plays next run at, where an
    * element has no `apiversion` attribute: "latest", the default, sees
@@ -328,14 +334,41 @@ export function socketHost(): SocketHost | undefined {
   };
 }
 
-/** What Scripting is given for `cache`: one IndexedDB module cache, shared by every player on the page. */
-export function moduleCacheOptions(): { moduleCache?: ModuleCache } {
-  if (!config.cache || typeof indexedDB === "undefined") {
+/**
+ * The module cache's size where `cache` gives none: less than the 256 MiB
+ * of indexedDbModuleCache's own default, as it fills a visitor's browser
+ * unasked; a large application's main module is some 16 MiB.
+ */
+const CACHE_BYTES = 64 * 1024 * 1024;
+
+/**
+ * What Scripting is given for `cache`: one IndexedDB module cache, shared
+ * by every player on the page, which starts opening its database when
+ * first asked for. A player whose element says no (`allowed` false, its
+ * `cache="false"`) gets none and leaves the database unmade, the others
+ * keeping theirs.
+ */
+export function moduleCacheOptions(allowed: boolean): { moduleCache?: ModuleCache } {
+  const cache = config.cache ?? true;
+  if (!allowed || cache === false || !hasIndexedDb()) {
     return {};
   }
 
-  moduleCache ??= indexedDbModuleCache();
+  const asked = typeof cache === "object" ? cache.maxBytes : undefined;
+  // NaN, 0 or less would evict every other module at each write.
+  moduleCache ??= indexedDbModuleCache({
+    maxBytes: asked !== undefined && asked > 0 ? asked : CACHE_BYTES,
+  });
   return { moduleCache };
+}
+
+/** Whether the page has IndexedDB, which a browser that blocks site data may answer by throwing. */
+function hasIndexedDb(): boolean {
+  try {
+    return typeof indexedDB !== "undefined" && indexedDB !== null;
+  } catch {
+    return false;
+  }
 }
 
 /**

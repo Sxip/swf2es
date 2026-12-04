@@ -4,6 +4,7 @@
 // copy (GpuCopy), which BitmapData.draw draws into on the GPU (RenderView's
 // drawInto): it then holds the store's pixels alone, is shown as it is and
 // never let go of for being idle, till a script reads the pixels back.
+import type { ColorTransform } from "@swf2es/format";
 import {
   CLAMP,
   IDLE_FRAMES,
@@ -16,9 +17,10 @@ import {
 } from "@swf2es/render";
 import { argbOf, BitmapStore, characterStore, type GpuCopy, rgbaInto } from "../bitmap/bitmap.js";
 import type { PixelRect } from "../bitmap/pixel-rect.js";
-import { type Region as Area, radialPixels, ramp } from "../display/gradients.js";
+import { sameColor } from "../display/color.js";
+import { type Region as Area, radialPixels, ramp, transformedStops } from "../display/gradients.js";
 import type { GradientFill } from "../display/shapes.js";
-import { makeRoom, moveLast, same } from "../display/value-lists.js";
+import { moveLast, same } from "../display/value-lists.js";
 import { type BitmapSampling, type PartPaint, radialTexels } from "./shapes.js";
 
 /**
@@ -28,8 +30,18 @@ import { type BitmapSampling, type PartPaint, radialTexels } from "./shapes.js";
  */
 export const GRADIENT_IDLE_FRAMES = 30;
 
-/** Regions a gradient's textures are kept for, as a shape that changes draws it over them. */
+/**
+ * Regions, and colour transforms taken into its stops, a gradient's textures
+ * are kept for, as a shape that changes draws it over them.
+ */
 const GRADIENT_REGIONS = 8;
+
+/** A gradient's texture, kept by the region it covers and the colour taken into its stops. */
+interface KeptGradient {
+  region: Area | null;
+  ct: ColorTransform | null;
+  handle: TextureHandle;
+}
 
 /** A texture made of pixels that change: a store's, kept as of its version. */
 interface Kept {
@@ -88,11 +100,11 @@ class StoreCopy implements GpuCopy {
 /** Bitmaps' and gradients' textures, made as first drawn and kept while they are. */
 export class Paints {
   private readonly stores = new WeakMap<BitmapStore, Kept>();
-  /** Each gradient's textures, by the region a radial one covers (null for a linear one), the latest used last. */
-  private readonly gradients = new WeakMap<
-    GradientFill,
-    { region: Area | null; handle: TextureHandle }[]
-  >();
+  /**
+   * Each gradient's textures, by the region a radial one covers (null for a linear one) and the
+   * colour transform taken into its stops (null for none), the latest used last.
+   */
+  private readonly gradients = new WeakMap<GradientFill, KeptGradient[]>();
 
   /** A store's texture held for draws alone let go of if the store is collected undisposed. */
   private readonly collected = new FinalizationRegistry<TextureHandle>((handle) => {
@@ -108,9 +120,10 @@ export class Paints {
 
   /**
    * The texture a part's paint or mesh samples: its bitmap's, else null till
-   * it is decoded, or its gradient's.
+   * it is decoded, or its gradient's, its stops transformed by `stopColor`
+   * unless that is null.
    */
-  paintTexture(part: PartPaint): TextureHandle | null {
+  paintTexture(part: PartPaint, stopColor: ColorTransform | null = null): TextureHandle | null {
     if (part.mesh) {
       const store = part.mesh.image;
       return store.disposed ? null : this.storeTexture(store);
@@ -122,7 +135,7 @@ export class Paints {
       return store && !store.disposed ? this.storeTexture(store) : null;
     }
 
-    return this.gradientTexture(paint, part.region);
+    return this.gradientTexture(paint, part.region, stopColor);
   }
 
   /**
@@ -282,9 +295,13 @@ export class Paints {
   /**
    * A gradient's texture: a linear one's ramp of 256 colours, a radial one
    * computed over its region, a texel a pixel up to 512 a side
-   * (display/gradients.ts).
+   * (display/gradients.ts); its stops transformed by `ct` first, unless null.
    */
-  private gradientTexture(fill: GradientFill, region: Area | null): TextureHandle {
+  private gradientTexture(
+    fill: GradientFill,
+    region: Area | null,
+    ct: ColorTransform | null,
+  ): TextureHandle {
     let made = this.gradients.get(fill);
     if (!made) {
       made = [];
@@ -293,17 +310,18 @@ export class Paints {
 
     // By its region's numbers, the latest used first: a fill is drawn over one region, or a few
     // as its shape changes.
-    let known: { region: Area | null; handle: TextureHandle } | null = null;
+    let known: KeptGradient | null = null;
     for (let i = made.length - 1; i >= 0; i--) {
       const r = made[i].region;
       if (
-        r === region ||
-        (r &&
-          region &&
-          same(r.x, region.x) &&
-          same(r.y, region.y) &&
-          same(r.width, region.width) &&
-          same(r.height, region.height))
+        (r === region ||
+          (r &&
+            region &&
+            same(r.x, region.x) &&
+            same(r.y, region.y) &&
+            same(r.width, region.width) &&
+            same(r.height, region.height))) &&
+        sameColor(made[i].ct, ct)
       ) {
         known = i === made.length - 1 ? made[i] : moveLast(made, i);
         break;
@@ -314,7 +332,7 @@ export class Paints {
       return known.handle;
     }
 
-    const colors = ramp(fill.stops, fill.linearRgb);
+    const colors = ramp(ct ? transformedStops(fill.stops, ct) : fill.stops, fill.linearRgb);
     let handle: TextureHandle;
     if (fill.radial && region) {
       const columns = radialTexels(region.width);
@@ -334,25 +352,52 @@ export class Paints {
     }
 
     // Its region's texture made again, or a new region's kept: those let go of forgotten, and the
-    // least lately used past GRADIENT_REGIONS.
+    // least lately used past GRADIENT_REGIONS (makeRoom).
     if (known) {
       known.handle = handle;
     } else {
-      const list = made;
-      makeRoom(
-        list,
-        GRADIENT_REGIONS,
-        (e) => !this.textures.alive(e.handle),
-        (e) => {
-          if (this.textures.alive(e.handle)) {
-            this.textures.remove(e.handle.id);
-          }
-        },
-      );
-      list.push({ region: region && { ...region }, handle });
+      this.makeRoom(made);
+      made.push({ region: region && { ...region }, ct: ct && { ...ct }, handle });
     }
 
     return handle;
+  }
+
+  /**
+   * Room made in a gradient's `list` for one more: textures let go of
+   * forgotten, then the least lately used past GRADIENT_REGIONS removed,
+   * but never one a draw not yet executed names (usedSinceDrawn), whose id
+   * a texture added after would take, nor one the last frame drew, whose
+   * draws its spans copy. Many instances of a fill under as many colour
+   * transforms (transformsStops) so keep a texture each; BitmapData.draw
+   * run with no frame drawn, on a hidden page, keeps no more than its own.
+   */
+  private makeRoom(list: KeptGradient[]): void {
+    if (list.length < GRADIENT_REGIONS) {
+      return;
+    }
+
+    const textures = this.textures;
+    let kept = 0;
+    for (let i = 0; i < list.length; i++) {
+      if (textures.alive(list[i].handle)) {
+        list[kept++] = list[i];
+      }
+    }
+
+    list.length = kept;
+    const last = textures.frame - 1;
+
+    for (let i = 0; i < list.length && list.length >= GRADIENT_REGIONS; ) {
+      const id = list[i].handle.id;
+      if (textures.usedSinceDrawn(id) || textures.usedIn(id) === last) {
+        i++;
+        continue;
+      }
+
+      textures.remove(id);
+      list.splice(i, 1);
+    }
   }
 }
 

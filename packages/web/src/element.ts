@@ -2,7 +2,15 @@
 // embedding's attributes, a load() and destroy() of its own, and the
 // SWF's ExternalInterface callbacks as methods on the element.
 import type { Codegen } from "@swf2es/codegen";
-import { definesInput, definesSound, isAs3, readActions, readSwf, tags } from "@swf2es/format";
+import {
+  definesImports,
+  definesInput,
+  definesSound,
+  isAs3,
+  readActions,
+  readSwf,
+  tags,
+} from "@swf2es/format";
 import {
   type AirApplication,
   Avm1,
@@ -658,6 +666,21 @@ export class Swf2esPlayerElement extends ElementBase {
       }
 
       const swf = readSwf(bytes);
+      // A SWF with no code still needs its VM for the input its buttons and fields take.
+      // So does one with a sound of its own, which its VM's SoundHost plays, and one that
+      // imports from another SWF, whose code it links.
+      const scripted =
+        isAs3(swf) &&
+        (definesInput(swf) ||
+          definesSound(swf) ||
+          definesImports(swf) ||
+          swf.tags.some((t) => t.code === tags.DoABC || t.code === tags.DoABC2));
+      // Made now, the module cache opens its database while the compiler and
+      // the libraries load: open by the first read, or, hanging, a miss.
+      if (scripted) {
+        moduleCacheOptions(this.#cached());
+      }
+
       // A SWF that names what only AIR has plays as an AIR application, as
       // adl would run it, rather than fail as Flash Player's plugin does.
       if (!session.air && !configuration().air && isAs3(swf) && namesAir(swf)) {
@@ -691,13 +714,6 @@ export class Swf2esPlayerElement extends ElementBase {
         descriptor?.height ?? Math.round((swf.frameSize.yMax - swf.frameSize.yMin) / 20),
       ];
       this.#size();
-      // A SWF with no code still needs its VM for the input its buttons and fields take.
-      // So does one with a sound of its own, which its VM's SoundHost plays.
-      const scripted =
-        isAs3(swf) &&
-        (definesInput(swf) ||
-          definesSound(swf) ||
-          swf.tags.some((t) => t.code === tags.DoABC || t.code === tags.DoABC2));
       if (scripted) {
         const stage3D = configuration().stage3D;
         const [codegen, abcs, stage3DModule] = await Promise.all([
@@ -745,7 +761,10 @@ export class Swf2esPlayerElement extends ElementBase {
       let avm1: Avm1 | null = null;
       if (
         !isAs3(swf) &&
-        (readActions(swf).blocks.length > 0 || definesInput(swf) || definesSound(swf))
+        (readActions(swf).blocks.length > 0 ||
+          definesInput(swf) ||
+          definesSound(swf) ||
+          definesImports(swf))
       ) {
         const codegen = await codegenForPlayer();
         if (!current()) {
@@ -946,7 +965,7 @@ export class Swf2esPlayerElement extends ElementBase {
       apiVersion: apiVersion(attribute(this, "apiversion"), configuration().apiVersion),
       swfVersion,
       workerHost,
-      ...moduleCacheOptions(),
+      ...moduleCacheOptions(this.#cached()),
     });
     if (
       attribute(this, "allowcapture")?.toLowerCase() === "false" ||
@@ -1097,6 +1116,16 @@ export class Swf2esPlayerElement extends ElementBase {
       default:
         return configuration().workers !== false;
     }
+  }
+
+  /**
+   * Whether the SWFs the element plays next may use the page's module
+   * cache: not with `cache="false"`, which a page whose players are in its
+   * markup, and so start before its scripts could configure them, needs;
+   * any other value leaves it to the page's configuration.
+   */
+  #cached(): boolean {
+    return attribute(this, "cache")?.trim().toLowerCase() !== "false";
   }
 
   /** What the element's attributes let a SWF reach of its page and the network. */

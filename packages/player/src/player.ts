@@ -3,7 +3,7 @@
 // display list advance their timelines (a clip made in this frame does not
 // advance until the next); with scripts, the frame's events and scripts
 // follow, or an AVM1 SWF's actions; then the frame is drawn.
-import { backgroundColor, readSwf, type Swf } from "@swf2es/format";
+import { backgroundColor, definesImports, readSwf, type Swf } from "@swf2es/format";
 import type { Avm1 } from "./avm1/avm1.js";
 import { Avm1Keyboard } from "./avm1/keyboard.js";
 import { Avm1Pointer } from "./avm1/pointer.js";
@@ -167,7 +167,8 @@ export class Player {
     this.stage.addChildAt(this.root, 0);
     // An AVM1 SWF's clips play through its AVM1, from the first frame on.
     avm1?.attach(this.swf, this.library, this.root, bytes.length);
-    if (!scripting) {
+    // One that imports enters it once its imports are in (start), as its first frame may place them.
+    if (!scripting && !(avm1 && definesImports(this.swf))) {
       this.root.enterFirstFrame();
     }
   }
@@ -183,6 +184,11 @@ export class Player {
     if (!s) {
       // Its bitmap fills' images, which a SWF with scripts decodes as it links.
       await decodeImages(this.library, decodeInBrowser);
+      if (this.avm1 && definesImports(this.swf)) {
+        await this.avm1.importAssets(this.swf, this.library, this.avm1.url, this.root);
+        this.root.enterFirstFrame();
+      }
+
       // Its first frame's actions, once its code is loaded.
       if (this.avm1) {
         await this.avm1.load(this.swf);

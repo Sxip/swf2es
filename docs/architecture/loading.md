@@ -423,6 +423,24 @@ looked up at every version, as Flash does: a SWF 9 root's
 `getDefinitionByName("JSON")` finds JSON, of SWF 13, though its code does
 not see it (the corpus's `avm2/appdomain_lookup_edge_cases`).
 
+ImportAssets and ImportAssets2 (`scripting/imports.ts`) take characters
+another SWF exports. Before an AS3 SWF's first frame, each SWF it
+imports, and what those import in turn, is fetched once a URL while it
+is held, and linked into the importer's domain: its scripts run and its
+symbols are bound, but no root of it is made. The importer's ids then
+name the characters it exports, which construct and draw as their own
+SWF's. An import already linked into the domain or one above it is
+shared, and an import that reaches back up its chain is left out, so a
+cycle of imports neither fetches twice nor waits on itself. One that
+fails to come, to verify or to run is left out, its error reported, and
+the importer plays on. A background worker is handed the main domain's
+imported SWFs, as it fetches nothing ([workers.md](../workers.md)).
+Two gaps are left as they are:
+- a class that the importer's SymbolClass binds to its own id of an
+  imported character is ignored, and the exporter's binding is used;
+- an import linked into a child domain is linked again, its scripts run
+  again, when a SWF of the parent domain later imports it.
+
 A SWF the player loads is in the position the oracle's harness puts
 every SWF in, so what the harness could not judge for a main movie, the
 document class's `stage` in its constructor among it, compares exactly

@@ -345,7 +345,8 @@ export class ButtonObject extends Container {
           record.states & flag &&
           record.states & this.avm1Flag &&
           record.depth === child.depth &&
-          record.character === child.character?.id
+          child.character !== null &&
+          library.characters.get(record.character) === child.character
         ) {
           keep = true;
           break;
@@ -371,7 +372,7 @@ export class ButtonObject extends Container {
       }
 
       const previous = this.depths.get(record.depth);
-      const display = previous?.character?.id === c.id ? previous : displayFor(c, library);
+      const display = previous?.character === c ? previous : displayFor(c, library);
       display.applyPlace(placesOf(character), 2 * i);
       if (display !== previous) {
         this.placeAtDepth(display, record.depth);

@@ -108,6 +108,7 @@ export function runWorkerThread(port: ThreadPort): void {
       },
     });
     await s.loadLibraries(init.libraries);
+    s.imports.give(init.imports);
     player = new Player(init.swf, s);
     const playing = player;
     scripting = s;

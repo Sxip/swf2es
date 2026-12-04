@@ -14,9 +14,25 @@ transform, concatenated from the stage down, in its row, and its
 programs apply it to the straight colour of each vertex or texel, so the
 geometries a character's instances, a font's text and instances in step
 share draw under any transform unchanged (`shared-colors`). A glyph's
-colour goes into its row too. A gradient there is
-transformed pixel by pixel, which clamps after the ramp where Flash clamps
-its stops, so the two part only where a transformed stop is clamped.
+colour goes into its row too. A gradient's row would transform it pixel
+by pixel, clamping after the ramp where Flash clamps its stops: the two
+agree but where a transformed stop is clamped, where a fade by an alpha
+offset of -128 would flatten the fainter half of a gradient to nothing,
+and a brightness offset its brighter half to white; and spanned in linear
+light, where the colour changes at all, by up to 18 a channel. There the
+part is so drawn from a ramp of its stops transformed, kept by the
+transform as by the region, in a row of its own with no colour
+(`gradient-color-transforms`: linear and radial fills, a gradient line,
+cached, an ancestor's transform, and an alpha mask's own alpha offset,
+which drew nothing before). A fill shared by many instances, as a
+character's or `Graphics.copyFrom`'s is, may so keep a ramp for each
+transform: past eight a fill, the least lately drawn are let go of, but
+never one a draw not yet executed names (`Registry.usedSinceDrawn`, which
+frames and BitmapData.draw's passes end), whose id a texture added after
+would take, nor one the last frame drew, whose draws its spans copy
+(`gradient-color-transform-copies`). BitmapData.draw run on a hidden page,
+drawing no frames, so keeps eight. Linear light is
+`gradient-linear-color-transforms`.
 
 A filtered object is the exception: adl colours the bitmap its filters
 make, the glow and the shadow too, not what they are run on. Its
@@ -184,12 +200,15 @@ the offset's size both ways. At high qualities the rect is less than the
 passes' reach, and cuts what they spread. A blur is a box of fractional width, its end pixels weighted by their
 part, run along x and then y `quality` times, each value truncated to
 8 bits. A glow's alpha is that blur of the source's alpha (of 255 less
-it, for an inner one), truncated, times strength to 255 and alpha, over
-or under the source as the display's are; inner, the source keeps its
-alpha and the glow lies on its straight colour, the glow's colour times
-that alpha in 255ths and the source's times what is left in 256ths,
-truncated, premultiplied again rounding, and knocked out the glow's
-alpha is times the source's, rounded; a shadow samples it from its
+it, for an inner one), truncated, times strength to 255, truncated, and
+alpha, rounded, over or under the source as the display's are; inner,
+the source keeps its alpha and the glow lies on its straight colour by
+its own alpha, not that times the source's, the glow's colour times that
+alpha in 255ths rounded and the source's times what is left in 256ths
+truncated, premultiplied again rounding, so that a full glow over a
+half-transparent source is the glow's colour alone
+(`inner-glow-transparent`); knocked out the glow's alpha is times the
+source's, rounded; a shadow samples it from its
 offset between pixels, linearly with weights in 256ths. A colour matrix
 maps straight colour, rounded, the pixels about what the source has
 premultiplied truncated and the rest of the rect the map of a
@@ -290,8 +309,10 @@ much of them it covers, run `quality` times each way and truncated to 8
 bits each time, so that blur 2.5 weighs 0.3, 0.4 and 0.3, and the filter
 reaches quality × blur / 2 pixels out. A glow is the object's alpha so
 blurred, times strength (clamped to 1) and alpha, in its colour, drawn
-behind the object, or, inner, one less that inside it over the object;
-knocked out, the object is left out. A drop shadow is a glow from
+behind the object, or, inner, one less that inside it over the object,
+times its alpha, and the object's colour under it times one less the
+glow's own alpha, not that times the object's; knocked out, the object
+is left out. A drop shadow is a glow from
 distance × (cos, sin) of its angle back, and with `hideObject` drawn
 alone. A bevel is the object's alpha so blurred, read at its offset on
 and back, as applyFilter has it, each pixel evaluated once at its centre;
@@ -340,9 +361,9 @@ x + 0.3 covers x to x + 10, one of 10.9 at x, or one turned or scaled,
 a pixel past the one its right edge lies on. adl leaves out what of the
 object falls past that before it filters it, which swf2es does not yet
 (the gap `filter-bitmap-clear-fractional`). A stroked shape's bitmap
-reaches a pixel further right and down in adl, and adl masks a masked
-filtered object before it filters it where swf2es filters it first:
-gaps from before. A blur's
+reaches a pixel further right and down in adl: a gap from before. A
+script's mask clips what the filters run on, so their bitmap is the
+masked object, padded (see [Masks](#masks-and-scroll-rectangles)). A blur's
 box steps a texel of its input, blur × texels to a stage pixel wide:
 stepping a stage pixel's texels instead, on a stage shown at three times
 its size, it strode over texels past its padding and cut a soft shadow
@@ -464,6 +485,17 @@ left out. A text field as a mask is still to come. What would clip a
 mask's own coverage (its own mask, scroll rectangle or a field's gutter)
 is drawn without, and counted (`unsupported.masks`).
 
+A filtered object's own mask, a script's, clips the object before its
+filters run, as its scroll rectangle does, as adl draws it (the
+`filter-masks` case): its filters' bitmap is the masked object, padded,
+and a glow or a shadow follows the masked outline past the mask. The
+view writes the mask inside the filters' layer, and draws it only when
+they run; their kept output is made anew when the mask moves against the
+object or anything in it changes (`keptOutput`). A mask on a parent of
+the filtered object, and a timeline's mask, even with the masked clip
+filtered, clip what the filters made (`filter-clip-depth`), as do masks
+on unfiltered objects, from outside the layer a blend draws them in.
+
 A script's mask (`mask`, or AVM1's `setMask`) masks by its alpha
 instead, where it and what it masks are both cached as bitmaps
 (`cacheAsBitmap`, or filters) and the mask is on the display list, as adl
@@ -477,15 +509,17 @@ masked as a layer, then the mask, as it would be drawn where it stands,
 into a layer of its own inside it, which is composited onto it by its
 alpha (`ALPHA_MASK`, GL's blending keeping d × sa), and the masked layer
 is cut to the mask's rectangle, past which nothing of it shows
-(`measureLayers`). A filtered object's filters run first, in a layer of
-their own inside the masked one, which then takes its blend mode, as
-Flash masks the bitmap the filters make. A mask met while an alpha mask
-is drawn clips by its shape, so that no two masks draw each other without
-end. The mask is drawn in its ancestors' colour as well as its own, which
-adl was not asked about, and its filters run each frame, keeping no
-output: its own place on the list may clear its objects' flags before the
-mask is drawn, which would leave a changed output unnoticed. adl rounds
-the mask's alpha on whole bytes, a level or two from the GPU's.
+(`measureLayers`). A filtered object is masked before its filters run,
+as with a mask by shape: what it masks and the mask's layer go in a
+layer of their own inside the filters', which takes its blend mode. A
+mask met while an alpha mask is drawn clips by its shape, so that no two
+masks draw each other without end. The mask is drawn in its own colour
+but not its ancestors', as adl draws it, a mask in a half transparent
+parent masking as one in an opaque parent, and its filters run each
+frame, keeping no output: its own place on the list may clear its
+objects' flags before the mask is drawn, which would leave a changed
+output unnoticed. adl rounds the mask's alpha on whole bytes, a level or
+two from the GPU's.
 
 `scrollRect` is kept as set, its edges rounded to whole pixels half to
 even, so its width and height are the rounded right and bottom less the

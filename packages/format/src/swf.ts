@@ -11,6 +11,8 @@ import {
   DefineSprite,
   End,
   FileAttributes,
+  ImportAssets,
+  ImportAssets2,
   SetBackgroundColor,
   SoundStreamHead,
   SoundStreamHead2,
@@ -255,6 +257,14 @@ export function definesInput(swf: Swf): boolean {
   return swf.tags.some(
     (t) => t.code === DefineButton || t.code === DefineButton2 || t.code === DefineEditText,
   );
+}
+
+/**
+ * Whether the SWF imports from another (ImportAssets or ImportAssets2): a
+ * host gives such a SWF its VM, as what it imports may have code.
+ */
+export function definesImports(swf: Swf): boolean {
+  return swf.tags.some((t) => t.code === ImportAssets || t.code === ImportAssets2);
 }
 
 /**

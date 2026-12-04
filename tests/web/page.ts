@@ -202,7 +202,6 @@ const loading = import("@swf2es/web").then((web) => {
         : undefined,
     },
     socketProxy: [{ host: "example.test", port: 1234, proxyUrl: "ws://relay.invalid/" }],
-    cache: true,
   });
   return { web, replaced: web.replaceFlash() };
 });

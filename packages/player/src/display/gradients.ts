@@ -13,7 +13,7 @@
 // linear one, its first entry for a radial one, and for a focal one the
 // centre's place seen from the focus. Flash's fixed point drifts a few
 // entries from there across the stage; that drift is not followed.
-import type { GradientStop } from "@swf2es/format";
+import type { ColorTransform, GradientStop } from "@swf2es/format";
 
 /** A ramp's stops in order of use: Flash fills the ramp from each stop to the next, skipping any that go back. */
 export function ramp(stops: readonly GradientStop[], linearRgb: boolean): Uint32Array {
@@ -49,6 +49,68 @@ export function ramp(stops: readonly GradientStop[], linearRgb: boolean): Uint32
   }
 
   return out;
+}
+
+/**
+ * Whether `ct` must be taken into a gradient's stops. Flash transforms a
+ * gradient's stops and spans the ramp between them, where a colour
+ * transform on the GPU takes each pixel of the ramp: the two agree but
+ * where a stop is clamped (`gradient-color-transforms`), or, spanned in
+ * linear light (`linearRgb`), where the colour changes at all, as a ramp
+ * through linear light is no straight line in the colour transformed.
+ */
+export function transformsStops(
+  stops: readonly GradientStop[],
+  linearRgb: boolean,
+  ct: ColorTransform,
+): boolean {
+  if (
+    linearRgb &&
+    (ct.rMul !== 1 || ct.gMul !== 1 || ct.bMul !== 1 || ct.rAdd || ct.gAdd || ct.bAdd)
+  ) {
+    return true;
+  }
+
+  for (let i = 0; i < stops.length; i++) {
+    const c = stops[i].color;
+    if (
+      outOfByte(((c >>> 24) & 0xff) * ct.aMul + ct.aAdd) ||
+      outOfByte(((c >>> 16) & 0xff) * ct.rMul + ct.rAdd) ||
+      outOfByte(((c >>> 8) & 0xff) * ct.gMul + ct.gAdd) ||
+      outOfByte((c & 0xff) * ct.bMul + ct.bAdd)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function outOfByte(v: number): boolean {
+  return v < 0 || v > 255;
+}
+
+/** `stops` each transformed by `ct` on its straight colour, clamped, as Flash spans them. */
+export function transformedStops(
+  stops: readonly GradientStop[],
+  ct: ColorTransform,
+): GradientStop[] {
+  const out: GradientStop[] = [];
+
+  for (let i = 0; i < stops.length; i++) {
+    const c = stops[i].color;
+    const a = toByte(((c >>> 24) & 0xff) * ct.aMul + ct.aAdd);
+    const r = toByte(((c >>> 16) & 0xff) * ct.rMul + ct.rAdd);
+    const g = toByte(((c >>> 8) & 0xff) * ct.gMul + ct.gAdd);
+    const b = toByte((c & 0xff) * ct.bMul + ct.bAdd);
+    out.push({ ratio: stops[i].ratio, color: ((a << 24) | (r << 16) | (g << 8) | b) >>> 0 });
+  }
+
+  return out;
+}
+
+function toByte(v: number): number {
+  return v <= 0 ? 0 : v >= 255 ? 255 : Math.floor(v);
 }
 
 /** Straight ARGB premultiplied, each channel times alpha + 1 over 256. */

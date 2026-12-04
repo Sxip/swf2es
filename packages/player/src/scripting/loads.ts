@@ -4,10 +4,11 @@
 // a URLStream's or a Sound's bytes, and the host's other callbacks, held
 // for the next frame; navigateToURL's and sendToURL's requests; and the
 // LoaderInfo of each, the main SWF's too.
-import { fileAttributes, isAs3, readSwf, type Swf } from "@swf2es/format";
+import { definesImports, fileAttributes, isAs3, readSwf, type Swf } from "@swf2es/format";
 import { avm2 } from "@swf2es/runtime";
 import { Avm1, getUrlNavigate } from "../avm1/avm1.js";
 import type { StageHost } from "../avm1/globals/Stage.js";
+import { Avm1Imports, type Gathered } from "../avm1/imports.js";
 import { BitmapStore } from "../bitmap/bitmap.js";
 import { decodeImageFile, decodeImages, hasUndecoded, imageFormat } from "../bitmap/images.js";
 import { type Container, MovieClip, rootOf, unloads } from "../display/display.js";
@@ -90,6 +91,8 @@ interface Avm1Load {
   movie: AsObject;
   ready: boolean;
   failed: boolean;
+  /** What it imports, gathered as its images decode, which its VM takes as it is made. */
+  imports: Gathered[];
 }
 
 const NO_SOUND_HOSTS: SoundHost[] = [];
@@ -566,15 +569,24 @@ export class Loads {
       movie: this.avm1Movie(library, load.name),
       ready: false,
       failed: false,
+      imports: [],
     };
     this.avm1Loads.push(pending);
-    if (!hasUndecoded(library)) {
+    const imports = definesImports(swf);
+    if (!hasUndecoded(library) && !imports) {
       pending.ready = true;
       return;
     }
 
+    const gathered = imports
+      ? this.avm1Imports(swf, this.loaderInfoOf(load.loader).$loaderURL ?? this.s.url).then(
+          (found) => {
+            pending.imports = found;
+          },
+        )
+      : null;
     this.trackRequest(
-      decodeImages(library, this.s.decodeImage).then(
+      Promise.all([decodeImages(library, this.s.decodeImage), gathered]).then(
         () => {
           pending.ready = true;
         },
@@ -584,6 +596,19 @@ export class Loads {
         },
       ),
     );
+  }
+
+  /**
+   * What an AVM1 SWF a Loader loads imports, at `url`: gathered by a VM's
+   * Avm1Imports of its own, as its clips are its VM's alone, the bytes
+   * read once with AS3's imports.
+   */
+  private avm1Imports(swf: Swf, url: string): Promise<Gathered[]> {
+    if (!definesImports(swf)) {
+      return Promise.resolve([]);
+    }
+
+    return new Avm1Imports((at) => this.s.imports.read(at), this.s.decodeImage).gather(swf, url);
   }
 
   /** An AVM1 SWF's library: its timelines play by themselves, with no AS3 objects but the root's. */
@@ -639,7 +664,7 @@ export class Loads {
       return;
     }
 
-    const end = this.complete(load, swf, library, null, movie);
+    const end = this.complete(load, swf, library, null, movie, pending.imports);
     (movie.$display as MovieClip).fresh = true;
     end();
   }
@@ -1177,8 +1202,11 @@ export class Loads {
     if (!isAs3(swf)) {
       // An AVM1 SWF from a URL: its content comes as an AS3 SWF's does.
       const library = this.avm1Library(swf, load.domain);
-      await decodeImages(library, this.s.decodeImage);
-      return () => this.complete(load, swf, library, null);
+      const [, imports] = await Promise.all([
+        decodeImages(library, this.s.decodeImage),
+        this.avm1Imports(swf, load.url ?? this.ownerUrl(load.loader)),
+      ]);
+      return () => this.complete(load, swf, library, null, null, imports);
     }
 
     const library = readLibrary(swf);
@@ -1189,12 +1217,9 @@ export class Loads {
     // make its symbols, whose bitmaps take the pixels there are then.
     await decodeImages(library, this.s.decodeImage);
     // One from bytes is the SWF's that loaded it (bytesOwner), as far as its own URL goes.
-    const run = await this.s.code.link(
-      swf,
-      load.domain,
-      load.url ?? this.loaderInfoOf(load.loader).$loaderURL ?? this.ownerUrl(load.loader),
-      library,
-    );
+    const url = load.url ?? this.loaderInfoOf(load.loader).$loaderURL ?? this.ownerUrl(load.loader);
+    await this.s.imports.resolve(swf, library, load.domain, url);
+    const run = await this.s.code.link(swf, load.domain, url, library);
     // Bound as soon as linked, as its classes are found in the domain from
     // here: one made before the load completes, as another SWF loaded into
     // the domain completes, is its symbol's. Not a load closed or replaced
@@ -1404,6 +1429,7 @@ export class Loads {
     library: Library,
     run: (() => void) | null,
     made: AsObject | null = null,
+    imports: Gathered[] = [],
   ): () => void {
     const info = this.startContent(load, swf);
 
@@ -1467,6 +1493,7 @@ export class Loads {
         sandboxType: loadedSandbox(s, load.url),
       });
       vm.attach(swf, library, root, load.bytes.length, s.frameRate, this.avm1Stage(), false);
+      vm.installImports(library, imports, root);
       this.avm1Movies.set(root, { vm, first: load.url === null ? swf : null });
       s.avm1Input ??= new LoadedAvm1Input(s);
       s.avm1Input.add(root, vm);

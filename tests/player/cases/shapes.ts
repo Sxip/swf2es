@@ -2039,4 +2039,41 @@ export const shapeCases: PlayerCase[] = [
     tolerance: 16,
     maxOutliers: 900,
   },
+  {
+    // Gradients under colour transforms that clamp a stop, which Flash transforms before it
+    // spans the ramp between them (scripts/GradientColorTransforms.as): fills, a line, cached,
+    // an ancestor's, and alpha masks with their own alpha offsets.
+    name: "gradient-color-transforms",
+    swf: (abc) => bare(abc, 2, "GradientColorTransforms", 565, 185),
+    script: "GradientColorTransforms",
+    frames: 2,
+    capture: [2],
+    tolerance: 4,
+    maxOutliers: 0,
+  },
+  {
+    // One gradient fill under many colour transforms that clamp its stops: ten copies sharing it,
+    // and a still copy beside a tweened one, whose ramps none may be let go of while drawn
+    // (scripts/GradientColorTransformCopies.as).
+    name: "gradient-color-transform-copies",
+    swf: (abc) => bare(abc, 14, "GradientColorTransformCopies", 560, 115),
+    script: "GradientColorTransformCopies",
+    frames: 14,
+    capture: [2, 14],
+    tolerance: 4,
+    maxOutliers: 0,
+  },
+  {
+    // Gradients spanned in linear light under colour transforms, taken into their stops
+    // (scripts/GradientLinearColorTransforms.as). adl's and swf2es's linear-light gradients part
+    // by up to 10 a channel, transformed or not, most likely in where along the ramp a pixel
+    // samples.
+    name: "gradient-linear-color-transforms",
+    swf: (abc) => bare(abc, 2, "GradientLinearColorTransforms", 335, 60),
+    script: "GradientLinearColorTransforms",
+    frames: 2,
+    capture: [2],
+    tolerance: 10,
+    maxOutliers: 0,
+  },
 ];
