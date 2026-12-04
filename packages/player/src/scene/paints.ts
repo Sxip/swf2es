@@ -15,7 +15,14 @@ import {
   type TextureHandle,
   type Textures,
 } from "@swf2es/render";
-import { argbOf, BitmapStore, characterStore, type GpuCopy, rgbaInto } from "../bitmap/bitmap.js";
+import {
+  argbOf,
+  BitmapStore,
+  characterStore,
+  type GpuCopy,
+  LITTLE_ENDIAN,
+  rgbaInto,
+} from "../bitmap/bitmap.js";
 import type { PixelRect } from "../bitmap/pixel-rect.js";
 import { sameColor } from "../display/color.js";
 import { ramp, transformedStops } from "../display/gradients.js";
@@ -104,7 +111,7 @@ export class Paints {
    * latest used last.
    */
   private readonly gradients = new WeakMap<GradientFill, KeptGradient[]>();
-  /** A ramp in ARGB, before it is written into a texture's bytes. */
+  /** A ramp in ARGB, on a big-endian machine (rampInto). */
   private readonly colors = new Uint32Array(RAMP);
 
   /** A store's texture held for draws alone let go of if the store is collected undisposed. */
@@ -346,8 +353,16 @@ export class Paints {
     return handle;
   }
 
-  /** A ramp of `stops` into `bytes`, RGBA. */
+  /**
+   * A ramp of `stops` into `bytes`, RGBA: spanned straight into them as
+   * words where the machine is little-endian, else through ARGB.
+   */
   private rampInto(stops: readonly GradientStop[], linearRgb: boolean, bytes: Uint8Array): void {
+    if (LITTLE_ENDIAN && bytes.byteOffset % 4 === 0) {
+      ramp(stops, linearRgb, new Uint32Array(bytes.buffer, bytes.byteOffset, RAMP), true);
+      return;
+    }
+
     rgbaInto(ramp(stops, linearRgb, this.colors), bytes);
   }
 

@@ -43,10 +43,12 @@ fragment. It is held, drawn and let go of by its id as any texture, so
 the rule above holds for it unchanged; but the lines a frame set are
 uploaded together, and all of them share one of the fill program's
 slots, where a texture each ended a run as they ran out. One let go of
-is filled again rather than deleted for one made anew. In linear RGB,
-sRGB is looked up both ways rather than raised to a power for each
-channel of each entry: the same bytes, a cell of linear light computed
-only where a byte ends in it.
+is filled again rather than deleted for one made anew. A ramp is
+spanned straight into the bytes uploaded, each entry's place between its
+stops from a table of fractions rather than divided out, and in linear
+RGB sRGB is looked up both ways rather than raised to a power: a cell of
+linear light's byte, then each byte whose least light it reaches, the
+same bytes the power gives.
 
 A filtered object is the exception: adl colours the bitmap its filters
 make, the glow and the shadow too, not what they are run on. Its

@@ -7,7 +7,7 @@ import {
   index,
   radialPixels,
   ramp,
-  srgbTable,
+  srgbTables,
   transformedStops,
   transformsStops,
 } from "../../../../packages/player/dist/display/gradients.js";
@@ -229,9 +229,10 @@ test("a ramp spanned with its sRGB looked up is the one each pow gives, entry fo
   }
 });
 
-test("each cell of linear light's sRGB table is the byte pow gives across it, at both its ends", () => {
-  // As toSrgb only rises, a cell's byte at its low end and at the last double below its high
-  // end is its byte throughout: every input the table answers is proved.
+test("linear light's sRGB tables give the byte pow gives, for every light from 0 to 1", () => {
+  // A cell's byte is its low end's; a byte's least light is the first double whose byte it is
+  // and the last below gives one less. As toSrgb only rises, a light's byte is its cell's, then
+  // each whose least it reaches: the pow's, for every input.
   const toSrgb = (l: number) => (l <= 0.0031308 ? 12.92 * l : 1.055 * l ** (1 / 2.4) - 0.055);
   const byte = (l: number) => Math.floor(255 * toSrgb(l));
   const below = (x: number) => {
@@ -239,19 +240,46 @@ test("each cell of linear light's sRGB table is the byte pow gives across it, at
     new BigUint64Array(f.buffer)[0] -= 1n;
     return f[0];
   };
-  const cells = srgbTable();
-  let looked = 0;
-  for (let c = 0; c < cells.length; c++) {
-    if (cells[c] < 0) {
+  const { cells, least } = srgbTables();
+  const size = cells.length - 1;
+  for (let c = 0; c <= size; c++) {
+    assert.equal(cells[c], byte(c / size), `cell ${c}`);
+  }
+
+  assert.equal(least[0], 0);
+  for (let b = 1; b < least.length; b++) {
+    if (least[b] === Number.POSITIVE_INFINITY) {
+      // None gives it: not 1, the most light there is.
+      assert.ok(byte(1) < b, `byte ${b}`);
       continue;
     }
 
-    looked++;
-    const low = c / cells.length;
-    const high = below((c + 1) / cells.length);
-    assert.equal(byte(low), cells[c], `cell ${c} at ${low}`);
-    assert.equal(byte(high), cells[c], `cell ${c} at ${high}`);
+    assert.ok(least[b] > least[b - 1], `byte ${b} after ${b - 1}`);
+    assert.ok(byte(least[b]) >= b, `byte ${b} at ${least[b]}`);
+    assert.ok(byte(below(least[b])) < b, `byte ${b} below ${least[b]}`);
   }
+});
 
-  assert.ok(looked > cells.length * 0.9, `${looked} of ${cells.length} cells looked up`);
+test("a ramp spanned swapped is the ramp with red and blue swapped in each entry", () => {
+  let seed = 3;
+  const random = () => {
+    seed = (seed * 1103515245 + 12345) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let n = 0; n < 500; n++) {
+    const count = 1 + Math.floor(random() * 4);
+    const ratios = Array.from({ length: count }, () => Math.floor(random() * 256)).sort(
+      (a, b) => a - b,
+    );
+    const s = ratios.map((ratio) => ({ ratio, color: Math.floor(random() * 4294967296) >>> 0 }));
+    for (const linear of [false, true]) {
+      const argb = ramp(s, linear);
+      const swapped = ramp(s, linear, new Uint32Array(256), true);
+      for (let i = 0; i < 256; i++) {
+        const c = argb[i];
+        const expected = ((c & 0xff00ff00) | ((c >>> 16) & 0xff) | ((c & 0xff) << 16)) >>> 0;
+        assert.equal(swapped[i], expected, `entry ${i} of ${JSON.stringify(s)}`);
+      }
+    }
+  }
 });
