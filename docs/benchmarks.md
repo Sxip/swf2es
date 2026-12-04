@@ -173,6 +173,12 @@ native calls.
   6000] [seed, 1] [--big]`: random BitmapData draws and copies in every
   blend mode, each pixel compared, for a change to `drawBitmap` or
   `copyPixels` that must draw what it drew before, faster.
+- `node tests/bench/filters.ts [<checkout A> <checkout B>] [runs, 7]
+  [--calls 120] [--size 200] [case...]`: `BitmapData.applyFilter` with an
+  inner glow, a glow, a drop shadow, an inner one and a knocked-out
+  glow on a half-transparent bitmap, in node, each checkout in turn and
+  the order flipped every run, saying whether their pixels are equal:
+  for a change to the render module's filter kernels (`blur.zig`).
 
 ### The compiler and runtime in node
 
