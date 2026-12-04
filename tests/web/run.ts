@@ -920,7 +920,8 @@ window.cacheRun = async () => {
 // Players in the markup alone, as a page that loads the browser build from one tag has them,
 // with no script to configure them: one that opts out of the module cache by its attribute
 // ("off"), or that one and one that does not ("mixed"). attrRun tells, once they play, which
-// have a cache, how often the page opened a database, and the databases it has.
+// have a cache, how often the page opened a database, and the databases it has; a load waits
+// for neither the database's making nor its writes, so the cache's may come later.
 const cacheAttributePage = (players: string) => `<!doctype html>
 <html>
 <head><meta charset="utf-8">
@@ -946,14 +947,18 @@ window.attrRun = async () => {
       cached: !!p.player?.scripting?.moduleCache,
     })),
     opens: window.opens,
-    databases: (await indexedDB.databases()).map((d) => d.name),
+    databases: await databases(),
   };
 };
 
-// What the cache holds: the modules a player wrote, once the page was idle.
+window.databases = async () => (await indexedDB.databases()).map((d) => d.name);
+
+// What the cache holds: the modules a player wrote, once the page was idle; -1 where there is
+// no database yet, which this does not make.
 window.cachedModules = () =>
   new Promise((resolve) => {
     const request = indexedDB.open("swf2es-modules");
+    request.onupgradeneeded = () => request.transaction.abort();
     request.onsuccess = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains("entries")) {
@@ -999,6 +1004,28 @@ const call = async <R>(evaluate: Evaluate, expression: string): Promise<R> => {
   }
 
   return value;
+};
+
+/**
+ * Evaluates `expression` until `done` holds of its value or `ms` have passed, and gives its last
+ * value: for what a page does in its own time, as the module cache makes its database and
+ * writes once the page is idle, which a slow machine puts off for longer.
+ */
+const settled = async <R>(
+  evaluate: Evaluate,
+  expression: string,
+  done: (value: R) => boolean,
+  ms = 30_000,
+): Promise<R> => {
+  const end = Date.now() + ms;
+  for (;;) {
+    const value = await call<R>(evaluate, expression);
+    if (done(value) || Date.now() >= end) {
+      return value;
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
 };
 
 interface Booted {
@@ -1397,7 +1424,10 @@ check(
 );
 
 check("by default, the players keep their modules in IndexedDB", async (evaluate) => {
-  assert.ok((await call<string[]>(evaluate, "databases()")).includes("swf2es-modules"));
+  const names = await settled<string[]>(evaluate, "databases()", (d) =>
+    d.includes("swf2es-modules"),
+  );
+  assert.ok(names.includes("swf2es-modules"), `databases: ${names}`);
 });
 
 check("the element follows its size and the device's pixels", async (evaluate) => {
@@ -4236,14 +4266,12 @@ const uncached = await withPage(
             { id: "on", played: true, cached: true },
           ]);
           assert.equal(r.opens, 1);
-          assert.ok(r.databases.includes("swf2es-modules"), `databases: ${r.databases}`);
+          const names = await settled<string[]>(evaluate, "databases()", (d) =>
+            d.includes("swf2es-modules"),
+          );
+          assert.ok(names.includes("swf2es-modules"), `databases: ${names}`);
           // Written once the page is idle: the libraries' modules at least.
-          let modules = 0;
-          for (let i = 0; i < 100 && modules <= 0; i++) {
-            await new Promise((done) => setTimeout(done, 100));
-            modules = await call<number>(evaluate, "cachedModules()");
-          }
-
+          const modules = await settled<number>(evaluate, "cachedModules()", (n) => n > 0);
           assert.ok(modules > 0, `the cache holds ${modules} modules`);
         },
       ],
