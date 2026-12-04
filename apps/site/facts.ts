@@ -1,5 +1,5 @@
 // What the site is built from, for build.ts and the Astro pages alike: the
-// commit, the avmplus commit, and the files under the MPL and from Ruffle.
+// commit, the release, the avmplus commit, and the files under the MPL and from Ruffle.
 // Each is read once, at build time.
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
@@ -35,6 +35,11 @@ export const sourceUrl = (path: string) =>
   `${SOURCE}${commit === "unknown" ? "main" : commit}/${path}`;
 /** The prefix of a file's URL on GitHub at that commit. */
 export const blob = sourceUrl("");
+
+/** The browser build's release at that commit, which the home page's snippets load. */
+export const version: string = JSON.parse(
+  readFileSync(join(root, "packages/swf2es/package.json"), "utf8"),
+).version;
 
 // The avmplus commit builtin.abc and the translated files come from: the
 // MPL asks that recipients be told where its source form is.

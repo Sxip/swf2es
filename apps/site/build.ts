@@ -133,6 +133,13 @@ copyFileSync(
   join(root, "packages/native/LICENSE.third-party"),
   join(licenses, "native-third-party.txt"),
 );
+// The site's typefaces, Geist and Geist Mono, which the pages serve, each with its notice.
+for (const font of ["geist", "geist-mono"]) {
+  copyFileSync(
+    join(here, `node_modules/@fontsource-variable/${font}/LICENSE`),
+    join(licenses, `${font}-OFL-1.1.txt`),
+  );
+}
 // Ruffle's MIT terms are the MIT licence's, under Ruffle's copyright, as its files give it.
 writeFileSync(
   join(licenses, "ruffle-MIT.txt"),

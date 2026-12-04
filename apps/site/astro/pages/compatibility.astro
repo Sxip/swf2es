@@ -5,22 +5,12 @@
 import { Badge } from "@astrojs/starlight/components";
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
 import { PACKAGE_LEVEL } from "../../compatibility.ts";
-import { base, compatibility, facts, url } from "../site.ts";
+import { base, compatibility, facts, number, percent, url } from "../site.ts";
 
 const { tamarin, corpus, api, groups } = compatibility;
 const { build, blob } = facts;
 const source = (path: string) => `${blob}${path}`;
 
-/** To a tenth, as docs/coverage.md rounds, but never 100% short of complete. */
-const percent = (done: number, of: number) => {
-  if (of === 0) {
-    return "–";
-  }
-
-  const tenths = Math.round((1000 * done) / of);
-  return `${((done < of ? Math.min(tenths, 999) : tenths) / 10).toFixed(1).replace(/\.0$/, "")}%`;
-};
-const number = (n: number) => n.toLocaleString("en-US");
 const bar = (done: number, of: number) => `--done: ${of === 0 ? 0 : (100 * done) / of}%`;
 /** Members a group of unimplemented natives leaves missing, or none once the group is gone. */
 const natives = (group: string) => groups[group]?.natives ?? 0;
