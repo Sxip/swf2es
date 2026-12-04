@@ -107,8 +107,8 @@ first player loads:
 
 The packages are ES modules, so serve them with a bundler or an import map
 for `@swf2es/*` (`tests/player/serve.ts` has one), the renderer's
-`@swf2es/player/scene`, `@swf2es/render/webgl` and
-`@swf2es/context3d/device` among them.
+`@swf2es/player/scene`, `@swf2es/render/webgl`, `@swf2es/render/ramps`
+and `@swf2es/context3d/device` among them.
 
 The element keeps the modules it compiles from a SWF's ActionScript 3, and
 from the libraries it links against, in the page's IndexedDB (a database

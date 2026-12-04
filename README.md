@@ -64,10 +64,10 @@ npm install @swf2es/web
 loads. ActionScript 3 needs no setup: swf2es ships `builtin.abc` (avmplus'
 standard library) and its own playerglobal. The packages are ES modules:
 serve them through a bundler or an import map that also maps
-`@swf2es/player/scene`, `@swf2es/render/webgl`, `@swf2es/context3d/device`
-and `@swf2es/native/render`, which the player loads with itself. The page
-must let it compile WebAssembly (SIMD, and `'wasm-unsafe-eval'` under a
-CSP).
+`@swf2es/player/scene`, `@swf2es/render/webgl`, `@swf2es/render/ramps`,
+`@swf2es/context3d/device` and `@swf2es/native/render`, which the player
+loads with itself. The page must let it compile WebAssembly (SIMD, and
+`'wasm-unsafe-eval'` under a CSP).
 
 Without a bundler, load the browser build from a CDN instead, one tag
 that defines the element (CSP, isolation and self-hosting in

@@ -46,6 +46,7 @@ export const importMap = {
     "@swf2es/context3d/device": "/context3d-backend/device/index.js",
     "@swf2es/context3d/webgl": "/context3d-backend/webgl/index.js",
     "@swf2es/render": "/render/index.js",
+    "@swf2es/render/ramps": "/render/ramps.js",
     "@swf2es/render/webgl": "/render/webgl/index.js",
     "@swf2es/runtime": "/runtime/index.js",
     "@swf2es/player": "/player/index.js",

@@ -24,7 +24,7 @@ import {
   RAMP_STOPS,
   rampOf,
   TO_LINEAR,
-} from "@swf2es/render";
+} from "@swf2es/render/ramps";
 
 /**
  * A ramp's 256 entries, premultiplied ARGB, of `stops` (at most RAMP_STOPS,
