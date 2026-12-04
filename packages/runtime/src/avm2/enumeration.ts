@@ -5,7 +5,7 @@
 // moving the others.
 
 import type { AsObject, Value } from "./descriptors.js";
-import { DictionaryKeys } from "./dictionary-keys.js";
+import { DictionaryKeys, NAMED } from "./dictionary-keys.js";
 import { type DynamicProperties, GONE, type Walk } from "./dynamic-properties.js";
 import { Namespace } from "./names.js";
 import { FloatVector } from "./natives/float-vector.js";
@@ -124,15 +124,28 @@ function unslotted(index: number): string | number {
  * does (`plain`) and it is still there; else `missing`.
  */
 export function sparseElement(o: AsObject, index: number, plain: boolean, missing: Value): Value {
-  const element = -index - 1;
-  if (plain) {
-    const value = o.$a[element];
-    if (value !== undefined || element in o.$a) {
-      return value;
-    }
+  return plain ? scatteredElement(o.$a, -index - 1, missing) : missing;
+}
+
+/**
+ * Element `element` of `a`, an Array a for-in walks that the engine holds
+ * as a dictionary (see scattered), or `missing` for a hole: read here,
+ * apart from where every other Array's are.
+ */
+export function scatteredElement(a: Value[], element: number, missing: Value): Value {
+  const value = a[element];
+  return value !== undefined || element in a ? value : missing;
+}
+
+/** The value of `o`'s dynamic property `name`, or `missing` without one. */
+function dynamicValue(o: AsObject, name: string, missing: Value): Value {
+  const d: DynamicProperties | null | undefined = o.$d;
+  if (!d) {
+    return missing;
   }
 
-  return missing;
+  const value = d.get(name);
+  return value !== undefined || d.has(name) ? value : missing;
 }
 
 /** The name of the element at a for-in's index, as a property's. */
@@ -167,7 +180,7 @@ export function nextIndex(
     // after is a hole nearly every time.
     if (
       a !== undefined &&
-      lastStep.hidden === undefined &&
+      lastStep.quick !== undefined &&
       index < a.length &&
       o !== sparseOwner &&
       index in a
@@ -182,6 +195,7 @@ export function nextIndex(
     if (a !== undefined) {
       // Not the keys of a Dictionary whose for-in was left off.
       lastStep.keys = null;
+      lastStep.scattered = scattered(a);
     }
   }
 
@@ -197,6 +211,7 @@ export function nextIndex(
     if (!known) {
       lastStep.hidden = o.$dontEnum;
       lastStep.traits = o.$traits;
+      lastStep.quick = lastStep.hidden === undefined && !lastStep.scattered ? a : undefined;
     }
   }
 
@@ -252,10 +267,23 @@ const lastStep: {
   keys: DictionaryKeys | null;
   /** The slots of the names it went through, past any elements: the object's, as they never change. */
   walk: Walk | null;
+  /**
+   * Whether its elements are an Array the engine holds as a dictionary (see
+   * scattered); of an object without elements, whatever it was before.
+   */
+  scattered: boolean;
+  /**
+   * Its elements, if a step may give the one right after the last by
+   * looking at that alone: none of its names hidden, and not held as a
+   * dictionary.
+   */
+  quick: Value[] | FloatVector | undefined;
 } = {
   o: null,
   index: 0,
   elements: undefined,
+  scattered: false,
+  quick: undefined,
   hidden: undefined,
   traits: undefined,
   keys: null,
@@ -306,6 +334,7 @@ export function ownHidden(o: AsObject): Set<string> | undefined {
 function letGo(): void {
   lastStep.o = null;
   lastStep.elements = undefined;
+  lastStep.quick = undefined;
   lastStep.hidden = undefined;
   lastStep.traits = undefined;
   lastStep.keys = null;
@@ -318,6 +347,55 @@ function letGo(): void {
  */
 export function continues(o: Value, index: number): boolean {
   return o === lastStep.o && index === lastStep.index;
+}
+
+/**
+ * The value at `index` of the step a for-in took over `o`, if it goes on
+ * from the last: an Array's element that is there, `plain` the traits of
+ * an Array, a Dictionary's key's value, or the value of a dynamic property
+ * of an object without elements; else `missing`. What nearly every value
+ * a for each reads, with one look at the step.
+ */
+export function stepValue(o: AsObject, index: number, plain: Traits | null, missing: Value): Value {
+  if (o !== lastStep.o || index !== lastStep.index) {
+    return missing;
+  }
+
+  const a = lastStep.elements as Value[] | undefined;
+  if (a === undefined) {
+    const keys = lastStep.keys;
+    let name: string | undefined;
+    if (keys !== null) {
+      const value = keys.valueAt(index);
+      if (value !== NAMED) {
+        return value;
+      }
+
+      name = keys.nameAt(index) as string;
+    } else {
+      name = lastStep.walk?.slots[index - 1] as string | undefined;
+    }
+
+    return name === undefined ? missing : dynamicValue(o, name, missing);
+  }
+
+  if (lastStep.traits !== plain || index > a.length) {
+    return missing;
+  }
+
+  // A step by a sparse Array's indices (see stepBy).
+  if (index < 0) {
+    return scatteredElement(a, -index - 1, missing);
+  }
+
+  const element = index - 1;
+  if (lastStep.scattered) {
+    return scatteredElement(a, element, missing);
+  }
+
+  // A hole reads undefined too: only then is `in` asked.
+  const value = a[element];
+  return value !== undefined || element in a ? value : missing;
 }
 
 /** The elements of `o` at a for-in's index, whose length is where those end and its other names start. */
@@ -387,7 +465,8 @@ function nextElement(
     return from < length ? from + 1 : 0;
   }
 
-  if (enumerable(o, a, from)) {
+  const apart = lastStep.scattered;
+  if (apart ? scatteredEnumerable(o, a, from) : enumerable(o, a, from)) {
     return from + 1;
   }
 
@@ -407,17 +486,34 @@ function nextElement(
 
   // From the hole at `from`, up to HOLE_SCAN_LIMIT of them one by one.
   const scanned = Math.min(length, from + HOLE_SCAN_LIMIT);
-  for (let i = from + 1; i < scanned; i++) {
+  const found = apart ? scanScattered(o, a, from + 1, scanned) : scan(o, a, from + 1, scanned);
+  if (found !== 0 || scanned === length) {
+    return found;
+  }
+
+  return stepBy(o, a, takeSparse(enumerating, o, a, e), scanned);
+}
+
+/** One more than the first element of `o` from `from` to before `to`, or 0 without one. */
+function scan(o: AsObject, a: Value[], from: number, to: number): number {
+  for (let i = from; i < to; i++) {
     if (enumerable(o, a, i)) {
       return i + 1;
     }
   }
 
-  if (scanned === length) {
-    return 0;
+  return 0;
+}
+
+/** As scan, over elements the engine holds as a dictionary (see scattered). */
+function scanScattered(o: AsObject, a: Value[], from: number, to: number): number {
+  for (let i = from; i < to; i++) {
+    if (scatteredEnumerable(o, a, i)) {
+      return i + 1;
+    }
   }
 
-  return stepBy(o, a, takeSparse(enumerating, o, a, e), scanned);
+  return 0;
 }
 
 /** Take the indices of sparse Array `o` for the for-in over it, which `e` keeps things for, if any. */
@@ -538,9 +634,10 @@ function nextSparse(o: AsObject, a: Value[], sparse: SparseIndices, from: number
   }
 
   let j = sparse.given === from - 1 ? sparse.at + 1 : firstAtOrAfter(sparse.indices, from);
+  const apart = lastStep.scattered;
   while (j < sparse.indices.length) {
     const i = sparse.indices[j];
-    if (enumerable(o, a, i)) {
+    if (apart ? scatteredEnumerable(o, a, i) : enumerable(o, a, i)) {
       sparse.at = j;
       sparse.given = i;
       sparse.sinceTaken++;
@@ -563,6 +660,48 @@ function nextSparse(o: AsObject, a: Value[], sparse: SparseIndices, from: number
 function enumerable(o: AsObject, a: Value[], i: number): boolean {
   const hidden = hiddenOf(o);
   return i in a && (hidden === undefined || !hidden.has(String(i)));
+}
+
+/** As enumerable, over elements the engine holds as a dictionary (see scattered). */
+function scatteredEnumerable(o: AsObject, a: Value[], i: number): boolean {
+  const hidden = hiddenOf(o);
+  return i in a && (hidden === undefined || !hidden.has(String(i)));
+}
+
+/** An Array no longer than this is held as a dictionary by the engine only after odd writes (see scattered). */
+const SCATTERED_LENGTH = 1024;
+
+/** How many of an Array's first indices scattered looks through for a run of HOLE_SCAN_LIMIT holes. */
+const SCATTERED_PROBE = 2 * HOLE_SCAN_LIMIT + 1;
+
+/**
+ * Whether `a` looks like an Array the engine holds as a dictionary, as it
+ * holds one written past a gap of a thousand or so: longer than that, with
+ * a run of HOLE_SCAN_LIMIT holes among its first indices. Its elements are
+ * then looked up apart (scatteredEnumerable, scatteredElement): once the
+ * engine has seen such an Array at one place in the code, its lookups
+ * there go a slow way for every Array, five times slower, for good. Which
+ * way an Array goes changes no result: one that looks otherwise than it
+ * is costs time, no more.
+ */
+function scattered(a: Value[] | FloatVector): boolean {
+  if (a.length <= SCATTERED_LENGTH || a instanceof FloatVector) {
+    return false;
+  }
+
+  let run = 0;
+  for (let i = 0; i < SCATTERED_PROBE; i++) {
+    if (i in a) {
+      run = 0;
+      if (SCATTERED_PROBE - i - 1 < HOLE_SCAN_LIMIT) {
+        return false;
+      }
+    } else if (++run === HOLE_SCAN_LIMIT) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 /**
