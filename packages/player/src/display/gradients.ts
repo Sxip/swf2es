@@ -1,7 +1,7 @@
 // Gradients as Flash draws them, fitted to adl pixel by pixel: a ramp of
 // 256 colours spanned between the stops in Flash's integers, which
-// @swf2es/render's ramps.ts builds from a record of them (rampRecord,
-// ramp). A pixel takes a linear gradient's entry
+// @swf2es/render's ramps.ts builds from a record of them, on the GPU and
+// the CPU alike (rampRecord, ramp). A pixel takes a linear gradient's entry
 // floor(256 * t), t its place along the gradient at the pixel's top left
 // corner, not its centre: x across the gradient square for a linear one,
 // the distance out from the focal point to the circle for a radial one,
@@ -48,10 +48,11 @@ const RECORD = new Uint8Array(RAMP_BYTES);
 
 /**
  * The record of a ramp of `stops` into `record` (@swf2es/render's ramps.ts),
- * each stop's colour transformed by `ct` first as transformedStops does,
- * unless null, and its colour channels taken into 8-bit linear light for
- * `linearRgb`; no stops, one black. Nothing is made: a gradient under a
- * colour transform that changes every frame writes its record in place.
+ * each stop's straight colour transformed by `ct` first and clamped, as
+ * Flash spans them, unless null, and its colour channels taken into 8-bit
+ * linear light for `linearRgb`; no stops, one black. Nothing is made: a
+ * gradient under a colour transform that changes every frame writes its
+ * record in place.
  */
 export function rampRecord(
   record: Uint8Array,
@@ -130,25 +131,6 @@ export function transformsStops(
 
 function outOfByte(v: number): boolean {
   return v < 0 || v > 255;
-}
-
-/** `stops` each transformed by `ct` on its straight colour, clamped, as Flash spans them. */
-export function transformedStops(
-  stops: readonly GradientStop[],
-  ct: ColorTransform,
-): GradientStop[] {
-  const out: GradientStop[] = [];
-
-  for (let i = 0; i < stops.length; i++) {
-    const c = stops[i].color;
-    const a = toByte(((c >>> 24) & 0xff) * ct.aMul + ct.aAdd);
-    const r = toByte(((c >>> 16) & 0xff) * ct.rMul + ct.rAdd);
-    const g = toByte(((c >>> 8) & 0xff) * ct.gMul + ct.gAdd);
-    const b = toByte((c & 0xff) * ct.bMul + ct.bAdd);
-    out.push({ ratio: stops[i].ratio, color: ((a << 24) | (r << 16) | (g << 8) | b) >>> 0 });
-  }
-
-  return out;
 }
 
 function toByte(v: number): number {

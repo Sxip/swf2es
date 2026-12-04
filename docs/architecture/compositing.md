@@ -43,12 +43,19 @@ fragment. It is held, drawn and let go of by its id as any texture, so
 the rule above holds for it unchanged; but the lines a frame set are
 uploaded together, and all of them share one of the fill program's
 slots, where a texture each ended a run as they ran out. One let go of
-is filled again rather than deleted for one made anew. A ramp is
-spanned straight into the bytes uploaded, each entry's place between its
-stops from a table of fractions rather than divided out, and in linear
-RGB sRGB is looked up both ways rather than raised to a power: a cell of
-linear light's byte, then each byte whose least light it reaches, the
-same bytes the power gives.
+is filled again rather than deleted for one made anew. A ramp is not
+spanned in script at all: its line is given a record of its stops
+(`Textures.addRamp`), 128 bytes, and the backend builds the lines a frame
+set from their records in one instanced draw into the lines' texture
+(`webgl/ramps.ts`), a quad for each run of lines one after another, not
+for each line, which SwiftShader is slow at drawing a quad each; each
+fragment is an entry worked out in the integers
+the CPU's `rampOf` uses, so that a line built is the bytes a ramp
+spanned in script would be. A frame that sets fewer than 16, as most
+do, has them spanned by `rampOf` into the lines' bytes instead, uploaded
+with the other lines, so that it draws nothing more for them; and a ramp
+of a texture of its own, where the lines are all taken, is spanned on
+the CPU too.
 
 A filtered object is the exception: adl colours the bitmap its filters
 make, the glow and the shadow too, not what they are run on. Its
