@@ -20,7 +20,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { benchmarks } from "../../apps/site/benchmarks.ts";
-import { readGuide } from "../../apps/site/guide.ts";
+import { fenced, readGuide } from "../../apps/site/guide.ts";
 import { cases } from "../player/cases.ts";
 import { withPage } from "../player/chrome.ts";
 import { compileScripts } from "../player/scripts.ts";
@@ -1483,6 +1483,18 @@ async function check(): Promise<void> {
               );
             }
             assert.equal(whole.text.split("\n---\n").length, guide.length);
+            // Each page's sections under its # title, from ## down, no level skipped.
+            const wholeLines = whole.text.split("\n");
+            const inCode = fenced(wholeLines);
+            let level = 0;
+            for (const [i, line] of wholeLines.entries()) {
+              const marks = inCode[i] ? null : /^(#{1,6}) /.exec(line);
+              if (marks) {
+                const next = marks[1].length;
+                assert.ok(next === 1 || next <= level + 1, `"${line}" skips a level`);
+                level = next;
+              }
+            }
 
             // Every link of both, the site's at this server and with their headings there.
             const links = [

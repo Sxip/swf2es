@@ -35,7 +35,12 @@ export function summary(markdown: string): string {
   let afterCode = false;
 
   for (const [i, line] of lines.entries()) {
-    const prose = !code[i] && /^[^\s#>|<-]/.test(line) && !/^(\d+\.|\*)\s/.test(line);
+    // Not a list item (1., *, +) nor a link's reference definition ([label]: url).
+    const prose =
+      !code[i] &&
+      /^[^\s#>|<-]/.test(line) &&
+      !/^(\d+\.|\*|\+)\s/.test(line) &&
+      !/^\[[^\]]+\]:/.test(line);
     if (prose) {
       if (current.length === 0) {
         paragraphs.push({ lines: current, goesOn: afterCode && /^[a-z]/.test(line) });
@@ -59,7 +64,13 @@ export function summary(markdown: string): string {
   // One that goes on from the command above it ("writes TypeScript declarations…") starts its
   // sentence here.
   const text = first.goesOn ? plain.charAt(0).toUpperCase() + plain.slice(1) : plain;
-  const sentence = (/^.*?[.!?:](?=\s|$)/.exec(text)?.[0] ?? text).replace(/:$/, ".");
+  // "e.g." and "i.e." end no sentence: they are held aside while it is cut.
+  const held = text.replace(/\b(?:e\.g|i\.e)\./g, (abbreviation) =>
+    abbreviation.replaceAll(".", "\u0000"),
+  );
+  const sentence = (/^.*?[.!?:](?=\s|$)/.exec(held)?.[0] ?? held)
+    .replace(/:$/, ".")
+    .replaceAll("\u0000", ".");
   if (sentence.length <= 200) {
     return sentence;
   }
@@ -130,6 +141,26 @@ export function fenced(lines: string[]): boolean[] {
 function heading(line: string): [number, string] | null {
   const match = /^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/.exec(line);
   return match ? [match[1].length, match[2]] : null;
+}
+
+/** `markdown` with its headings outside code moved up or down together, its highest at `top`. */
+export function topHeading(markdown: string, top: number): string {
+  const lines = markdown.split("\n");
+  const code = fenced(lines);
+  const levels = lines.map((line, i) => (code[i] ? null : heading(line)?.[0]) ?? null);
+  const highest = Math.min(...levels.filter((level) => level !== null));
+  if (!Number.isFinite(highest)) {
+    return markdown;
+  }
+
+  return lines
+    .map((line, i) => {
+      const level = levels[i];
+      return level === null
+        ? line
+        : line.replace(/^( {0,3})#+/, `$1${"#".repeat(Math.min(6, level - highest + top))}`);
+    })
+    .join("\n");
 }
 
 /**

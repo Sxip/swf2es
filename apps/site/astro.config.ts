@@ -22,7 +22,7 @@ import {
   ruffleFiles,
   version,
 } from "./facts.ts";
-import { readGuide, rewriteLinks } from "./guide.ts";
+import { readGuide, rewriteLinks, topHeading } from "./guide.ts";
 
 /** A module the pages import as `id`, which exports `value` as JSON made at build time. */
 function virtual(id: string, value: unknown) {
@@ -73,8 +73,12 @@ const llms = virtual("virtual:swf2es/guide", {
     id,
     title,
     summary,
-    // A heading of the same page too.
-    body: rewriteLinks(body, (to) => (to.startsWith("#") ? `${SITE}${id}/${to}` : to)),
+    // Its links whole, to a heading of the same page too, and its headings under its title:
+    // # the page's, ## its sections', as one file of pages has them.
+    body: topHeading(
+      rewriteLinks(body, (to) => (to.startsWith("#") ? `${SITE}${id}/${to}` : to)),
+      2,
+    ),
   })),
 });
 
