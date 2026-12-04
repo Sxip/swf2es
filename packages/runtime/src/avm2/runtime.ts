@@ -205,6 +205,20 @@ function isScriptObject(v: Value): boolean {
 /** The name avmplus' getUintProperty looks a number up by: public, at every version. */
 const ELEMENT_NAME = new Multiname(CONSTANT_MultinameL, [publicNs], [255], null, false);
 
+/** Whether prototype `p` has `name` of its own, as protoOwn finds it, with one lookup. */
+function protoHas(p: AsObject, name: string): boolean {
+  const a: Value[] | undefined = p.$a;
+  if (a !== undefined) {
+    const i = arrayIndex(name);
+    if (i >= 0) {
+      return i in a;
+    }
+  }
+
+  const d: Map<string, Value> | null | undefined = p.$d;
+  return d ? d.has(name) : false;
+}
+
 function dynamicValue(o: AsObject, name: string): Value {
   const d: Map<string, Value> | null | undefined = o.$d;
   if (!d) {
@@ -730,6 +744,7 @@ export class Runtime {
       script.state = 2;
       if (script === this.toplevel) {
         this.arrayConversion.noteConversions();
+        this.noteObjectToString();
       }
     }
 
@@ -1129,6 +1144,22 @@ export class Runtime {
 
   /** What Number(array) runs unless a script replaced it. */
   private readonly arrayConversion = new ArrayConversion();
+
+  /**
+   * Object.prototype.toString as the script defining Object leaves it,
+   * before any other script runs, or NOT_FOUND: what builtinObjectString
+   * looks for.
+   */
+  private objectToString: Value = NOT_FOUND;
+
+  /** Notes Object.prototype.toString, once the script defining Object has set it. */
+  private noteObjectToString(): void {
+    const prototype: AsObject | undefined = this.objectTraits.cls?.$prototype;
+    const f = prototype?.$d?.get("toString");
+    if (f?.$f) {
+      this.objectToString = f;
+    }
+  }
 
   /** The builtin Array class's instance traits, once its static initializer has run. */
   private arrayTraits: Traits | null = null;
@@ -1952,14 +1983,59 @@ export class Runtime {
       return this.hasProperty(o, publicQname(this.nameString(key), this.userVersions));
     }
 
-    const name = this.toString(key);
+    const name = this.builtinObjectString(key) ?? this.toString(key);
     for (let p = this.protoOf(o); p; p = p.$p) {
-      if (this.protoOwn(p, name) !== NOT_FOUND) {
+      if (protoHas(p, name)) {
         return true;
       }
     }
 
     return false;
+  }
+
+  /** Whether `traits`, `o`'s, bind `mn`, which fills its cache for `o` as callProperty does. */
+  private binds(o: AsObject, traits: Traits, mn: Multiname): boolean {
+    const b = traits.find(mn);
+    this.fill(o, traits, b, mn);
+    return b !== 0;
+  }
+
+  /**
+   * What `key` converts to a string as, if that is Object.prototype's
+   * builtin toString's "[object Name]": no binding, no dynamic property of
+   * its own and none of a prototype before the builtin's gives it another
+   * toString, which no script has replaced. That function, called, does
+   * nothing but give this. Null for any other key, whose toString is called.
+   */
+  private builtinObjectString(key: AsObject): string | null {
+    const f = this.objectToString;
+    const traits: Traits | undefined = key.$traits;
+    if (
+      f === NOT_FOUND ||
+      traits === undefined ||
+      traits.properties !== null ||
+      key.$it !== undefined ||
+      key.$f !== undefined ||
+      key.$d?.has("toString")
+    ) {
+      return null;
+    }
+
+    // No binding of its own, as callProperty finds one, by its cache.
+    const mn = this.stringPrimitiveOrder[0];
+    const e = cached(traits, mn);
+    if (e !== null ? e.kind !== IC_Dynamic : this.binds(key, traits, mn)) {
+      return null;
+    }
+
+    for (let p: AsObject | null = key.$p; p; p = p.$p) {
+      const v = this.protoOwn(p, "toString");
+      if (v !== NOT_FOUND) {
+        return v === f ? traits.instanceString() : null;
+      }
+    }
+
+    return null;
   }
 
   /**
