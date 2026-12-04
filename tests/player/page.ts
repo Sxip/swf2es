@@ -1253,17 +1253,18 @@ function installCensus(view: RenderView): Census {
   // vertex array or another.
   let program = gl.getParameter(gl.CURRENT_PROGRAM) as unknown;
   let vertexArray = gl.getParameter(gl.VERTEX_ARRAY_BINDING) as unknown;
-  // The fill programs, plain and radial (webgl/draws.ts, FillProgram), which draw fills alike, and
-  // the blend programs (BlendProgram), plain and radial, which draw one blended straight.
-  const fillProgram = (name: string) =>
+  // The program of Draws' field `name` (webgl/draws.ts): the fill programs, plain and radial
+  // (FillProgram), which draw fills alike, and the blend programs, plain and radial (BlendProgram),
+  // which draw one blended straight.
+  const programOf = (name: string) =>
     (draws[name] as { program: unknown } | null)?.program ?? Number.NaN;
   const path = (by: number) => {
     const key =
-      program === fillProgram("plain") || program === fillProgram("radial")
+      program === programOf("plain") || program === programOf("radial")
         ? vertexArray === batches.vertexArray
           ? "path.merged"
           : "path.single"
-        : program === fillProgram("blend") || program === fillProgram("radialBlend")
+        : program === programOf("blend") || program === programOf("radialBlend")
           ? "path.blended"
           : program === draws.mesh
             ? "path.mesh"

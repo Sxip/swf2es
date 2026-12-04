@@ -348,8 +348,12 @@ export class Draws {
     this.glyphTable = -1;
   }
 
-  /** Fill program `program` linked, in use: its samplers told their units, its uniforms found. */
-  /** A blend program of `program`, its samplers told their units. */
+  /**
+   * Blend program `program` linked, made the current program: its samplers
+   * told their units, its uniforms found. The radial one is so made as it is
+   * first drawn with, which changes the current program in the middle of
+   * drawBlended, before drawBlended makes it current itself.
+   */
   private blendProgram(program: WebGLProgram): BlendProgram {
     const gl = this.gl;
     this.state.useProgram(program);
@@ -386,6 +390,7 @@ export class Draws {
     return this.radialBlend;
   }
 
+  /** Fill program `program` linked, in use: its samplers told their units, its uniforms found. */
   private fillProgram(program: WebGLProgram): FillProgram {
     const gl = this.gl;
     this.state.useProgram(program);
