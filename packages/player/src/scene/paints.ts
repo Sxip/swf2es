@@ -1,10 +1,10 @@
 // The textures a shape's paints sample (RenderView): a bitmap store's
-// pixels, uploaded again as they change, and a gradient's ramp or radial
-// texture, kept by the region it covers. A store's texture is also its GPU
+// pixels, uploaded again as they change, and a gradient's ramp, kept by the
+// colour transform taken into its stops. A store's texture is also its GPU
 // copy (GpuCopy), which BitmapData.draw draws into on the GPU (RenderView's
 // drawInto): it then holds the store's pixels alone, is shown as it is and
 // never let go of for being idle, till a script reads the pixels back.
-import type { ColorTransform } from "@swf2es/format";
+import type { ColorTransform, GradientStop } from "@swf2es/format";
 import {
   CLAMP,
   IDLE_FRAMES,
@@ -15,19 +15,20 @@ import {
   type TextureHandle,
   type Textures,
 } from "@swf2es/render";
-import { argbOf, BitmapStore, characterStore, type GpuCopy, rgbaInto } from "../bitmap/bitmap.js";
+import {
+  argbOf,
+  BitmapStore,
+  characterStore,
+  type GpuCopy,
+  LITTLE_ENDIAN,
+  rgbaInto,
+} from "../bitmap/bitmap.js";
 import type { PixelRect } from "../bitmap/pixel-rect.js";
 import { sameColor } from "../display/color.js";
-import {
-  type Region as Area,
-  NO_ENTRY,
-  radialIndices,
-  ramp,
-  transformedStops,
-} from "../display/gradients.js";
+import { ramp, transformedStops } from "../display/gradients.js";
 import type { GradientFill } from "../display/shapes.js";
-import { moveLast, same } from "../display/value-lists.js";
-import { type BitmapSampling, type PartPaint, radialTexels } from "./shapes.js";
+import { moveLast } from "../display/value-lists.js";
+import type { BitmapSampling, PartPaint } from "./shapes.js";
 
 /**
  * How many frames a gradient's texture may go undrawn: a morph tweening a
@@ -36,27 +37,16 @@ import { type BitmapSampling, type PartPaint, radialTexels } from "./shapes.js";
  */
 export const GRADIENT_IDLE_FRAMES = 30;
 
-/**
- * Regions, and colour transforms taken into its stops, a gradient's textures
- * are kept for, as a shape that changes draws it over them.
- */
-const GRADIENT_REGIONS = 8;
+/** Entries a gradient's ramp has: a line texture's texels (Textures.addLine). */
+const RAMP = 256;
 
-/** A gradient's texture, kept by the region it covers and the colour taken into its stops. */
+/** Colour transforms taken into its stops a gradient's ramps are kept for. */
+const GRADIENT_RAMPS = 8;
+
+/** A gradient's ramp, kept by the colour taken into its stops. */
 interface KeptGradient {
-  region: Area | null;
   ct: ColorTransform | null;
   handle: TextureHandle;
-  /** The texture's size: 256 by 1 for a ramp. */
-  width: number;
-  height: number;
-  /**
-   * A radial one's ramp entries (radialIndices) where a colour is taken
-   * into its stops, which its region's textures under other colours share.
-   */
-  indices: Uint16Array | null;
-  /** Whether it is a line texture (Textures.addLine). */
-  line: boolean;
 }
 
 /** A texture made of pixels that change: a store's, kept as of its version. */
@@ -117,14 +107,17 @@ class StoreCopy implements GpuCopy {
 export class Paints {
   private readonly stores = new WeakMap<BitmapStore, Kept>();
   /**
-   * Each gradient's textures, by the region a radial one covers (null for a linear one) and the
-   * colour transform taken into its stops (null for none), the latest used last.
+   * Each gradient's ramps, by the colour transform taken into its stops (null for none), the
+   * latest used last.
    */
   private readonly gradients = new WeakMap<GradientFill, KeptGradient[]>();
-  /** The ramp a gradient's texture is made of, and it in RGBA, one entry past it clear. */
-  private readonly colors = new Uint32Array(256);
-  private readonly rampBytes = new Uint8Array((NO_ENTRY + 1) * 4);
-  private readonly rampWords = new Uint32Array(this.rampBytes.buffer);
+  /** A ramp in ARGB, on a big-endian machine (rampInto). */
+  private readonly colors = new Uint32Array(RAMP);
+  /**
+   * Each ramp's bytes as words (rampInto), by the bytes: Textures lends the
+   * same ones again once uploaded, so a ramp made each frame makes no view.
+   */
+  private readonly words = new WeakMap<Uint8Array, Uint32Array>();
 
   /** A store's texture held for draws alone let go of if the store is collected undisposed. */
   private readonly collected = new FinalizationRegistry<TextureHandle>((handle) => {
@@ -155,7 +148,7 @@ export class Paints {
       return store && !store.disposed ? this.storeTexture(store) : null;
     }
 
-    return this.gradientTexture(paint, part.region, stopColor);
+    return this.gradientTexture(paint, stopColor);
   }
 
   /**
@@ -306,38 +299,24 @@ export class Paints {
   }
 
   /**
-   * A gradient's texture: a linear one's ramp of 256 colours, a radial one
-   * computed over its region, a texel a pixel up to 512 a side
-   * (display/gradients.ts); its stops transformed by `ct` first, unless null.
-   * A linear one's under a colour is a line texture (Textures.addLine),
-   * which instances under many colours share a slot of the fill program in.
+   * A gradient's ramp of 256 colours (display/gradients.ts), its stops
+   * transformed by `ct` first, unless null: a line texture
+   * (Textures.addLine), which every gradient's share a slot of the fill
+   * program in, linear and radial, as a radial one's place is found for
+   * each fragment (programs.ts, radialPlace); a texture of its own where
+   * the lines are all taken.
    */
-  private gradientTexture(
-    fill: GradientFill,
-    region: Area | null,
-    ct: ColorTransform | null,
-  ): TextureHandle {
+  private gradientTexture(fill: GradientFill, ct: ColorTransform | null): TextureHandle {
     let made = this.gradients.get(fill);
     if (!made) {
       made = [];
       this.gradients.set(fill, made);
     }
 
-    // By its region's numbers, the latest used first: a fill is drawn over one region, or a few
-    // as its shape changes.
+    // The latest used first: a fill drawn under a few colours keeps a ramp for each.
     let known: KeptGradient | null = null;
     for (let i = made.length - 1; i >= 0; i--) {
-      const r = made[i].region;
-      if (
-        (r === region ||
-          (r &&
-            region &&
-            same(r.x, region.x) &&
-            same(r.y, region.y) &&
-            same(r.width, region.width) &&
-            same(r.height, region.height))) &&
-        sameColor(made[i].ct, ct)
-      ) {
+      if (sameColor(made[i].ct, ct)) {
         known = i === made.length - 1 ? made[i] : moveLast(made, i);
         break;
       }
@@ -347,67 +326,55 @@ export class Paints {
       return known.handle;
     }
 
-    const colors = ramp(
-      ct ? transformedStops(fill.stops, ct) : fill.stops,
-      fill.linearRgb,
-      this.colors,
-    );
-    const radial = fill.radial ? region : null;
-    const width = radial ? radialTexels(radial.width) : colors.length;
-    const height = radial ? radialTexels(radial.height) : 1;
-    const line = ct !== null && !radial;
-    // A texture of its kind let go of as makeRoom would let it go, filled again rather than
-    // removed for one made anew: instances whose colours change every frame make as many each
-    // frame, which a texture made and deleted for each cost the GPU far more than its texels.
-    // Refilled without makeRoom, a list past GRADIENT_REGIONS, as a frame of many instances
-    // leaves it, keeps its length till its textures go idle (GRADIENT_IDLE_FRAMES).
-    const reused = known ? null : this.reusable(made, width, height, line);
-    const bytes = this.textures.bytes(width * height * 4, reused ? reused.handle.id : -1);
-    let indices: Uint16Array | null = null;
-    if (radial) {
-      indices = ct ? this.sharedIndices(made, radial) : null;
-      indices ??= radialIndices(fill.matrix, fill.focal, fill.spread, radial, width, height);
-      this.radialInto(bytes, indices, colors);
-    } else {
-      rgbaInto(colors, bytes);
-    }
-
-    const kept = ct ? indices : null;
+    // A ramp let go of as makeRoom would let it go, filled again rather than removed for one made
+    // anew: instances whose colours change every frame make as many each frame. Refilled without
+    // makeRoom, a list past GRADIENT_RAMPS, as a frame of many instances leaves it, keeps its
+    // length till its ramps go idle (GRADIENT_IDLE_FRAMES).
+    const reused = known ? null : this.reusable(made);
+    const bytes = this.textures.bytes(RAMP * 4, reused ? reused.handle.id : -1);
+    this.rampInto(ct ? transformedStops(fill.stops, ct) : fill.stops, fill.linearRgb, bytes);
     if (reused) {
       const id = reused.handle.id;
-      this.textures.refill(id, width, height, bytes, GRADIENT_IDLE_FRAMES);
+      this.textures.refill(id, RAMP, 1, bytes, GRADIENT_IDLE_FRAMES);
       // Named now, so that no draw later in the frame takes it as well.
       this.textures.use(id);
-      reused.region = region && { ...region };
       reused.ct = ct && { ...ct };
-      reused.indices = kept;
       moveLast(made, made.indexOf(reused));
       return reused.handle;
     }
 
-    // A line where there is one left, else a texture of its own.
-    const lineHandle = line ? this.textures.addLine(bytes, GRADIENT_IDLE_FRAMES) : null;
-    const handle = lineHandle ?? this.textures.add(width, height, bytes, GRADIENT_IDLE_FRAMES);
-    // Its region's texture made again, or a new region's kept: those let go of forgotten, and the
-    // least lately used past GRADIENT_REGIONS (makeRoom).
+    const handle =
+      this.textures.addLine(bytes, GRADIENT_IDLE_FRAMES) ??
+      this.textures.add(RAMP, 1, bytes, GRADIENT_IDLE_FRAMES);
+    // Made again under its colour, or a new colour's kept: those let go of forgotten, and the
+    // least lately used past GRADIENT_RAMPS (makeRoom).
     if (known) {
       known.handle = handle;
-      known.line = lineHandle !== null;
-      known.indices = kept;
     } else {
       this.makeRoom(made);
-      made.push({
-        region: region && { ...region },
-        ct: ct && { ...ct },
-        handle,
-        width,
-        height,
-        indices: kept,
-        line: lineHandle !== null,
-      });
+      made.push({ ct: ct && { ...ct }, handle });
     }
 
     return handle;
+  }
+
+  /**
+   * A ramp of `stops` into `bytes`, RGBA: spanned straight into them as
+   * words where the machine is little-endian, else through ARGB.
+   */
+  private rampInto(stops: readonly GradientStop[], linearRgb: boolean, bytes: Uint8Array): void {
+    if (LITTLE_ENDIAN && bytes.byteOffset % 4 === 0) {
+      let words = this.words.get(bytes);
+      if (!words) {
+        words = new Uint32Array(bytes.buffer, bytes.byteOffset, RAMP);
+        this.words.set(bytes, words);
+      }
+
+      ramp(stops, linearRgb, words, true);
+      return;
+    }
+
+    rgbaInto(ramp(stops, linearRgb, this.colors), bytes);
   }
 
   /**
@@ -420,30 +387,15 @@ export class Paints {
     return textures.usedSinceDrawn(id) || textures.usedIn(id) === textures.frame - 1;
   }
 
-  /**
-   * The least lately used of a gradient's textures `width` by `height`, a
-   * line or not as `line` says, that makeRoom would let go of, where the
-   * list is full.
-   */
-  private reusable(
-    list: KeptGradient[],
-    width: number,
-    height: number,
-    line: boolean,
-  ): KeptGradient | null {
-    if (list.length < GRADIENT_REGIONS) {
+  /** The least lately used of a gradient's ramps that makeRoom would let go of, where the list is full. */
+  private reusable(list: KeptGradient[]): KeptGradient | null {
+    if (list.length < GRADIENT_RAMPS) {
       return null;
     }
 
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
-      if (
-        e.line === line &&
-        e.width === width &&
-        e.height === height &&
-        this.textures.alive(e.handle) &&
-        !this.inUse(e.handle.id)
-      ) {
+      if (this.textures.alive(e.handle) && !this.inUse(e.handle.id)) {
         return e;
       }
     }
@@ -451,51 +403,16 @@ export class Paints {
     return null;
   }
 
-  /** The ramp entries a texture of the gradient over `region` under another colour keeps. */
-  private sharedIndices(list: KeptGradient[], region: Area): Uint16Array | null {
-    for (let i = list.length - 1; i >= 0; i--) {
-      const e = list[i];
-      const r = e.region;
-      if (
-        e.indices &&
-        r &&
-        same(r.x, region.x) &&
-        same(r.y, region.y) &&
-        same(r.width, region.width) &&
-        same(r.height, region.height)
-      ) {
-        return e.indices;
-      }
-    }
-
-    return null;
-  }
-
-  /**
-   * A radial gradient's texels into `bytes`, RGBA: each its entry of
-   * `colors`, as radialPixels takes it, and clear for NO_ENTRY. Copied a
-   * word at a time from the ramp in RGBA, whatever the byte order.
-   */
-  private radialInto(bytes: Uint8Array, indices: Uint16Array, colors: Uint32Array): void {
-    rgbaInto(colors, this.rampBytes);
-    const entries = this.rampWords;
-    const out = new Uint32Array(bytes.buffer, bytes.byteOffset, indices.length);
-
-    for (let i = 0; i < indices.length; i++) {
-      out[i] = entries[indices[i]];
-    }
-  }
-
   /**
    * Room made in a gradient's `list` for one more: textures let go of
-   * forgotten, then the least lately used past GRADIENT_REGIONS removed,
+   * forgotten, then the least lately used past GRADIENT_RAMPS removed,
    * but never one in use (inUse). Many instances of a fill under as many
    * colour transforms (transformsStops) so keep a texture each;
    * BitmapData.draw run with no frame drawn, on a hidden page, keeps no more
    * than its own.
    */
   private makeRoom(list: KeptGradient[]): void {
-    if (list.length < GRADIENT_REGIONS) {
+    if (list.length < GRADIENT_RAMPS) {
       return;
     }
 
@@ -509,7 +426,7 @@ export class Paints {
 
     list.length = kept;
 
-    for (let i = 0; i < list.length && list.length >= GRADIENT_REGIONS; ) {
+    for (let i = 0; i < list.length && list.length >= GRADIENT_RAMPS; ) {
       const id = list[i].handle.id;
       if (this.inUse(id)) {
         i++;
@@ -525,8 +442,7 @@ export class Paints {
 /**
  * How a part's paint is sampled. A bitmap fill, or a mesh's bitmap:
  * smoothed if it asks and `smoothing` (RenderView.smoothing), repeated or
- * clamped. A linear gradient's ramp: texel by texel, spread as it wraps; a
- * radial one's, smoothed.
+ * clamped. A gradient's ramp: texel by texel, spread as it wraps.
  */
 export function paintSampler(part: PartPaint, smoothing: boolean): number {
   const mesh = part.mesh;
@@ -537,10 +453,6 @@ export function paintSampler(part: PartPaint, smoothing: boolean): number {
   const paint = part.paint as BitmapSampling | GradientFill;
   if (paint.type === "image") {
     return (paint.smooth && smoothing ? SMOOTH : 0) | (paint.repeat ? REPEAT : CLAMP);
-  }
-
-  if (paint.radial) {
-    return SMOOTH | CLAMP;
   }
 
   return paint.spread === 1 ? MIRROR : paint.spread === 2 ? REPEAT : CLAMP;

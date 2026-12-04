@@ -5,9 +5,11 @@ import { test } from "node:test";
 import { unmultiply } from "../../../../packages/player/dist/bitmap/bitmap.js";
 import {
   index,
+  leastEntry,
+  radialIndex,
   radialPixels,
   ramp,
-  srgbTable,
+  srgbTables,
   transformedStops,
   transformsStops,
 } from "../../../../packages/player/dist/display/gradients.js";
@@ -96,12 +98,29 @@ test("a radial gradient's centre is the first stop, a focal point off it the las
   const m = { a: 20 / 1638.4, b: 0, c: 0, d: 20 / 1638.4, tx: 10, ty: 10 };
   const region = { x: 0, y: 0, width: 20, height: 20 };
   const centred = radialPixels(colors, m, 0, 0, region, 20, 20);
-  assert.equal(centred[10 * 20 + 10], 0xff000000);
-  // 4 pixels out of a radius of 10: 0.4 of the way, entry 102.
+  assert.equal(centred[10 * 20 + 10], colors[8]);
+  // 4 pixels out of a radius of 10: 0.4 of the way, entry 102.4, rounded.
   assert.equal(centred[10 * 20 + 14], colors[102]);
   // The focus at 0.5, (15, 10): the last stop there, as Flash draws it.
   const focal = radialPixels(colors, m, 0.5, 0, region, 20, 20);
   assert.equal(focal[10 * 20 + 15], 0xffffffff);
+});
+
+test("a radial gradient's place is rounded to its entry, and a padded one centred reads 8 at least", () => {
+  // As adl draws them: a 1024 pixel radius along its centre row reads 8 out to a place of 8.25
+  // entries and 9 from 8.5; a focus off the centre reads 3 beside it; repeated, the centre is 0.
+  assert.equal(radialIndex(8.25 / 256, 0, 0), 8);
+  assert.equal(radialIndex(8.5 / 256, 0, 0), 9);
+  assert.equal(radialIndex(9.25 / 256, 0, 0), 9);
+  assert.equal(radialIndex(0, 0, 0), 8);
+  assert.equal(radialIndex(3.2 / 256, 0, 0.5), 3);
+  assert.equal(radialIndex(0, 2, 0), 0);
+  assert.equal(radialIndex(255.6 / 256, 2, 0), 0);
+  assert.equal(radialIndex(2, 0, 0), 255);
+  assert.equal(leastEntry({ radial: true, spread: 0, focal: 0 }), 8);
+  assert.equal(leastEntry({ radial: true, spread: 1, focal: 0 }), 0);
+  assert.equal(leastEntry({ radial: true, spread: 0, focal: 0.5 }), 0);
+  assert.equal(leastEntry({ radial: false, spread: 0, focal: 0 }), 0);
 });
 
 test("a radial gradient whose matrix collapses the plane is the colour at its centre throughout", () => {
@@ -111,8 +130,8 @@ test("a radial gradient whose matrix collapses the plane is the colour at its ce
     { a: 0, b: 0, c: 0, d: 0, tx: 10, ty: 10 },
     { a: 0.02, b: 0.01, c: 0.04, d: 0.02, tx: -300, ty: 0 },
   ]) {
-    // The first stop, at the centre; seen from a focus at 0.5, the centre is a third of the way.
-    assert.deepEqual(new Set(radialPixels(colors, m, 0, 0, region, 20, 20)), new Set([colors[0]]));
+    // The centre's entry, 8; seen from a focus at 0.5, the centre is a third of the way.
+    assert.deepEqual(new Set(radialPixels(colors, m, 0, 0, region, 20, 20)), new Set([colors[8]]));
     assert.deepEqual(
       new Set(radialPixels(colors, m, 0.5, 0, region, 20, 20)),
       new Set([colors[85]]),
@@ -229,9 +248,10 @@ test("a ramp spanned with its sRGB looked up is the one each pow gives, entry fo
   }
 });
 
-test("each cell of linear light's sRGB table is the byte pow gives across it, at both its ends", () => {
-  // As toSrgb only rises, a cell's byte at its low end and at the last double below its high
-  // end is its byte throughout: every input the table answers is proved.
+test("linear light's sRGB tables give the byte pow gives, for every light from 0 to 1", () => {
+  // A cell's byte is its low end's; a byte's least light is the first double whose byte it is
+  // and the last below gives one less. As toSrgb only rises, a light's byte is its cell's, then
+  // each whose least it reaches: the pow's, for every input.
   const toSrgb = (l: number) => (l <= 0.0031308 ? 12.92 * l : 1.055 * l ** (1 / 2.4) - 0.055);
   const byte = (l: number) => Math.floor(255 * toSrgb(l));
   const below = (x: number) => {
@@ -239,19 +259,46 @@ test("each cell of linear light's sRGB table is the byte pow gives across it, at
     new BigUint64Array(f.buffer)[0] -= 1n;
     return f[0];
   };
-  const cells = srgbTable();
-  let looked = 0;
-  for (let c = 0; c < cells.length; c++) {
-    if (cells[c] < 0) {
+  const { cells, least } = srgbTables();
+  const size = cells.length - 1;
+  for (let c = 0; c <= size; c++) {
+    assert.equal(cells[c], byte(c / size), `cell ${c}`);
+  }
+
+  assert.equal(least[0], 0);
+  for (let b = 1; b < least.length; b++) {
+    if (least[b] === Number.POSITIVE_INFINITY) {
+      // None gives it: not 1, the most light there is.
+      assert.ok(byte(1) < b, `byte ${b}`);
       continue;
     }
 
-    looked++;
-    const low = c / cells.length;
-    const high = below((c + 1) / cells.length);
-    assert.equal(byte(low), cells[c], `cell ${c} at ${low}`);
-    assert.equal(byte(high), cells[c], `cell ${c} at ${high}`);
+    assert.ok(least[b] > least[b - 1], `byte ${b} after ${b - 1}`);
+    assert.ok(byte(least[b]) >= b, `byte ${b} at ${least[b]}`);
+    assert.ok(byte(below(least[b])) < b, `byte ${b} below ${least[b]}`);
   }
+});
 
-  assert.ok(looked > cells.length * 0.9, `${looked} of ${cells.length} cells looked up`);
+test("a ramp spanned swapped is the ramp with red and blue swapped in each entry", () => {
+  let seed = 3;
+  const random = () => {
+    seed = (seed * 1103515245 + 12345) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let n = 0; n < 500; n++) {
+    const count = 1 + Math.floor(random() * 4);
+    const ratios = Array.from({ length: count }, () => Math.floor(random() * 256)).sort(
+      (a, b) => a - b,
+    );
+    const s = ratios.map((ratio) => ({ ratio, color: Math.floor(random() * 4294967296) >>> 0 }));
+    for (const linear of [false, true]) {
+      const argb = ramp(s, linear);
+      const swapped = ramp(s, linear, new Uint32Array(256), true);
+      for (let i = 0; i < 256; i++) {
+        const c = argb[i];
+        const expected = ((c & 0xff00ff00) | ((c >>> 16) & 0xff) | ((c & 0xff) << 16)) >>> 0;
+        assert.equal(swapped[i], expected, `entry ${i} of ${JSON.stringify(s)}`);
+      }
+    }
+  }
 });

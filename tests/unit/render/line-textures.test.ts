@@ -2,7 +2,7 @@
 // their row, and sharing one of the fill program's units.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ROW_FLOATS, Rows } from "../../../packages/render/dist/rows.js";
+import { RADIAL, RADIAL_LEAST_STEP, ROW_FLOATS, Rows } from "../../../packages/render/dist/rows.js";
 import { LINE_TEXELS, Textures } from "../../../packages/render/dist/textures.js";
 import { Draws } from "../../../packages/render/dist/webgl/draws.js";
 import { GpuTextures } from "../../../packages/render/dist/webgl/gpu-textures.js";
@@ -68,6 +68,22 @@ test("a row's line is read on its centre, and a row made anew reads none", () =>
 
   const next = rows.addPlaced(places, 0, null);
   assert.equal(rows.data[next * ROW_FLOATS + 6], 0);
+});
+
+test("a radial gradient's row carries its focal point past RADIAL and its least entry, any other row 0 there", () => {
+  const rows = new Rows();
+  const places = Float64Array.of(1, 0, 0, 1, 0, 0);
+  const row = rows.addPlaced(places, 0, null);
+  rows.radial(row, -0.5);
+  assert.equal(rows.data[row * ROW_FLOATS + 7], RADIAL - 0.5);
+  assert.ok(RADIAL - 1 > 0);
+  // Read no lower than entry 8, past every focal point's span.
+  rows.radial(row, 1, 8);
+  assert.equal(rows.data[row * ROW_FLOATS + 7], RADIAL + 1 + 8 * RADIAL_LEAST_STEP);
+  assert.ok(RADIAL + 1 < RADIAL - 1 + RADIAL_LEAST_STEP);
+
+  const next = rows.addPlaced(places, 0, null);
+  assert.equal(rows.data[next * ROW_FLOATS + 7], 0);
 });
 
 test("the backend keeps the lines in one texture, which every line's id names and none deletes", () => {

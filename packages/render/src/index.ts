@@ -86,6 +86,7 @@ export {
   NORMAL,
   OVERLAY,
   PLANE,
+  RADIAL_FILL,
   REPEAT,
   SCREEN,
   SceneList,

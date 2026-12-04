@@ -1213,7 +1213,7 @@ export function symbolStore(
 }
 
 /** Whether a word's low byte comes first in memory, as on every machine a browser runs on. */
-const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+export const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 
 /** Premultiplied ARGB as the RGBA bytes a texture holds, still premultiplied. */
 export function rgbaOf(pixels: Uint32Array): Uint8Array {

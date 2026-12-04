@@ -1,10 +1,21 @@
 /**
  * Floats a row: an object's transform on the stage and its colour
  * transform, four texels of a float texture. The linear part; the
- * translation, then the line its draws read their texture on (line), or 0;
- * the multipliers; the offsets, over 255.
+ * translation, then the line its draws read their texture on (line), or 0,
+ * and a radial gradient's focal point (radial), or 0; the multipliers; the
+ * offsets, over 255.
  */
 export const ROW_FLOATS = 16;
+/**
+ * What a radial gradient's row (radial) adds to its focal point in the
+ * translation's last float: 0 there is any other draw's.
+ */
+export const RADIAL = 2;
+/**
+ * What it adds for each entry its ramp is read no lower than (radial's
+ * `least`): wider than a focal point's span, so that each is told apart.
+ */
+export const RADIAL_LEAST_STEP = 4;
 /** Rows a line of the rows' texture. */
 export const ROWS_A_LINE = 256;
 /**
@@ -129,6 +140,16 @@ export class Rows {
    */
   line(row: number, line: number): void {
     this.data[row * ROW_FLOATS + 6] = line + 0.5;
+  }
+
+  /**
+   * Row `row`'s draws are a radial gradient's, their texels its square's
+   * place (a unit its radius), from which the fill program finds each
+   * fragment's place on the ramp, out from `focal` on the x axis (-1 to 1),
+   * read no lower than entry `least`.
+   */
+  radial(row: number, focal: number, least = 0): void {
+    this.data[row * ROW_FLOATS + 7] = focal + RADIAL + least * RADIAL_LEAST_STEP;
   }
 
   /** A row taken, the store grown for it: its index. */

@@ -4,6 +4,94 @@ import { zlibCompress } from "../../../packages/format/dist/index.js";
 import * as w from "../../swf-writer.ts";
 import { bare, type PlayerCase, square } from "./common.ts";
 
+// Shapes of one radial gradient fill each, centred and focal, padded and
+// repeating, alone in add, screen and difference over bands: each a single
+// fill, drawn straight onto what is below by the blend program, from the
+// first frame, which must find each fragment's place on the ramp as the
+// fill program does.
+function blendRadials(): Uint8Array {
+  const SIZE = 1600;
+  const square: w.PathCommand[] = [
+    { move: [0, 0] },
+    { line: [SIZE, 0] },
+    { line: [SIZE, SIZE] },
+    { line: [0, SIZE] },
+    { line: [0, 0] },
+  ];
+  const radial = (id: number, type: 0x12 | 0x13, spread: number, focal?: number) =>
+    w.shape({
+      id,
+      version: 4,
+      bounds: [0, SIZE, 0, SIZE],
+      fills: [
+        {
+          type,
+          spread,
+          focal,
+          matrix: {
+            a: (spread ? 500 : 760) / 16384,
+            d: (spread ? 500 : 760) / 16384,
+            tx: SIZE / 2,
+            ty: SIZE / 2,
+          },
+          stops: [
+            [0, 0xfff8f0a0],
+            [120, 0xc0e04060],
+            [255, 0xff2040a0],
+          ],
+        },
+      ],
+      paths: [{ fill1: 1, commands: square }],
+    });
+  const tags = [w.backgroundColor(0x000000)];
+  for (let band = 0; band < 4; band++) {
+    tags.push(
+      w.shape({
+        id: 10 + band,
+        bounds: [0, 8000, 0, 1500],
+        fills: [[0x406080, 0x80c040, 0xc06030, 0xe0e0e0][band]],
+        paths: [
+          {
+            fill1: 1,
+            commands: [
+              { move: [0, 0] },
+              { line: [8000, 0] },
+              { line: [8000, 1500] },
+              { line: [0, 1500] },
+              { line: [0, 0] },
+            ],
+          },
+        ],
+      }),
+      w.place({ depth: 1 + band, character: 10 + band, matrix: { ty: band * 1500 } }),
+    );
+  }
+
+  tags.push(
+    radial(1, 0x12, 0),
+    radial(2, 0x13, 0, 0.6),
+    radial(3, 0x12, 2),
+    radial(4, 0x13, 1, -0.5),
+  );
+  const modes = [8, 4, 7];
+  let depth = 10;
+  for (let column = 0; column < 4; column++) {
+    for (let row = 0; row < 3; row++) {
+      tags.push(
+        w.place({
+          depth: depth++,
+          character: 1 + column,
+          blendMode: modes[row],
+          matrix: { tx: 200 + column * 1950, ty: 200 + row * 1950 },
+        }),
+      );
+    }
+  }
+
+  tags.push(w.showFrame(), w.showFrame(), w.end());
+  return w.swf({ version: 10, width: 400, height: 300, frameRate: 24, frameCount: 2, tags });
+}
+
 // A cached blend layer retired after an erase makes the stage nonopaque.
 function blendLayerRetirement(): Uint8Array {
   const tags = [
@@ -993,6 +1081,18 @@ export const blendCases: PlayerCase[] = [
     antialias: true,
     tolerance: 3,
     maxOutliers: 0,
+  },
+  {
+    name: "blend-radials",
+    swf: blendRadials(),
+    frames: 1,
+    capture: [1],
+    // The padded ones within 4 a channel of adl. The repeating centred one's seams a pixel off,
+    // up to 135 (docs/architecture/bitmaps.md: adl samples repeating and reflecting radials some
+    // 0.2 pixels left and 0.4 up), and the reflecting focal one's within 10: 959 channels past
+    // 10, where a radial's texture of its own, as before its ramp was a line, made 1,409.
+    tolerance: 10,
+    maxOutliers: 1000,
   },
   {
     // Shapes of fills that meet, drawn through their layers on the first frame and, where they do

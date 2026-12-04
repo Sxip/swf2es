@@ -96,9 +96,10 @@ order, an entry a drawable or a boundary:
   texels in the vertices.
 - **Rows:** a row is an object's concatenated transform and colour
   transform (`rows.ts`: the linear part, the translation, the line a
-  ramp kept as a line texture is read on, the colour transform's
-  multipliers and offsets), four texels of a float texture uploaded once
-  a frame.
+  ramp kept as a line texture is read on and, for a radial gradient, its
+  focal point and least entry (float 7, `Rows.radial`), the colour
+  transform's multipliers and offsets), four texels of a float texture
+  uploaded once a frame.
 - **Boundaries:** push and pop of a filter layer, a blend layer, a mask
   (its drawing between push and use), a scroll rectangle's clip, and a
   kept layer (`cacheAsBitmap`, or a filter's output kept while its object
@@ -389,7 +390,15 @@ with the context:
   samples the stage's pixel (`stageFillFragment`, each such fill drawn
   alone, linked as one is first drawn: in the fill program that path,
   never taken, made a frame of plain fills take Intel's GPUs over half
-  as long again), drawTriangles' meshes (textured in
+  as long again), and its variant for radial gradients
+  (`radialFillFragment`, which finds each fragment's place on the ramp:
+  begun with the rest as the context comes and linked as the first radial
+  fill is drawn, begun again if that link fails; each run of fills takes
+  the plain or the radial program by its kind, as the view marks it
+  `RADIAL_FILL`, and in the fill program that path cost Intel's 2,000
+  plain shapes 9 %). The blend program, which draws a single fill straight
+  onto what is below in a blend mode, and the stage fill program find the
+  radial place too. Then drawTriangles' meshes (textured in
   perspective, their bitmap read as adl reads it), the glyph program, the
   filter passes, the blend formulas, the 3D plane. A closed set, compiled
   once a context. The programs every frame draws with are linked as the
