@@ -15,7 +15,7 @@ import type {
 import type { Domain } from "./domain.js";
 import { DynamicProperties } from "./dynamic-properties.js";
 import type { ClassHook, IndexHook, PropertyHook } from "./hooks.js";
-import type { Multiname, Namespace } from "./names.js";
+import { type Multiname, type Namespace, shortClassName } from "./names.js";
 import { invalidate, type PropertyCache } from "./property-cache.js";
 
 // Binding kinds, as the compiler encodes them: kind | id << 3.
@@ -230,6 +230,12 @@ export class Traits {
     this.home = home;
     this.homeSize += count;
     return home;
+  }
+
+  /** Object.prototype.toString's "[object Name]" for its instances. */
+  instanceString(): string {
+    this.objectString ??= `[object ${shortClassName(this.name)}]`;
+    return this.objectString;
   }
 
   /** Add a traits' own bindings and slots from its descriptor. */

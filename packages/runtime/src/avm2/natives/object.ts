@@ -4,7 +4,7 @@
 import type { AsObject, Value } from "../descriptors.js";
 import { forgetStep, ownHidden } from "../enumeration.js";
 import type { ClassHook } from "../hooks.js";
-import { formatClassName, Namespace, prefixOf, publicQname } from "../names.js";
+import { formatClassName, Namespace, prefixOf, publicQname, shortClassName } from "../names.js";
 import { NOT_FOUND, type Runtime } from "../runtime.js";
 import { AS3, copyElements, type Natives, plain } from "./define.js";
 import { constructNamespace, newNamespace } from "./xml/names.js";
@@ -76,7 +76,7 @@ export const objectNatives: Natives = {
   },
   "Object.Object::_toString": (rt) => (o: Value) => {
     if (o !== null && typeof o === "object" && o.$it) {
-      return `[class ${shortName(o.$it.name)}]`;
+      return `[class ${shortClassName(o.$it.name)}]`;
     }
 
     // As FunctionObject::implToString: its method's id.
@@ -84,9 +84,7 @@ export const objectNatives: Natives = {
       return `[object Function-${o.$id}]`;
     }
 
-    const traits = rt.traitsOf(o);
-    traits.objectString ??= `[object ${shortName(traits.name)}]`;
-    return traits.objectString;
+    return rt.traitsOf(o).instanceString();
   },
 
   // Class and Function
@@ -191,13 +189,6 @@ function newQName(rt: Runtime, cls: AsObject, args: Value[]): AsObject {
   o.$local = local === "*" ? null : local;
   o.$attr = false;
   return o;
-}
-
-/** A class's name without its package, as its toString has it: a Vector's parameter keeps its own, "Vector.<pkg::T>". */
-function shortName(qualified: string): string {
-  const name = formatClassName(qualified);
-  const i = name.indexOf("::");
-  return i < 0 ? name : name.slice(i + 2);
 }
 
 export function qualifiedClassName(rt: Runtime, v: Value): string {
