@@ -24,7 +24,7 @@ import {
   TRANSFORM,
 } from "../../../display/display.js";
 import { copyFilter } from "../../../display/filters.js";
-import { apply, invert, isProjective, type Rect } from "../../../display/geometry.js";
+import { apply, invert, isProjective, type Rect, sameLinear } from "../../../display/geometry.js";
 import { stagePoint3D } from "../../../display/perspective.js";
 import { gridInside, sliceBounds } from "../../../display/scale9.js";
 import type { Scripting } from "../../../scripting.js";
@@ -202,11 +202,12 @@ function transform(d: DisplayObject, change: (m: Matrix) => void): void {
     d.settle();
   }
 
-  const m = { ...d.matrix };
+  const before = d.matrix;
+  const m = { ...before };
   change(m);
   d.matrix = m;
   d.touch();
-  d.invalidate(TRANSFORM);
+  d.invalidate(TRANSFORM, sameLinear(before, m));
 }
 
 const IDENTITY_COLOR = { rMul: 1, gMul: 1, bMul: 1, aMul: 1, rAdd: 0, gAdd: 0, bAdd: 0, aAdd: 0 };

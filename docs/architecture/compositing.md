@@ -507,10 +507,15 @@ filters run, as its scroll rectangle does, as adl draws it (the
 and a glow or a shadow follows the masked outline past the mask. The
 view writes the mask inside the filters' layer, and draws it only when
 they run; their kept output is made anew when the mask moves against the
-object or anything in it changes (`keptOutput`). A mask on a parent of
-the filtered object, and a timeline's mask, even with the masked clip
-filtered, clip what the filters made (`filter-clip-depth`), as do masks
-on unfiltered objects, from outside the layer a blend draws them in.
+object or anything in it changes (`keptOutput`), but not when the two
+move together: a translation of the mask's own matrix, its a b c d
+unchanged (a 9-slice and its lines follow those), leaves its
+`changedInPlaceAt` be, as its place is compared apart, to within far
+less than a twip. A mask on a
+parent of the filtered object, and a timeline's mask, even with the
+masked clip filtered, clip what the filters made (`filter-clip-depth`),
+as do masks on unfiltered objects, from outside the layer a blend draws
+them in.
 
 A script's mask (`mask`, or AVM1's `setMask`) masks by its alpha
 instead, where it and what it masks are both cached as bitmaps
