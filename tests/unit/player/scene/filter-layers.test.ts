@@ -2,8 +2,12 @@
 // without a renderer: composited again while the mask clips what it clipped, wherever the two
 // stand, and made anew whenever what the mask clips could differ.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { createCodegen } from "@swf2es/codegen";
 import type { Matrix } from "../../../../packages/format/dist/index.js";
+import { Avm1 } from "../../../../packages/player/dist/avm1/avm1.js";
 import {
   CONTENT,
   Container,
@@ -12,9 +16,13 @@ import {
   TRANSFORM,
 } from "../../../../packages/player/dist/display/display.js";
 import { filterDefaults } from "../../../../packages/player/dist/display/filters.js";
+import { StaleCache } from "../../../../packages/player/dist/display/shapeobject.js";
+import { Player } from "../../../../packages/player/dist/player.js";
+import { playerNatives } from "../../../../packages/player/dist/playerglobal/index.js";
 import { FilterLayers } from "../../../../packages/player/dist/scene/filter-layers.js";
 import { planFilters } from "../../../../packages/player/dist/scene/filters.js";
 import { Paints } from "../../../../packages/player/dist/scene/paints.js";
+import { Scripting } from "../../../../packages/player/dist/scripting.js";
 import {
   filteredRect,
   Geometries,
@@ -23,10 +31,29 @@ import {
   type SceneList,
   Textures,
 } from "../../../../packages/render/dist/index.js";
+import { flashAssembler, script } from "../../../avm1-script.ts";
+import * as w from "../../../swf-writer.ts";
+
+const codegen = await createCodegen(
+  await WebAssembly.compile(
+    await readFile(fileURLToPath(import.meta.resolve("@swf2es/codegen/codegen.wasm"))),
+  ),
+);
 
 const TARGET = { width: 800, height: 600, scale: 1, resolution: 1 };
 
 const at = (tx: number, ty: number): Matrix => ({ a: 1, b: 0, c: 0, d: 1, tx, ty });
+
+const tint = (aMul: number, rMul = 1) => ({
+  rMul,
+  gMul: 1,
+  bMul: 1,
+  aMul,
+  rAdd: 0,
+  gAdd: 0,
+  bAdd: 0,
+  aAdd: 0,
+});
 
 /** `o`'s 2D matrix on the stage, as the view places a mask (its toStageFlat). */
 function onStage(o: DisplayObject): Matrix {
@@ -57,31 +84,24 @@ function clean(o: DisplayObject): void {
   }
 }
 
-/** A script's move of `o` by x and y (DisplayObject's x and y setters, AVM1's _x and _y). */
+/** A script's move of `o` by x and y, as DisplayObject's x and y setters make it. */
 function moveBy(o: DisplayObject, dx: number, dy: number): void {
   o.matrix = { ...o.matrix, tx: o.matrix.tx + dx, ty: o.matrix.ty + dy };
   o.invalidate(TRANSFORM, true);
 }
 
+/** Whole twips, as a script's positions are. */
+const twips = (v: number) => Math.round(v * 20) / 20;
+
 /**
- * A filtered sprite on the stage under a script's mask, a shape beside it, and `frame` to draw a
- * frame of them: whether the filters' output kept from before was composited again.
+ * `frame` to draw a frame of `item`, filtered, under its mask, the tree from `stage` walked:
+ * whether the filters' output kept from before was composited again. `state.byAlpha` says
+ * whether the mask clips by its alpha.
  */
-function masked() {
+function drawer(stage: DisplayObject, item: DisplayObject) {
   const textures = new Textures();
   const keeps = new Keeps();
   const layers = new FilterLayers(new Geometries(), textures, keeps, new Paints(textures));
-  const stage = new Container();
-  const holder = new Container();
-  stage.addChildAt(holder, 0);
-  const item = new Container();
-  item.addChildAt(new ShapeObject(null), 0);
-  item.setMatrix(at(100, 100));
-  holder.addChildAt(item, 0);
-  const mask = new ShapeObject(null);
-  mask.setMatrix(at(100, 100));
-  holder.addChildAt(mask, 1);
-  item.setMask(mask);
   const plan = planFilters([{ ...filterDefaults("glow"), blurX: 8, blurY: 8 }], 1);
   assert.ok(plan);
   const places = new Float64Array(6);
@@ -126,7 +146,26 @@ function masked() {
     return k.reused;
   };
 
-  // Made, then kept.
+  return { state, frame };
+}
+
+/**
+ * A filtered sprite on the stage under a script's mask, a shape beside it, and `frame` to draw a
+ * frame of them (drawer), made and then kept.
+ */
+function masked() {
+  const stage = new Container();
+  const holder = new Container();
+  stage.addChildAt(holder, 0);
+  const item = new Container();
+  item.addChildAt(new ShapeObject(null), 0);
+  item.setMatrix(at(100, 100));
+  holder.addChildAt(item, 0);
+  const mask = new ShapeObject(null);
+  mask.setMatrix(at(100, 100));
+  holder.addChildAt(mask, 1);
+  item.setMask(mask);
+  const { state, frame } = drawer(stage, item);
   assert.equal(frame(), false);
   assert.equal(frame(), true);
   return { stage, holder, item, mask, state, frame };
@@ -160,6 +199,32 @@ test("a mask moved with its filtered object, by itself or by a parent, keeps the
   }
 });
 
+test("a mask a fraction of a pixel off its object keeps their output as the two move together", () => {
+  // Remade only where the object's rectangle changes size, as with the mask on its origin: the
+  // offset on the stage, the mask's place less the object's, rounds otherwise from frame to frame.
+  const remakes = (offset: number) => {
+    const r = masked();
+    let remade = 0;
+    for (let f = 0; f < 120; f++) {
+      const x = twips(300.5 + Math.cos(f * 0.15) * 10);
+      const y = twips(200.25 + Math.sin(f * 0.2) * 6);
+      r.item.matrix = { ...r.item.matrix, tx: x, ty: y };
+      r.item.invalidate(TRANSFORM, true);
+      r.mask.matrix = { ...r.mask.matrix, tx: twips(x + offset), ty: twips(y - offset) };
+      r.mask.invalidate(TRANSFORM, true);
+      remade += r.frame() ? 0 : 1;
+    }
+
+    return remade;
+  };
+
+  const onOrigin = remakes(0);
+  assert.ok(onOrigin < 40, `${onOrigin} remakes on the origin`);
+  for (const offset of [0.35, 10.35, -7.05]) {
+    assert.equal(remakes(offset), onOrigin, `${offset} px off`);
+  }
+});
+
 test("a mask that may clip otherwise makes the filtered output anew", () => {
   const changes: [string, (r: ReturnType<typeof masked>) => void][] = [
     ["moved alone", (r) => moveBy(r.mask, 2, 0)],
@@ -185,16 +250,7 @@ test("a mask that may clip otherwise makes the filtered output anew", () => {
     [
       "given another colour",
       (r) => {
-        r.mask.colorTransform = {
-          rMul: 0,
-          gMul: 1,
-          bMul: 1,
-          aMul: 1,
-          rAdd: 0,
-          gAdd: 0,
-          bAdd: 0,
-          aAdd: 0,
-        };
+        r.mask.colorTransform = tint(1, 0);
         r.mask.invalidate(TRANSFORM);
       },
     ],
@@ -204,16 +260,7 @@ test("a mask that may clip otherwise makes the filtered output anew", () => {
         r.state.byAlpha = true;
         r.frame();
         r.frame();
-        r.mask.colorTransform = {
-          rMul: 1,
-          gMul: 1,
-          bMul: 1,
-          aMul: 0.5,
-          rAdd: 0,
-          gAdd: 0,
-          bAdd: 0,
-          aAdd: 0,
-        };
+        r.mask.colorTransform = tint(0.5);
         r.mask.invalidate(TRANSFORM);
       },
     ],
@@ -257,6 +304,16 @@ test("a mask that may clip otherwise makes the filtered output anew", () => {
         r.mask.setMatrix(at(101, 100));
       },
     ],
+    [
+      "moved with the object, its bitmap cache gone stale",
+      (r) => {
+        // A cache Flash drew for other filters than it has now: drawn again however it moves.
+        r.mask.stale = new StaleCache(null as never, r.mask);
+        r.mask.filters = [{ ...filterDefaults("blur") }];
+        moveBy(r.item, 2, 0);
+        moveBy(r.mask, 2, 0);
+      },
+    ],
   ];
   for (const [name, change] of changes) {
     const r = masked();
@@ -289,16 +346,7 @@ test("a change in what a mask holds makes the filtered output anew, moved with t
     [
       "a part given another alpha",
       (r) => {
-        r.part.colorTransform = {
-          rMul: 1,
-          gMul: 1,
-          bMul: 1,
-          aMul: 0.5,
-          rAdd: 0,
-          gAdd: 0,
-          bAdd: 0,
-          aAdd: 0,
-        };
+        r.part.colorTransform = tint(0.5);
         r.part.invalidate(TRANSFORM);
       },
     ],
@@ -323,4 +371,144 @@ test("a change in what a mask holds makes the filtered output anew, moved with t
   moveBy(r.item, 2, 2);
   moveBy(r.mask, 2, 2);
   assert.equal(r.frame(), true);
+});
+
+test("AS3's x and y setters move a mask with its object, its scaleX does not", () => {
+  const s = new Scripting(codegen);
+  const natives = playerNatives(s);
+  const setter = (name: string) => natives[`flash.display::DisplayObject#set:${name}`](s.rt);
+  const r = masked();
+  const item = { $display: r.item };
+  const mask = { $display: r.mask };
+  for (let i = 1; i <= 3; i++) {
+    setter("x").call(item, 100 + 3 * i);
+    setter("y").call(item, 100 - 2 * i);
+    setter("x").call(mask, 100 + 3 * i);
+    setter("y").call(mask, 100 - 2 * i);
+    assert.equal(r.frame(), true, `moved together, frame ${i}`);
+  }
+
+  setter("x").call(mask, 120);
+  assert.equal(r.frame(), false, "moved alone");
+  r.frame();
+  setter("scaleX").call(mask, 2);
+  assert.equal(r.frame(), false, "scaled");
+});
+
+/** An AVM1 SWF of `frames` frames, square clips `a` and `m` on its root, and `source` on frame 1. */
+async function avm1Movie(source: string, frames: Uint8Array[][] = []): Promise<Player> {
+  const square = w.shape({
+    id: 1,
+    bounds: [0, 400, 0, 400],
+    fills: [0xff0000],
+    paths: [
+      {
+        fill1: 1,
+        commands: [{ move: [0, 0] }, { line: [400, 0] }, { line: [400, 400] }, { line: [0, 400] }],
+      },
+    ],
+  });
+  const swf = w.swf({
+    version: 8,
+    width: 800,
+    height: 600,
+    frameCount: 1 + frames.length,
+    tags: [
+      square,
+      w.sprite(2, 1, [w.place({ depth: 1, character: 1 }), w.showFrame(), w.end()]),
+      w.place({ depth: 1, character: 2, name: "a", matrix: { tx: 2000, ty: 2000 } }),
+      w.place({ depth: 2, character: 2, name: "m", matrix: { tx: 2000, ty: 2000 } }),
+      w.doAction([...script(source, 8)(flashAssembler()).end().bytes()]),
+      w.showFrame(),
+      ...frames.flatMap((tags) => [...tags, w.showFrame()]),
+      w.end(),
+    ],
+  });
+  const errors: unknown[] = [];
+  const avm1 = new Avm1(codegen, { print: () => {}, onUncaught: (error) => errors.push(error) });
+  const player = new Player(swf, null, avm1);
+  await player.start();
+  assert.deepEqual(errors, []);
+  return player;
+}
+
+test("AVM1's _x and _y move a mask with its clip, as setMask set it", async () => {
+  const player = await avm1Movie(
+    `a.setMask(m); onEnterFrame = function () { a._x += 3; a._y -= 2; m._x += 3; m._y -= 2; };`,
+  );
+  const item = player.root.depths.get(1) as DisplayObject;
+  assert.equal(item.mask, player.root.depths.get(2));
+  const { frame } = drawer(player.root, item);
+  frame();
+  frame();
+  for (let i = 1; i <= 4; i++) {
+    const x = item.matrix.tx;
+    player.tick();
+    assert.equal(item.matrix.tx, x + 3);
+    assert.equal(frame(), true, `moved together, frame ${i}`);
+  }
+});
+
+test("a timeline's place that moves a mask and changes its colour or ratio makes the output anew", () => {
+  const morph = w.morphShape({
+    id: 3,
+    startBounds: [0, 400, 0, 400],
+    endBounds: [0, 800, 0, 800],
+    fills: [{ start: 0xff00ff00, end: 0xff00ff00 }],
+    start: [
+      {
+        fill1: 1,
+        commands: [{ move: [0, 0] }, { line: [400, 0] }, { line: [400, 400] }, { line: [0, 400] }],
+      },
+    ],
+    end: [[{ move: [0, 0] }, { line: [800, 0] }, { line: [800, 800] }, { line: [0, 800] }]],
+  });
+  const both = (tx: number, mask: object) => [
+    w.place({ depth: 1, move: true, matrix: { tx, ty: 2000 } }),
+    w.place({ depth: 2, move: true, matrix: { tx, ty: 2000 }, ...mask }),
+  ];
+  const tags = [
+    w.fileAttributes(false),
+    w.shape({
+      id: 1,
+      bounds: [0, 400, 0, 400],
+      fills: [0xff0000],
+      paths: [{ fill1: 1, commands: [{ move: [0, 0] }, { line: [400, 0] }, { line: [0, 400] }] }],
+    }),
+    morph,
+    w.sprite(2, 1, [w.place({ depth: 1, character: 1 }), w.showFrame(), w.end()]),
+    w.place({ depth: 1, character: 2, matrix: { tx: 2000, ty: 2000 } }),
+    w.place({ depth: 2, character: 3, matrix: { tx: 2000, ty: 2000 }, ratio: 0 }),
+    w.showFrame(),
+    ...both(2060, {}),
+    w.showFrame(),
+    ...both(2120, { colorTransform: { mult: [128, 256, 256, 256] } }),
+    w.showFrame(),
+    ...both(2180, {}),
+    w.showFrame(),
+    ...both(2240, { ratio: 30000 }),
+    w.showFrame(),
+    ...both(2300, {}),
+    w.showFrame(),
+    w.end(),
+  ];
+  const player = new Player(w.swf({ width: 800, height: 600, frameRate: 24, frameCount: 6, tags }));
+  const item = player.root.depths.get(1) as DisplayObject;
+  const mask = player.root.depths.get(2) as DisplayObject;
+  item.setMask(mask);
+  const { frame } = drawer(player.root, item);
+  frame();
+  frame();
+  const kept: boolean[] = [];
+  for (let i = 0; i < 5; i++) {
+    player.tick();
+    kept.push(frame());
+  }
+
+  assert.deepEqual(
+    [item.matrix.tx, mask.matrix.tx, (mask as ShapeObject).ratio],
+    [115, 115, 30000],
+  );
+  // Moved; moved and coloured; moved; moved and blended further; moved.
+  assert.deepEqual(kept, [true, false, true, false, true]);
 });
