@@ -1363,6 +1363,31 @@ async function check(): Promise<void> {
               assert.match(ratio, /^\d+(\.\d+)?×$/);
             }
 
+            // Its landmarks each have a name of their own, and the race's tabs take Home and End.
+            const keys = await value<{ navs: string[][]; end: string; home: string }>(
+              `(async () => {
+                // Here, and on a page with Starlight's sidebar and contents.
+                const other = new DOMParser().parseFromString(
+                  await (await fetch(${JSON.stringify(`${base}compatibility/`)})).text(), "text/html");
+                const names = (root) => [...root.querySelectorAll("nav")].map((n) =>
+                  n.getAttribute("aria-label") ?? n.getAttribute("aria-labelledby"));
+                const navs = [names(document), names(other)];
+                const tabs = [...document.querySelectorAll("#speed [role=tab]")];
+                const press = (key) => {
+                  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+                  return document.querySelector("#speed [aria-selected=true]").id;
+                };
+                tabs[0].focus();
+                const end = press("End");
+                const home = press("Home");
+                return { navs, end, home };
+              })()`,
+            );
+            for (const navs of keys.navs) {
+              assert.equal(new Set(navs).size, navs.length, `${navs} repeat`);
+            }
+            assert.deepEqual([keys.end, keys.home], ["tab-avm1", "tab-avm2"]);
+
             // Its demo plays through the browser build the player page uses.
             await value("document.querySelector('#demo .start')?.click()");
             await until(

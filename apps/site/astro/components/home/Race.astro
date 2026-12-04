@@ -122,11 +122,26 @@ const source = `${REPOSITORY}/blob/main/docs/benchmarks.md`;
 
   for (const [i, tab] of tabs.entries()) {
     tab.addEventListener("click", () => select(tab));
-    // Arrows move between the tabs, as a tab list's keyboard pattern has it.
+    // Arrows move between the tabs, Home and End to the first and last, as a tab list's
+    // keyboard pattern has it.
     tab.addEventListener("keydown", (e) => {
-      const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-      if (step !== 0) {
-        const next = tabs[(i + step + tabs.length) % tabs.length];
+      let next: HTMLButtonElement | undefined;
+      switch (e.key) {
+        case "ArrowRight":
+          next = tabs[(i + 1) % tabs.length];
+          break;
+        case "ArrowLeft":
+          next = tabs[(i - 1 + tabs.length) % tabs.length];
+          break;
+        case "Home":
+          next = tabs[0];
+          break;
+        case "End":
+          next = tabs[tabs.length - 1];
+          break;
+      }
+      if (next) {
+        e.preventDefault();
         select(next);
         next.focus();
       }

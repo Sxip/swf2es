@@ -21,7 +21,7 @@ const links = [
   <div class="title-wrapper sl-flex">
     <SiteTitle />
   </div>
-  <nav class="site-links" aria-label="Site">
+  <nav class="site-links" aria-label="Site sections">
     {
       links.map(({ label, href, part }) => (
         <a href={href} aria-current={here.startsWith(part) ? "page" : undefined}>

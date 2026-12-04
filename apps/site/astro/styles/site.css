@@ -40,7 +40,8 @@
   --swf2es-flash: #3a4362;
   /* The hero's and the close's blue, which white text sits on. */
   --swf2es-ink: #1a4aa0;
-  --swf2es-button: #3d7fe0;
+  /* White on it at 6:1, as on the light theme's. */
+  --swf2es-button: #1f5fbf;
   /*
    * A select's options in the theme's own text, worked out here on :root, in either theme, so
    * the header over the hero, which turns its text white, does not turn them white too.

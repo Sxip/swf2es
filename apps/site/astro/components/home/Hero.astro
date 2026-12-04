@@ -42,7 +42,8 @@ const href = (link: string) => (/^(https?:)?\//.test(link) ? link : `${base}${li
     const hero = document.currentScript.previousElementSibling;
     const root = document.documentElement;
     const update = () => {
-      const header = document.querySelector("header.header")?.offsetHeight ?? 56;
+      // The header as drawn, which Starlight's --sl-nav-height sets, as the ribbons read it.
+      const header = document.querySelector("header.header")?.offsetHeight ?? 0;
       root.toggleAttribute("data-over-hero", hero.getBoundingClientRect().bottom > header);
     };
     update();

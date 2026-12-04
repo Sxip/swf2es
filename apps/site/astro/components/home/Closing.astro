@@ -27,6 +27,7 @@ const command = "npm install @swf2es/web";
             stroke="currentColor"></path>
         </svg>
       </button>
+      <span class="sr-only" role="status" aria-live="polite"></span>
     </div>
   </div>
 </section>
@@ -41,11 +42,17 @@ const command = "npm install @swf2es/web";
         return;
       }
 
+      // Said by the polite live region beside it, which a changed label is not.
+      const status = button.parentElement?.querySelector("[role=status]");
       button.classList.add("copied");
-      button.setAttribute("aria-label", "Copied");
+      if (status) {
+        status.textContent = "Copied";
+      }
       setTimeout(() => {
         button.classList.remove("copied");
-        button.setAttribute("aria-label", "Copy the command");
+        if (status) {
+          status.textContent = "";
+        }
       }, 1500);
     });
   }

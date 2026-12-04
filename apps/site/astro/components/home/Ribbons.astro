@@ -88,6 +88,8 @@
 
   class Backdrop {
     private image: ImageData | null = null;
+    /** The header's height as drawn, which Starlight's --sl-nav-height sets. */
+    private header = 0;
     private readonly canvas: HTMLCanvasElement;
     private readonly context: CanvasRenderingContext2D | null;
 
@@ -97,6 +99,7 @@
     }
 
     fit(): void {
+      this.header = document.querySelector<HTMLElement>("header.header")?.offsetHeight ?? 0;
       this.canvas.width = Math.max(1, Math.ceil(this.canvas.clientWidth / CELL));
       this.canvas.height = Math.max(1, Math.ceil(this.canvas.clientHeight / CELL));
       this.draw(performance.now());
@@ -115,7 +118,7 @@
       }
 
       // The header's height as a share of the canvas's: the ribbons fade under its links.
-      const top = 56 / Math.max(1, canvas.clientHeight);
+      const top = this.header / Math.max(1, canvas.clientHeight);
       // On a narrow screen the words fill the width, so the band they are in fades across it.
       const narrow = canvas.clientWidth < 640;
       const pixels = this.image.data;
