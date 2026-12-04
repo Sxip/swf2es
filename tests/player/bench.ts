@@ -59,6 +59,9 @@
 // by a script, alike), parent (a holder each pair is in), static (nothing, but a marker), the
 // two alpha-moving and alpha-static (as moving and static with both cached as bitmaps, so that
 // the masks clip by their alpha), or unmasked (as moving with no mask set, the discs drawn).
+// --mask-offset P stands each mask P pixels right of its sprite (0), as masks seldom stand on
+// their objects' origins: a fraction of a pixel, whose offset on the stage rounds otherwise
+// from frame to frame as the two move.
 //
 // --blends N plays instead N shapes alone in a blend mode each, over bands
 // of colour: half filled with a bitmap, half with a colour part clear, in
@@ -250,8 +253,8 @@
 //     | --pulse N [--loop K] [--line W] [--squash F]
 //     | --branches N | --toggle-branches N | --toggle N
 //     | --toggle-static N | --still-shapes N [--change-every K] | --drawn-once N [--per-frame K] | --masks N [--unmasked] | --blends N [--blend-fills K] [--blend-clips]
-//     | --masked-filters N [--mask-mode moving|together|parent|static|alpha-moving|alpha-static|unmasked]
 //     [--blend-fresh] [--blend-after F]
+//     | --masked-filters N [--mask-mode moving|together|parent|static|alpha-moving|alpha-static|unmasked] [--mask-offset P]
 //     | --scripted N [--still] | --town N | --still-crowd N | --timelines N [--loop K] [--apart]
 //     | --scroll N | --readback N [--opaque] | --stamps N | --pen N
 //     | --triangles N [--culled] | --redraw N | --burst N [--every K] | --vectors N | --text N [--normal | --device]
@@ -326,6 +329,7 @@ const toggle = option("toggle", 0);
 const masks = option("masks", 0);
 const maskedFilters = option("masked-filters", 0);
 const maskMode = args.includes("--mask-mode") ? args[args.indexOf("--mask-mode") + 1] : "moving";
+const maskOffset = option("mask-offset", 0);
 const blends = option("blends", 0);
 const blendFills = Math.max(1, option("blend-fills", 1));
 const blendClips = args.includes("--blend-clips");
@@ -361,7 +365,7 @@ if (!["solid", "gradient", "bitmap"].includes(paint)) {
   console.error("--paint is solid, gradient or bitmap");
   process.exit(2);
 }
-if (!(maskMode in MASK_MODES)) {
+if (!Object.hasOwn(MASK_MODES, maskMode)) {
   console.error(`--mask-mode is ${Object.keys(MASK_MODES).join(", ")}`);
   process.exit(2);
 }
@@ -1180,14 +1184,18 @@ const MASKED_FILTERS_SOURCE = readFileSync(
   "utf8",
 );
 
-/** `count` filtered sprites, each under a script's mask, moved as --mask-mode `mode` says. */
-function maskedFiltersSwf(count: number, mode: string): Uint8Array {
+/**
+ * `count` filtered sprites, each under a script's mask `offset` pixels right of it, moved as
+ * --mask-mode `mode` says.
+ */
+function maskedFiltersSwf(count: number, mode: string, offset: number): Uint8Array {
   const { motion, alpha, masked } = MASK_MODES[mode];
   const source = MASKED_FILTERS_SOURCE.replaceAll("COUNT", String(count))
     .replaceAll("MOTION_VALUE", String(motion))
+    .replaceAll("OFFSET", String(offset))
     .replaceAll("ALPHA", String(alpha))
     .replaceAll("MASKED", String(masked));
-  const name = `BenchMaskedFilters${count}${mode.replace("-", "")}`;
+  const name = `BenchMaskedFilters${count}${mode.replace("-", "")}${String(offset).replace(/\W/g, "_")}`;
   const abc = compiler()(name, source);
   libraryAbcs();
   return w.swf({
@@ -2636,7 +2644,11 @@ const swf =
                                             : masks > 0
                                               ? masksSwf(masks, args.includes("--unmasked"))
                                               : maskedFilters > 0
-                                                ? maskedFiltersSwf(maskedFilters, maskMode)
+                                                ? maskedFiltersSwf(
+                                                    maskedFilters,
+                                                    maskMode,
+                                                    maskOffset,
+                                                  )
                                                 : blends > 0
                                                   ? blendsSwf(
                                                       blends,
@@ -2754,7 +2766,7 @@ const summary = {
                                             : masks > 0
                                               ? `${masks} masked lists${args.includes("--unmasked") ? ", unmasked" : ""}`
                                               : maskedFilters > 0
-                                                ? `${maskedFilters} filtered sprites under masks, ${maskMode}`
+                                                ? `${maskedFilters} filtered sprites under masks, ${maskMode}${maskOffset ? `, ${maskOffset} px apart` : ""}`
                                                 : blends > 0
                                                   ? `${blends} blended shapes${blendFills > 1 ? `, ${blendFills} fills to a coloured one` : ""}${blendClips || blendFresh ? ", each in a blended clip" : ""}${blendFresh ? " over the other in invert" : ""}`
                                                   : branches > 0

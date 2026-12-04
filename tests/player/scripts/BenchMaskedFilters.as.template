@@ -36,24 +36,24 @@ package
 				item.x = 30 + (i % COLUMNS) * 50;
 				item.y = 30 + int(i / COLUMNS) * 50;
 				item.filters = i % 2 == 0 ? [new GlowFilter(0xff8000, 1, 8, 8, 2, 1)] : [new DropShadowFilter(4, 45, 0, 0.7, 6, 6, 1, 1)];
-				const holder:Sprite = new Sprite();
-				const parent:Sprite = MOTION == 3 ? holder : this;
+				var into:Sprite = this;
 				if (MOTION == 3)
 				{
-					addChild(holder);
+					into = new Sprite();
+					addChild(into);
+					_holders.push(into);
 				}
 
-				parent.addChild(item);
-				_holders.push(holder);
+				into.addChild(item);
 				_items.push(item);
 
 				const mask:Shape = new Shape();
 				mask.graphics.beginFill(0x00ff00);
 				mask.graphics.drawCircle(0, 0, 16);
 				mask.graphics.endFill();
-				mask.x = item.x;
+				mask.x = item.x + OFFSET;
 				mask.y = item.y;
-				parent.addChild(mask);
+				into.addChild(mask);
 				_masks.push(mask);
 				if (ALPHA)
 				{
@@ -105,7 +105,7 @@ package
 					_items[i].y = y;
 				}
 
-				_masks[i].x = x;
+				_masks[i].x = x + OFFSET;
 				_masks[i].y = y;
 			}
 		}
