@@ -220,6 +220,15 @@ const SRGB_CELLS = 1 << 14;
 let srgbCells: Int16Array | null = null;
 
 /**
+ * The cells srgbByte looks up, made as first asked for: each the byte every
+ * linear light from c / SRGB_CELLS up to the next cell's low end takes, or
+ * -1 for one computed. Exported for its unit test, which proves each.
+ */
+export function srgbTable(): Int16Array {
+  return srgbCells ?? makeSrgbCells();
+}
+
+/**
  * floor(255 * toSrgb(l)), which a ramp in linear RGB takes for each channel
  * of each entry: looked up where l's cell gives one byte throughout, else
  * computed, so that it is the same number with no pow for most.

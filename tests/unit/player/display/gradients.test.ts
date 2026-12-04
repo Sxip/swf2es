@@ -7,6 +7,7 @@ import {
   index,
   radialPixels,
   ramp,
+  srgbTable,
   transformedStops,
   transformsStops,
 } from "../../../../packages/player/dist/display/gradients.js";
@@ -226,4 +227,31 @@ test("a ramp spanned with its sRGB looked up is the one each pow gives, entry fo
       assert.deepEqual(ramp(list, true, scratch), plainRamp(list, true), `${x} to ${y}`);
     }
   }
+});
+
+test("each cell of linear light's sRGB table is the byte pow gives across it, at both its ends", () => {
+  // As toSrgb only rises, a cell's byte at its low end and at the last double below its high
+  // end is its byte throughout: every input the table answers is proved.
+  const toSrgb = (l: number) => (l <= 0.0031308 ? 12.92 * l : 1.055 * l ** (1 / 2.4) - 0.055);
+  const byte = (l: number) => Math.floor(255 * toSrgb(l));
+  const below = (x: number) => {
+    const f = new Float64Array([x]);
+    new BigUint64Array(f.buffer)[0] -= 1n;
+    return f[0];
+  };
+  const cells = srgbTable();
+  let looked = 0;
+  for (let c = 0; c < cells.length; c++) {
+    if (cells[c] < 0) {
+      continue;
+    }
+
+    looked++;
+    const low = c / cells.length;
+    const high = below((c + 1) / cells.length);
+    assert.equal(byte(low), cells[c], `cell ${c} at ${low}`);
+    assert.equal(byte(high), cells[c], `cell ${c} at ${high}`);
+  }
+
+  assert.ok(looked > cells.length * 0.9, `${looked} of ${cells.length} cells looked up`);
 });
