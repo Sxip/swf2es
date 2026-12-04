@@ -50,7 +50,7 @@ export class GpuTextures {
    * its line's place; which lines are built so; and those to build in the
    * backend's next pass (WebGLBackend's ramps), each once.
    */
-  rampBytes = new Uint8Array(0);
+  rampRecords = new Uint8Array(0);
   private built = new Uint8Array(0);
   readonly builds: number[] = [];
   private building = new Uint8Array(0);
@@ -70,7 +70,7 @@ export class GpuTextures {
     this.lines = null;
     this.lineBytes = new Uint8Array(0);
     this.lineRoom = 0;
-    this.rampBytes = new Uint8Array(0);
+    this.rampRecords = new Uint8Array(0);
     this.built = new Uint8Array(0);
     this.builds.length = 0;
     this.building = new Uint8Array(0);
@@ -186,7 +186,7 @@ export class GpuTextures {
       if (data.line !== undefined && data.pixels instanceof Uint8Array && data.ramp) {
         const line = data.line;
         const record = data.pixels.subarray(0, RAMP_BYTES);
-        this.rampBytes.set(record, line * RAMP_BYTES);
+        this.rampRecords.set(record, line * RAMP_BYTES);
         this.built[line] = onGpu ? 1 : 0;
         this.textures[id] = this.lines;
         data.pixels = null;
@@ -382,8 +382,8 @@ export class GpuTextures {
     bytes.set(this.lineBytes);
     this.lineBytes = bytes;
     const records = new Uint8Array(room * RAMP_BYTES);
-    records.set(this.rampBytes);
-    this.rampBytes = records;
+    records.set(this.rampRecords);
+    this.rampRecords = records;
     const built = new Uint8Array(room);
     built.set(this.built);
     this.built = built;

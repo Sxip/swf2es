@@ -321,7 +321,7 @@ export class RampBuilder {
         0,
         gl.RGBA_INTEGER,
         gl.UNSIGNED_BYTE,
-        gpu.rampBytes,
+        gpu.rampRecords,
       );
       return;
     }
@@ -335,7 +335,7 @@ export class RampBuilder {
       to - from,
       gl.RGBA_INTEGER,
       gl.UNSIGNED_BYTE,
-      gpu.rampBytes,
+      gpu.rampRecords,
       from * RAMP_BYTES,
     );
   }
