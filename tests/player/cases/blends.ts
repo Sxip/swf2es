@@ -5,10 +5,10 @@ import * as w from "../../swf-writer.ts";
 import { bare, type PlayerCase, square } from "./common.ts";
 
 // Shapes of one radial gradient fill each, centred and focal, padded and
-// repeating, alone in add, screen and difference over bands: drawn through
-// their layers on the first frame and straight onto what is below from the
-// second, by the blend program, which must find each fragment's place on
-// the ramp as the fill program does.
+// repeating, alone in add, screen and difference over bands: each a single
+// fill, drawn straight onto what is below by the blend program, from the
+// first frame, which must find each fragment's place on the ramp as the
+// fill program does.
 function blendRadials(): Uint8Array {
   const SIZE = 1600;
   const square: w.PathCommand[] = [
@@ -1085,8 +1085,8 @@ export const blendCases: PlayerCase[] = [
   {
     name: "blend-radials",
     swf: blendRadials(),
-    frames: 2,
-    capture: [1, 2],
+    frames: 1,
+    capture: [1],
     // The padded ones within 4 a channel of adl. The repeating centred one's seams a pixel off,
     // up to 135 (docs/architecture/bitmaps.md: adl samples repeating and reflecting radials some
     // 0.2 pixels left and 0.4 up), and the reflecting focal one's within 10: 959 channels past
