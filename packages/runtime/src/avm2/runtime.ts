@@ -3473,7 +3473,7 @@ export class Runtime {
     // An Array's element, a Dictionary's value or a dynamic property's, as
     // nearly every value a for each reads: a method this small the engine
     // inlines into the loop, and the rest apart keeps what it inlines.
-    const value = stepValue(o, index, this.arrayTraits, NOT_FOUND);
+    const value = stepValue(o, index, this.arrayTraits, NOT_FOUND, this);
     return value !== NOT_FOUND ? value : this.nextValueOf(o, index);
   }
 
