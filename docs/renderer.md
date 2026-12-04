@@ -390,7 +390,15 @@ with the context:
   samples the stage's pixel (`stageFillFragment`, each such fill drawn
   alone, linked as one is first drawn: in the fill program that path,
   never taken, made a frame of plain fills take Intel's GPUs over half
-  as long again), drawTriangles' meshes (textured in
+  as long again), and its variant for radial gradients
+  (`radialFillFragment`, which finds each fragment's place on the ramp:
+  begun with the rest as the context comes and linked as the first radial
+  fill is drawn, begun again if that link fails; each run of fills takes
+  the plain or the radial program by its kind, as the view marks it
+  `RADIAL_FILL`, and in the fill program that path cost Intel's 2,000
+  plain shapes 9 %). The blend program, which draws a single fill straight
+  onto what is below in a blend mode, and the stage fill program find the
+  radial place too. Then drawTriangles' meshes (textured in
   perspective, their bitmap read as adl reads it), the glyph program, the
   filter passes, the blend formulas, the 3D plane. A closed set, compiled
   once a context. The programs every frame draws with are linked as the
