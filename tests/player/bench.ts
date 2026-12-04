@@ -204,6 +204,14 @@
 // frame, as a SWF spawns copies of a bitmap symbol over and over: each a new store of the
 // bitmap's pixels, which another kept or let go of may have to make again.
 //
+// --gradients N plays instead N gradient fills, linear and radial in turn, of three stops, each
+// shared by --copies K (12) shapes (Graphics.copyFrom), all moving each frame, under --tint
+// none, a colour transform of their own that changes each frame and clamps no stop (scale), one
+// whose offsets clamp the stops (clamp), a fixed clamping one each (still), or LINEAR_RGB fills
+// under changing multipliers (linear). The last three take the transform into the stops, a ramp
+// for each copy (docs/architecture/compositing.md): what such ramps cost when many instances'
+// differ, made anew each frame. The transforms never come round again within a run.
+//
 // --still-shapes N plays instead N shapes of their own, each a wobbly outline of curves filled
 // with a gradient and a disc of a colour inside it, both outlined, standing still on a grid: what
 // the geometries of a library of distinct art hold once drawn (the geometry line). --change-every
@@ -247,7 +255,9 @@
 //     | --scroll N | --readback N [--opaque] | --stamps N | --pen N
 //     | --triangles N [--culled] | --redraw N | --burst N [--every K] | --vectors N | --text N [--normal | --device]
 //     | --deck N [--paint solid|gradient|bitmap] [--ratio-change] [--deck-turn T]
-//     | --bitmaps N [--drawn K] [--respawn]] [--toggle-every K] [--frames N] [--idle K]
+//     | --bitmaps N [--drawn K] [--respawn]
+//     | --gradients N [--copies K] [--tint none|scale|clamp|still|linear]] [--toggle-every K]
+//     [--frames N] [--idle K]
 //     [--swap] [--gpu] [--antialias] [--allocs [--profile FILE]] [--counts] [--census] [--pace MS]
 //     [--hover] [--json] [--write-swf FILE] [--cpu-profile FILE] [--pipelined] [--snapshot FILE]
 //     [--checkout DIR] [--no-multi-draw]
@@ -330,6 +340,13 @@ const triangles = option("triangles", 0);
 const texts = option("text", 0);
 const deck = option("deck", 0);
 const bitmaps = option("bitmaps", 0);
+const gradients = option("gradients", 0);
+const copies = Math.max(1, option("copies", 12));
+const tint = args.includes("--tint") ? args[args.indexOf("--tint") + 1] : "clamp";
+if (!["none", "scale", "clamp", "still", "linear"].includes(tint)) {
+  console.error("--tint is none, scale, clamp, still or linear");
+  process.exit(2);
+}
 const drawnBitmaps = Math.min(bitmaps, option("drawn", Math.max(1, Math.floor(bitmaps / 10))));
 const paint = args.includes("--paint") ? args[args.indexOf("--paint") + 1] : "solid";
 const ratioChange = args.includes("--ratio-change");
@@ -1386,6 +1403,84 @@ function redrawSwf(count: number): Uint8Array {
   }
 }`;
   const abc = compiler()(`BenchRedraw${count}`, source);
+  libraryAbcs();
+  return w.swf({
+    width: WIDTH,
+    height: HEIGHT,
+    frameRate: 24,
+    frameCount: 1,
+    tags: [
+      w.fileAttributes(true),
+      w.backgroundColor(0xffffff),
+      w.doAbc(abc, "Main"),
+      w.symbolClass([[0, "Main"]]),
+      w.showFrame(),
+      w.end(),
+    ],
+  });
+}
+
+/**
+ * `fills` gradient fills, each shared by `copies` shapes, moving, under colour transforms as
+ * `tint` says (--gradients, --copies, --tint).
+ */
+function gradientsSwf(fills: number, copies: number, tint: string): Uint8Array {
+  const mode = ["none", "scale", "clamp", "still", "linear"].indexOf(tint);
+  const source = `package {
+  import flash.display.*;
+  import flash.events.Event;
+  import flash.geom.*;
+
+  public class Main extends Sprite {
+    private var shapes:Vector.<Shape> = new Vector.<Shape>();
+    private var frame:int = 0;
+
+    public function Main() {
+      for (var j:int = 0; j < ${fills}; j++) {
+        var source:Shape = new Shape();
+        var box:Matrix = new Matrix();
+        box.createGradientBox(36, 36, j * 0.3, -18, -18);
+        var first:uint = 0xff0000 + ((j * 2654435761) & 0x00ffff);
+        var last:uint = 0x0000ff + ((j * 40503) & 0xffff00);
+        source.graphics.beginGradientFill(j % 2 == 0 ? GradientType.LINEAR : GradientType.RADIAL,
+          [first, 0xffffff, last], [1, 0.8, 1], [0, 128, 255], box, SpreadMethod.PAD,
+          ${mode === 4 ? "InterpolationMethod.LINEAR_RGB" : "InterpolationMethod.RGB"});
+        source.graphics.drawRoundRect(-18, -18, 36, 36, 10, 10);
+        source.graphics.endFill();
+        for (var i:int = 0; i < ${copies}; i++) {
+          var shape:Shape = new Shape();
+          shape.graphics.copyFrom(source.graphics);
+          if (${mode} == 3) {
+            shape.transform.colorTransform = new ColorTransform(1, 1, 1, 1, 20 + i * 18, 0, 0, -40 - i * 6);
+          }
+
+          addChild(shape);
+          shapes.push(shape);
+        }
+      }
+
+      addEventListener(Event.ENTER_FRAME, step);
+    }
+
+    private function step(e:Event):void {
+      frame++;
+      for (var i:int = 0; i < shapes.length; i++) {
+        var shape:Shape = shapes[i];
+        var t:Number = frame * 0.02 + i * 0.37;
+        shape.x = ${WIDTH / 2} + Math.cos(t * 1.3 + i) * ${WIDTH / 2 - 30};
+        shape.y = ${HEIGHT / 2} + Math.sin(t * 0.9 + i * 0.5) * ${HEIGHT / 2 - 30};
+        // Never the same twice in a run: each frame's transforms are new.
+        var p:Number = 0.5 + 0.5 * Math.sin(frame * 0.05 + i * 0.37);
+        if (${mode} == 1 || ${mode} == 4) {
+          shape.transform.colorTransform = new ColorTransform(0.5 + p * 0.5, 1 - p * 0.4, 0.7 + p * 0.3, 1, 0, 0, 0, 0);
+        } else if (${mode} == 2) {
+          shape.transform.colorTransform = new ColorTransform(1, 1, 1, 1, 30 + p * 200, 0, 0, -30 - p * 120);
+        }
+      }
+    }
+  }
+}`;
+  const abc = compiler()(`BenchGradients${fills}x${copies}${tint}`, source);
   libraryAbcs();
   return w.swf({
     width: WIDTH,
@@ -2595,7 +2690,9 @@ const swf =
                                                         args.includes("--blurred") || filtered > 0,
                                                         args.includes("--glide"),
                                                       )
-                                                    : synthetic();
+                                                    : gradients > 0
+                                                      ? gradientsSwf(gradients, copies, tint)
+                                                      : synthetic();
 if (args.includes("--write-swf")) {
   writeFileSync(args[args.indexOf("--write-swf") + 1], swf);
   process.exit(0);
@@ -2698,7 +2795,9 @@ const summary = {
                                                   ? `${branches} branches`
                                                   : rig > 0
                                                     ? `rig of ${rig}${["swap", "fresh", "blurred", "glide"].map((o) => (args.includes(`--${o}`) ? `, ${o}` : "")).join("")}${filtered > 0 ? `, every ${ordinal(filtered)} part blurred` : ""}${added ? ", added" : ""}`
-                                                    : shapes,
+                                                    : gradients > 0
+                                                      ? `${gradients} gradients, ${copies} copies each, tint ${tint}`
+                                                      : shapes,
   counts: result.counts,
   heapMb: result.heap.map((b) => Math.round(b / 1e5) / 10),
   geometry: result.geometry,
