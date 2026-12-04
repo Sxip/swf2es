@@ -143,6 +143,8 @@ node tests/player/context-loss.ts   # a WebGL context lost and given back mid-pl
                               # in Chrome (part of pnpm test)
 node tests/player/pixel-bender.ts [--gpu]   # Pixel Bender kernels as GLSL in Chrome against the CPU
                               # interpreter on random images (part of pnpm test)
+node tests/player/radial-place.ts [--gpu]   # radial gradients' places as the fill program finds
+                              # them in Chrome against the CPU's radialPlace (part of pnpm test)
 node tests/web/run.ts               # @swf2es/web's element, replaceFlash and ExternalInterface in
                               # Chrome (part of pnpm test)
 node packages/swf2es/build.ts       # the browser build, swf2es: @swf2es/web bundled by Rspack into
