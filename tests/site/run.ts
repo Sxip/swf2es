@@ -19,6 +19,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { benchmarks } from "../../apps/site/benchmarks.ts";
 import { readGuide } from "../../apps/site/guide.ts";
 import { cases } from "../player/cases.ts";
 import { withPage } from "../player/chrome.ts";
@@ -1351,8 +1352,13 @@ async function check(): Promise<void> {
             assert.equal(page.figures.length, 3);
             assert.deepEqual(page.figures, page.compatibility);
             // Every AS3 benchmark's total and AVM1's sections, each a ratio, from docs/benchmarks.md.
-            assert.equal(page.races[0], 12);
+            const published = benchmarks(root);
+            assert.deepEqual(page.races, [published.avm2.length, published.avm1.length]);
             assert.ok(page.races[1] > 0, "no AVM1 sections");
+            assert.deepEqual(
+              page.ratios,
+              [...published.avm2, ...published.avm1].map((race) => `${race.ratio}×`),
+            );
             for (const ratio of page.ratios) {
               assert.match(ratio, /^\d+(\.\d+)?×$/);
             }
