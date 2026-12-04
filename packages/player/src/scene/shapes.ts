@@ -10,7 +10,6 @@ import type {
   GradientFill,
   ImageFill,
   LinePaint,
-  Path,
   ShaderPaint,
   ShapeLayer,
   TriangleMesh,
@@ -441,7 +440,7 @@ function fillParts(
   }
   const out = new Gathered();
   for (let i = 0; i < layer.fills.length; i++) {
-    const { fill, contours } = layer.fills[i];
+    const { fill } = layer.fills[i];
     const textured =
       fill.type === "image" || fill.type === "gradient" || fill.type === "shader" ? fill : null;
     // A shader whose matrix collapses the plane is left out; a gradient or a bitmap is drawn
