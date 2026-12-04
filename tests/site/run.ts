@@ -1328,6 +1328,87 @@ async function check(): Promise<void> {
             }
           },
         ],
+        [
+          "llms.txt indexes the guide as llmstxt.org lays it out, llms-full.txt has it whole, and their links lead somewhere",
+          async () => {
+            const get = async (path: string) => {
+              const response = await fetch(`${base}${path}`);
+              assert.equal(response.status, 200, `${path}: ${response.status}`);
+              return {
+                type: response.headers.get("content-type") ?? "",
+                text: await response.text(),
+              };
+            };
+            // The site's address, as its pages name themselves: llms.txt's links are whole.
+            const home = (await get("")).text;
+            const site = /<link rel="canonical" href="([^"]+)"/.exec(home)?.[1] ?? "";
+            assert.match(site, /^https:\/\/.+\/$/);
+            const index = await get("llms.txt");
+            const whole = await get("llms-full.txt");
+            assert.match(index.type, /^text\/plain/);
+            assert.match(whole.type, /^text\/plain/);
+
+            // A title, a summary in a quote, prose, then lists of links, each under its heading.
+            const lines = index.text.trimEnd().split("\n");
+            assert.equal(lines[0], "# swf2es");
+            assert.equal(lines[1], "");
+            assert.match(lines[2], /^> \S/);
+            const headings = lines.filter((line) => line.startsWith("#"));
+            assert.deepEqual(headings, ["# swf2es", "## Guide", "## Optional"]);
+            const lists = lines.slice(lines.indexOf("## Guide"));
+            const entries: { title: string; url: string; notes: string }[] = [];
+            for (const line of lists.filter((l) => l !== "" && !l.startsWith("## "))) {
+              const entry = /^- \[([^\]]+)\]\((\S+)\)(?:: (.+))?$/.exec(line);
+              assert.ok(entry, `not a list entry: ${line}`);
+              entries.push({ title: entry[1], url: entry[2], notes: entry[3] ?? "" });
+            }
+
+            // The guide's pages in order, each with a sentence of its own.
+            const guide = readGuide(root, "/swf2es/", "");
+            const listed = entries.slice(0, guide.length);
+            assert.deepEqual(
+              listed.map(({ title, url }) => [title, url]),
+              guide.map((page) => [page.title, `${site}${page.id}/`]),
+            );
+            for (const { title, notes } of listed) {
+              assert.ok(notes.length > 0, `${title} has no summary`);
+            }
+
+            // The whole guide: every page under its title and address, split by rules.
+            assert.ok(whole.text.startsWith(`# ${guide[0].title}\n`));
+            for (const page of guide) {
+              assert.ok(
+                whole.text.includes(`\nFrom ${site}${page.id}/\n`),
+                `${page.id} is missing`,
+              );
+            }
+            assert.equal(whole.text.split("\n---\n").length, guide.length);
+
+            // Every link of both, the site's at this server and with their headings there.
+            const links = [
+              ...entries.map(({ url }) => url),
+              ...[...whole.text.matchAll(/\]\(<?([^)\s>]+)>?\)/g)].map((m) => m[1]),
+            ];
+            const pages = new Map<string, string>();
+            for (const link of new Set(links)) {
+              assert.match(link, /^https:\/\//, `${link} is not a whole URL`);
+              if (!link.startsWith(site)) {
+                continue;
+              }
+
+              const [path, hash = ""] = link.slice(site.length).split("#");
+              if (!pages.has(path)) {
+                pages.set(path, (await get(path)).text);
+              }
+              if (hash !== "") {
+                assert.ok(
+                  pages.get(path)?.includes(`id="${decodeURIComponent(hash)}"`),
+                  `${link}: no heading ${hash}`,
+                );
+              }
+            }
+          },
+        ],
       ];
 
       let failed = 0;

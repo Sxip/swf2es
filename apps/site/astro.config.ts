@@ -17,7 +17,7 @@ import {
   root,
   ruffleFiles,
 } from "./facts.ts";
-import { readGuide } from "./guide.ts";
+import { readGuide, rewriteLinks } from "./guide.ts";
 
 const REPOSITORY = "https://github.com/swf2es/swf2es";
 
@@ -54,13 +54,31 @@ const facts = virtual("virtual:swf2es/facts", {
 /** The compatibility page's figures (compatibility.ts), worked out from the repository's baselines. */
 const scores = virtual("virtual:swf2es/compatibility", compatibility(root));
 
+/** Where the site is served from; with BASE, its address. */
+const ORIGIN = "https://swf2es.github.io";
+const SITE = new URL(BASE, ORIGIN).href;
+/**
+ * The guide for llms.txt and llms-full.txt (astro/pages/llms*.txt.ts), as virtual:swf2es/guide:
+ * its pages with their links made whole, as a file read away from the site needs them.
+ */
+const llms = virtual("virtual:swf2es/guide", {
+  site: SITE,
+  pages: readGuide(root, SITE, blob).map(({ id, title, summary, body }) => ({
+    id,
+    title,
+    summary,
+    // A heading of the same page too.
+    body: rewriteLinks(body, (to) => (to.startsWith("#") ? `${SITE}${id}/${to}` : to)),
+  })),
+});
+
 export default defineConfig({
-  site: "https://swf2es.github.io",
+  site: ORIGIN,
   base: BASE,
   srcDir: "./astro",
   publicDir: "./dist/public",
   outDir: "./dist/site",
-  vite: { plugins: [facts, scores] },
+  vite: { plugins: [facts, scores, llms] },
   // Compressed, a line's break before a link was dropped with the space it stood for.
   compressHTML: false,
   // The guide starts at its first section, unless it has none: docs/ is then its only page.

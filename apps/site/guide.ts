@@ -17,6 +17,54 @@ export interface GuidePage {
   /** Its place in the guide, from 0. */
   order: number;
   body: string;
+  /** Its section's first sentence as plain text, for llms.txt. */
+  summary: string;
+}
+
+/**
+ * The first sentence of `markdown`'s first paragraph of prose, as plain text, at most about
+ * 200 characters. After Sxip's, from the site's redesign.
+ */
+export function summary(markdown: string): string {
+  const lines = markdown.split("\n");
+  const code = fenced(lines);
+  // Its paragraphs of prose, not its code, headings, quotes, tables or lists, and whether each
+  // goes on mid-sentence from a code block above it.
+  const paragraphs: { lines: string[]; goesOn: boolean }[] = [];
+  let current: string[] = [];
+  let afterCode = false;
+
+  for (const [i, line] of lines.entries()) {
+    const prose = !code[i] && /^[^\s#>|<-]/.test(line) && !/^(\d+\.|\*)\s/.test(line);
+    if (prose) {
+      if (current.length === 0) {
+        paragraphs.push({ lines: current, goesOn: afterCode && /^[a-z]/.test(line) });
+      }
+      current.push(line.trim());
+    } else {
+      current = [];
+    }
+
+    if (line.trim() !== "") {
+      afterCode = code[i];
+    }
+  }
+
+  const first = paragraphs[0] ?? { lines: [], goesOn: false };
+  const plain = first.lines
+    .join(" ")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/[*_]{1,2}([^*_]+)[*_]{1,2}/g, "$1");
+  // One that goes on from the command above it ("writes TypeScript declarations…") starts its
+  // sentence here.
+  const text = first.goesOn ? plain.charAt(0).toUpperCase() + plain.slice(1) : plain;
+  const sentence = (/^.*?[.!?:](?=\s|$)/.exec(text)?.[0] ?? text).replace(/:$/, ".");
+  if (sentence.length <= 200) {
+    return sentence;
+  }
+
+  return `${sentence.slice(0, sentence.lastIndexOf(" ", 197))}…`;
 }
 
 /** A heading's anchor as GitHub and Astro make it, before a repeated one is numbered. */
@@ -130,6 +178,8 @@ export function guidePages(
     targets.set(anchor, { part: parts.length - 1, anchor: level <= 2 ? "" : pageAnchor(text) });
   }
 
+  // Each section's own text, before the introduction joins the first: what its summary is of.
+  const own = parts.slice(parts.length > 1 ? 1 : 0).map((part) => part.lines.join("\n"));
   // The introduction goes at the top of the first section's page, under that section's title: a
   // page of its own would only list the sections, which the sidebar lists already.
   if (parts.length > 1) {
@@ -147,6 +197,7 @@ export function guidePages(
     title: title || "Guide",
     order,
     body: lines.join("\n").trim(),
+    summary: summary(own[order] ?? lines.join("\n")) || title || "Guide",
   }));
   const dir = dirname(path);
   const link = (target: string, from: number): string => {
