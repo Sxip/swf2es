@@ -25,7 +25,8 @@ export const url = (path = "") => `${base}${path}`;
 /** The guide's first page, where its links lead rather than through docs/'s redirect. */
 export const guide: string = url(`${facts.guide}/`);
 
-export const REPOSITORY = "https://github.com/swf2es/swf2es";
+/** The repository, from facts.ts. */
+export const REPOSITORY: string = facts.repository;
 
 /** To a tenth, as docs/coverage.md rounds, but never 100% short of complete. */
 export const percent = (done: number, of: number) => {

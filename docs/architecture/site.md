@@ -71,7 +71,9 @@ it needs. Its pages, under the base path:
   sends its links on.
 
 The base path is `SITE_BASE`, by default `/swf2es/`, as Pages serves it.
-`facts.ts` reads it once, with what the pages show of the build (its
+Its origin is `SITE_ORIGIN`, by default `https://swf2es.github.io`; with the base
+it makes the site's address, which `llms.txt` and the canonical links give whole.
+`facts.ts` reads them once, with what the pages show of the build (its
 commit, the avmplus commit, the files under each licence),
 and the pages take them, and the compatibility page's figures, through
 virtual modules (`astro/site.ts`), as Astro bundles them away from

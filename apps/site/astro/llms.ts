@@ -1,8 +1,9 @@
 // llms.txt and llms-full.txt, as llmstxt.org lays them out, for language models: what swf2es is
 // and whose, each page of the guide with its first sentence, and the guide whole. Built from
 // docs/guide.md as the guide's pages are (guide.ts, through astro.config.ts), at the site's
-// address from its config and SITE_BASE. After Sxip's, from the site's redesign.
+// address from SITE_ORIGIN and SITE_BASE (facts.ts). After Sxip's, from the site's redesign.
 import guide from "virtual:swf2es/guide";
+import { REPOSITORY } from "./site.ts";
 
 interface Page {
   id: string;
@@ -12,7 +13,6 @@ interface Page {
 }
 
 const { site, pages } = guide as { site: string; pages: Page[] };
-const REPOSITORY = "https://github.com/swf2es/swf2es";
 
 /** The index: a title, a summary, a paragraph, and the guide's pages and others as lists. */
 export function index(): string {

@@ -16,13 +16,13 @@ import {
   blob,
   build,
   mplFiles,
+  ORIGIN,
+  REPOSITORY,
   root,
   ruffleFiles,
   version,
 } from "./facts.ts";
 import { readGuide, rewriteLinks } from "./guide.ts";
-
-const REPOSITORY = "https://github.com/swf2es/swf2es";
 
 /** A module the pages import as `id`, which exports `value` as JSON made at build time. */
 function virtual(id: string, value: unknown) {
@@ -49,6 +49,7 @@ const facts = virtual("virtual:swf2es/facts", {
   build,
   blob,
   version,
+  repository: REPOSITORY,
   avmplusSource: avmplus ? `${AVMPLUS}/tree/${avmplus}` : AVMPLUS,
   avmplusCommit: avmplus ? avmplus.slice(0, 12) : "its default branch",
   as3pbSource: as3pbCommit ? `${AS3PB}/tree/${as3pbCommit}` : AS3PB,
@@ -60,8 +61,7 @@ const scores = virtual("virtual:swf2es/compatibility", compatibility(root));
 /** The home page's figures against Flash Player (benchmarks.ts), from docs/benchmarks.md. */
 const races = virtual("virtual:swf2es/benchmarks", benchmarks(root));
 
-/** Where the site is served from; with BASE, its address. */
-const ORIGIN = "https://swf2es.github.io";
+/** The site's address, from SITE_ORIGIN and SITE_BASE (facts.ts). */
 const SITE = new URL(BASE, ORIGIN).href;
 /**
  * The guide for llms.txt and llms-full.txt (astro/pages/llms*.txt.ts), as virtual:swf2es/guide:
