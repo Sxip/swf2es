@@ -2076,4 +2076,17 @@ export const shapeCases: PlayerCase[] = [
     tolerance: 10,
     maxOutliers: 0,
   },
+  {
+    // Gradient ramps read back entry by entry at low quality, a pixel each
+    // (scripts/GradientRamps.as): random opaque stops in RGB and linear RGB, and spans of no
+    // width, going back and ending behind the ramp. Flash's integers, entry for entry.
+    name: "gradient-ramps",
+    swf: (abc) => bare(abc, 1, "GradientRamps", 256, 288),
+    script: "GradientRamps",
+    frames: 1,
+    capture: [1],
+    quality: "low",
+    tolerance: 0,
+    maxOutliers: 0,
+  },
 ];

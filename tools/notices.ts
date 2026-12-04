@@ -50,7 +50,7 @@ export const PUBLISHED = [
  * The packages whose modules player-hosts copies into dist/thread/ for its
  * Web Workers (build-thread.ts): it carries their notices too.
  */
-export const THREAD_PACKAGES = ["codegen", "format", "native", "player", "runtime"];
+export const THREAD_PACKAGES = ["codegen", "format", "native", "player", "render", "runtime"];
 
 /** The packages the browser build, swf2es, bundles (its build.ts): it carries their notices too. */
 export const BUNDLED_PACKAGES = [

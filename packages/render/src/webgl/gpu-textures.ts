@@ -1,8 +1,21 @@
 import type { GlState } from "@swf2es/context3d/device";
+import { RAMP_BYTES, rampOf } from "../ramps.js";
 import { ROW_FLOATS, ROWS_A_LINE, type Rows } from "../rows.js";
 import { MIRROR, REPEAT, SMOOTH } from "../scene.js";
 import { LINE_TEXELS, type Textures } from "../textures.js";
 import { OUTLINE_ROW, OUTLINE_UNIT, ROW_TEXELS, TEXTURE_UNIT } from "./programs.js";
+
+/**
+ * Fewer ramps than this set in a frame (Textures.addRamp) are built on the
+ * CPU (rampOf) into the lines' bytes, uploaded with the other lines, so
+ * that a frame making a ramp or two, as most do, draws nothing more for
+ * them; as many or more, as instances under changing tints make, are
+ * built by the backend's pass on the GPU. Both make the same bytes.
+ */
+const RAMPS_ON_GPU = 16;
+
+/** Whether the machine keeps a word's low byte first, as a texel's red is in rampOf's swapped words. */
+const LITTLE_ENDIAN = new Uint8Array(Uint32Array.of(1).buffer)[0] === 1;
 
 /**
  * The textures the programs read: the registry's, uploaded as they are
@@ -29,9 +42,20 @@ export class GpuTextures {
    * names in `textures`, the bytes of its lines as uploaded, and how many
    * lines it has room for.
    */
-  private lines: WebGLTexture | null = null;
+  lines: WebGLTexture | null = null;
   private lineBytes = new Uint8Array(0);
-  private lineRoom = 0;
+  /** lineBytes as words, which a ramp spanned on the CPU is written into (rampOf). */
+  private lineWords = new Uint32Array(0);
+  lineRoom = 0;
+  /**
+   * The records of the lines built from them (Textures.addRamp), a line's at
+   * its line's place; which lines are built so; and those to build in the
+   * backend's next pass (WebGLBackend's ramps), each once.
+   */
+  rampRecords = new Uint8Array(0);
+  private built = new Uint8Array(0);
+  readonly builds: number[] = [];
+  private building = new Uint8Array(0);
 
   constructor(gl: WebGL2RenderingContext, state: GlState) {
     this.gl = gl;
@@ -47,7 +71,12 @@ export class GpuTextures {
     this.outlineRows = 0;
     this.lines = null;
     this.lineBytes = new Uint8Array(0);
+    this.lineWords = new Uint32Array(0);
     this.lineRoom = 0;
+    this.rampRecords = new Uint8Array(0);
+    this.built = new Uint8Array(0);
+    this.builds.length = 0;
+    this.building = new Uint8Array(0);
     this.textures = [];
     this.samplers = [];
     this.rowsTexture = gl.createTexture() as WebGLTexture;
@@ -144,15 +173,43 @@ export class GpuTextures {
       this.growLines(textures.lines);
     }
 
-    for (const id of textures.pending) {
+    const pending = textures.pending;
+    let ramps = 0;
+    for (let k = 0; k < pending.length; k++) {
+      ramps += textures.get(pending[k])?.ramp ? 1 : 0;
+    }
+
+    const onGpu = ramps >= RAMPS_ON_GPU || !LITTLE_ENDIAN;
+    for (let k = 0; k < pending.length; k++) {
+      const id = pending[k];
       const data = textures.get(id);
       const fill = data?.pixels ? null : (data?.fill ?? null);
       if (!data || (!data.pixels && !data.source && fill === null)) {
         continue;
       }
 
+      if (data.line !== undefined && data.pixels instanceof Uint8Array && data.ramp) {
+        const line = data.line;
+        const record =
+          data.pixels.length === RAMP_BYTES ? data.pixels : data.pixels.subarray(0, RAMP_BYTES);
+        this.rampRecords.set(record, line * RAMP_BYTES);
+        this.built[line] = onGpu ? 1 : 0;
+        this.textures[id] = this.lines;
+        data.pixels = null;
+        if (onGpu) {
+          this.build(line);
+          continue;
+        }
+
+        rampOf(record, this.lineWords, true, line * LINE_TEXELS);
+        linesFrom = Math.min(linesFrom, line);
+        linesTo = Math.max(linesTo, line + 1);
+        continue;
+      }
+
       if (data.line !== undefined && data.pixels instanceof Uint8Array) {
         this.lineBytes.set(data.pixels.subarray(0, LINE_TEXELS * 4), data.line * LINE_TEXELS * 4);
+        this.built[data.line] = 0;
         this.textures[id] = this.lines;
         linesFrom = Math.min(linesFrom, data.line);
         linesTo = Math.max(linesTo, data.line + 1);
@@ -290,8 +347,34 @@ export class GpuTextures {
     textures.pending.length = 0;
 
     if (grown || linesTo > 0) {
-      this.uploadLines(grown ? 0 : linesFrom, grown ? this.lineRoom : linesTo);
+      const from = grown ? 0 : linesFrom;
+      const to = grown ? this.lineRoom : linesTo;
+      this.uploadLines(from, to);
+      // Lines built from records in between had their bytes overwritten with none: built again.
+      for (let line = from; line < to; line++) {
+        if (this.built[line]) {
+          this.build(line);
+        }
+      }
     }
+  }
+
+  /** Line `line` built from its record in the backend's next pass, once however often asked. */
+  private build(line: number): void {
+    if (!this.building[line]) {
+      this.building[line] = 1;
+      this.builds.push(line);
+    }
+  }
+
+  /** The lines built (builds), done with. */
+  builtAll(): void {
+    const builds = this.builds;
+    for (let i = 0; i < builds.length; i++) {
+      this.building[builds[i]] = 0;
+    }
+
+    this.builds.length = 0;
   }
 
   /**
@@ -303,6 +386,16 @@ export class GpuTextures {
     const bytes = new Uint8Array(room * LINE_TEXELS * 4);
     bytes.set(this.lineBytes);
     this.lineBytes = bytes;
+    this.lineWords = new Uint32Array(bytes.buffer);
+    const records = new Uint8Array(room * RAMP_BYTES);
+    records.set(this.rampRecords);
+    this.rampRecords = records;
+    const built = new Uint8Array(room);
+    built.set(this.built);
+    this.built = built;
+    const building = new Uint8Array(room);
+    building.set(this.building);
+    this.building = building;
     this.lineRoom = room;
     this.lines ??= this.gl.createTexture() as WebGLTexture;
   }

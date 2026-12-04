@@ -4,13 +4,15 @@
 // copy (GpuCopy), which BitmapData.draw draws into on the GPU (RenderView's
 // drawInto): it then holds the store's pixels alone, is shown as it is and
 // never let go of for being idle, till a script reads the pixels back.
-import type { ColorTransform, GradientStop } from "@swf2es/format";
+import type { ColorTransform } from "@swf2es/format";
 import {
   CLAMP,
   IDLE_FRAMES,
   MESH,
   MIRROR,
+  RAMP_BYTES,
   REPEAT,
+  rampOf,
   SMOOTH,
   type TextureHandle,
   type Textures,
@@ -25,7 +27,7 @@ import {
 } from "../bitmap/bitmap.js";
 import type { PixelRect } from "../bitmap/pixel-rect.js";
 import { sameColor } from "../display/color.js";
-import { ramp, transformedStops } from "../display/gradients.js";
+import { rampRecord } from "../display/gradients.js";
 import type { GradientFill } from "../display/shapes.js";
 import { moveLast } from "../display/value-lists.js";
 import type { BitmapSampling, PartPaint } from "./shapes.js";
@@ -47,6 +49,8 @@ const GRADIENT_RAMPS = 8;
 interface KeptGradient {
   ct: ColorTransform | null;
   handle: TextureHandle;
+  /** Whether it is a line the backend builds from a record (Textures.addRamp). */
+  built: boolean;
 }
 
 /** A texture made of pixels that change: a store's, kept as of its version. */
@@ -111,10 +115,10 @@ export class Paints {
    * latest used last.
    */
   private readonly gradients = new WeakMap<GradientFill, KeptGradient[]>();
-  /** A ramp in ARGB, on a big-endian machine (rampInto). */
+  /** A ramp in ARGB, on a big-endian machine (rampBytes). */
   private readonly colors = new Uint32Array(RAMP);
   /**
-   * Each ramp's bytes as words (rampInto), by the bytes: Textures lends the
+   * Each ramp's bytes as words (rampBytes), by the bytes: Textures lends the
    * same ones again once uploaded, so a ramp made each frame makes no view.
    */
   private readonly words = new WeakMap<Uint8Array, Uint32Array>();
@@ -331,11 +335,12 @@ export class Paints {
     // makeRoom, a list past GRADIENT_RAMPS, as a frame of many instances leaves it, keeps its
     // length till its ramps go idle (GRADIENT_IDLE_FRAMES).
     const reused = known ? null : this.reusable(made);
-    const bytes = this.textures.bytes(RAMP * 4, reused ? reused.handle.id : -1);
-    this.rampInto(ct ? transformedStops(fill.stops, ct) : fill.stops, fill.linearRgb, bytes);
+    const record = this.textures.bytes(RAMP_BYTES, reused?.built ? reused.handle.id : -1);
+    rampRecord(record, fill.stops, fill.linearRgb, ct);
     if (reused) {
       const id = reused.handle.id;
-      this.textures.refill(id, RAMP, 1, bytes, GRADIENT_IDLE_FRAMES);
+      const pixels = reused.built ? record : this.rampBytes(record, id);
+      this.textures.refill(id, RAMP, 1, pixels, GRADIENT_IDLE_FRAMES);
       // Named now, so that no draw later in the frame takes it as well.
       this.textures.use(id);
       reused.ct = ct && { ...ct };
@@ -343,26 +348,29 @@ export class Paints {
       return reused.handle;
     }
 
+    const line = this.textures.addRamp(record, GRADIENT_IDLE_FRAMES);
     const handle =
-      this.textures.addLine(bytes, GRADIENT_IDLE_FRAMES) ??
-      this.textures.add(RAMP, 1, bytes, GRADIENT_IDLE_FRAMES);
+      line ?? this.textures.add(RAMP, 1, this.rampBytes(record, -1), GRADIENT_IDLE_FRAMES);
     // Made again under its colour, or a new colour's kept: those let go of forgotten, and the
     // least lately used past GRADIENT_RAMPS (makeRoom).
     if (known) {
       known.handle = handle;
+      known.built = line !== null;
     } else {
       this.makeRoom(made);
-      made.push({ ct: ct && { ...ct }, handle });
+      made.push({ ct: ct && { ...ct }, handle, built: line !== null });
     }
 
     return handle;
   }
 
   /**
-   * A ramp of `stops` into `bytes`, RGBA: spanned straight into them as
-   * words where the machine is little-endian, else through ARGB.
+   * The ramp `record` holds as RGBA bytes Textures lends for texture `id`,
+   * for one of its own where the lines are all taken: built straight into
+   * them as words where the machine is little-endian, else through ARGB.
    */
-  private rampInto(stops: readonly GradientStop[], linearRgb: boolean, bytes: Uint8Array): void {
+  private rampBytes(record: Uint8Array, id: number): Uint8Array {
+    const bytes = this.textures.bytes(RAMP * 4, id);
     if (LITTLE_ENDIAN && bytes.byteOffset % 4 === 0) {
       let words = this.words.get(bytes);
       if (!words) {
@@ -370,11 +378,12 @@ export class Paints {
         this.words.set(bytes, words);
       }
 
-      ramp(stops, linearRgb, words, true);
-      return;
+      rampOf(record, words, true);
+      return bytes;
     }
 
-    rgbaInto(ramp(stops, linearRgb, this.colors), bytes);
+    rgbaInto(rampOf(record, this.colors), bytes);
+    return bytes;
   }
 
   /**
