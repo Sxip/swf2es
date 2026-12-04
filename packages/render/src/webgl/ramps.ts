@@ -118,8 +118,9 @@ void main(void) {
         ivec4 d = colorOf(span) - x;
         int j = k - from;
         // floor(n / w) exactly: n is within 255 * 255 of 0, so (n + 0.5) / w is
-        // at least 0.5 / w from a whole number, more than a float's error; and the
-        // remainder puts any quotient one out right.
+        // at least 0.5 / w from a whole number, which a division up to about 16 ULP
+        // out cannot cross; the remainder puts the quotient right on a GPU that
+        // divides worse.
         ivec4 n = d * j;
         ivec4 q = ivec4(floor((vec4(n) + 0.5) / float(w)));
         ivec4 r = n - q * w;
