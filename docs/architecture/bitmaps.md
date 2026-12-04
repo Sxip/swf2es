@@ -423,8 +423,9 @@ any spread reaches past the gradient's circle. That path is a program of
 its own (`radialFillFragment`), which draws only the runs that hold a
 radial gradient's fill (`RADIAL_FILL`): in the fill program, untaken, it
 made plain fills slower on Intel's GPUs. The blend program, which draws
-a lone fill straight in a blend mode, and the stage fill program have it
-too. The half pixel is taken
+a lone fill straight in a blend mode, has a radial variant of its own
+that has it (`radialBlendFillFragment`), and the stage fill program has
+it too. The half pixel is taken
 in the shape's space, so each pixel reads at its corner only where the
 shape is drawn at its own size: scaled by s, it reads (s − 1) / 2 stage
 pixels up and left of it, where adl reads at the corner still. A radial

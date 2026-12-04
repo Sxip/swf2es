@@ -397,7 +397,10 @@ with the context:
   the plain or the radial program by its kind, as the view marks it
   `RADIAL_FILL`, and in the fill program that path cost Intel's 2,000
   plain shapes 9 %). The blend program, which draws a single fill straight
-  onto what is below in a blend mode, and the stage fill program find the
+  onto what is below in a blend mode, has a radial variant of its own
+  (`radialBlendFillFragment`), linked the same way and chosen per draw by
+  the same mark: the radial path in it made SwiftShader's frames of 500
+  plain shapes in blend modes 3 % longer. The stage fill program finds the
   radial place too. Then drawTriangles' meshes (textured in
   perspective, their bitmap read as adl reads it), the glyph program, the
   filter passes, the blend formulas, the 3D plane. A closed set, compiled
