@@ -377,7 +377,7 @@ export function radialPixels(
     for (let i = 0; i < columns; i++) {
       const x = region.x + (i * region.width) / columns - m.tx;
       const y = region.y + (j * region.height) / rows - m.ty;
-      const t = place(ia * x + ic * y, ib * x + id * y, f);
+      const t = radialPlace(ia * x + ic * y, ib * x + id * y, f);
       out[j * columns + i] = colors[radialIndex(t, spread, f)];
     }
   }
@@ -386,7 +386,7 @@ export function radialPixels(
 }
 
 /** Where (px, py) lies from the focal point (f, 0) to the unit circle along the ray through it: 0 at the focus, 1 on the circle. */
-function place(px: number, py: number, f: number): number {
+export function radialPlace(px: number, py: number, f: number): number {
   const dx = px - f;
   const dy = py;
   const dd = dx * dx + dy * dy;

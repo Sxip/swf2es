@@ -191,15 +191,21 @@ const RAMP_TEXELS = 256;
 /**
  * Where p, in the gradient square's place (a unit its radius), lies out
  * from the focal point (f, 0) to the circle along the ray through it, as
- * display/gradients.ts's place finds it: 0 at the focus, 1 on the circle;
- * on a focus off the centre 1, the last stop, and on the centre of one
- * centred 0, which the row's least entry raises (Rows.radial: 8 for a
+ * display/gradients.ts's radialPlace finds it: 0 at the focus, 1 on the
+ * circle; on a focus off the centre 1, the last stop, and on the centre of
+ * one centred 0, which the row's least entry raises (Rows.radial: 8 for a
  * padded one). 1 / s where the ray f + s d meets the circle, in whichever
  * of its two forms subtracts nothing, as a float's few digits would lose a
- * focus near the circle's.
+ * focus near the circle's. A point so far out that its square overflows,
+ * as a matrix all but collapsed puts one, is as far out as it is across.
  */
-const radialPlace = `float radialPlace(vec2 p, float f) {
+export const radialPlace = `float radialPlace(vec2 p, float f) {
   vec2 d = vec2(p.x - f, p.y);
+  float across = max(abs(d.x), abs(d.y));
+  if (across > 1e18) {
+    return across;
+  }
+
   float dd = dot(d, d);
   if (dd < 1e-12) {
     return f != 0.0 ? 1.0 : 0.0;
