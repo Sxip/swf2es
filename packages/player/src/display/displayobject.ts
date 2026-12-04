@@ -8,7 +8,7 @@ import type { ButtonObject } from "./buttonobject.js";
 import type { Container } from "./container.js";
 import type { Drawing } from "./drawing.js";
 import { type Filter, filterOfSwf } from "./filters.js";
-import { type Rect, shifted } from "./geometry.js";
+import { type Rect, sameLinear, shifted } from "./geometry.js";
 import { compose3D, decompose3D, identity3D } from "./matrix3d.js";
 import { placedInPerspective } from "./perspective.js";
 import type { Places } from "./places.js";
@@ -530,10 +530,12 @@ export class DisplayObject {
    */
   changedAt = 0;
   /**
-   * changedAt but for the changes `invalidate` was told were moves, of its
-   * 2D matrix alone: since then it draws as it did, wherever it stands,
-   * which a filtered object's mask is held to apart from its place
-   * (FilterLayers.keptOutput).
+   * changedAt but for the changes `invalidate` was told were moves: its 2D
+   * matrix translated, its scale, turn and skew (a b c d) as they were, and
+   * nothing else. Since then it draws as it did, wherever it stands, which a
+   * filtered object's mask is held to apart from its place
+   * (FilterLayers.keptOutput). Not a scale: a 9-slice and line widths
+   * follow an object's own a b c d, whatever its place on the stage.
    */
   changedInPlaceAt = 0;
 
@@ -544,7 +546,7 @@ export class DisplayObject {
 
   /**
    * Mark a change, and that its ancestors have a changed descendant. A
-   * `move` changed its 2D matrix and nothing else, which leaves
+   * `move` translated its 2D matrix and changed nothing else, which leaves
    * changedInPlaceAt be; told so of more than TRANSFORM, it is a change.
    */
   invalidate(what: number, move = false): void {
@@ -687,8 +689,8 @@ export class DisplayObject {
 
   /** As setMatrix, with a matrix made for it, which it keeps: a place's, on each move of each frame. */
   private adoptMatrix(m: Matrix): void {
-    // Out of 3D it may draw otherwise than moved.
-    const flat = this.space === null;
+    // Out of 3D, or scaled, turned or skewed, it may draw otherwise than moved.
+    const move = this.space === null && sameLinear(this.matrix, m);
     this.space = null;
     this.unmade = false;
     this.matrix = m;
@@ -696,7 +698,7 @@ export class DisplayObject {
     this.scaleY = Math.hypot(m.c, m.d);
     this.rotation = Math.atan2(m.b, m.a) * DEGREES;
     this.skew = normalizeDegrees(Math.atan2(-m.c, m.d) * DEGREES - this.rotation);
-    this.invalidate(TRANSFORM, flat);
+    this.invalidate(TRANSFORM, move);
   }
 
   /**
@@ -724,7 +726,7 @@ export class DisplayObject {
     this.scaleX = v;
     if (column) {
       this.matrix = { ...this.matrix, a: column[0], b: column[1] };
-      this.invalidate(TRANSFORM, true);
+      this.invalidate(TRANSFORM);
     } else {
       this.remake();
     }
@@ -746,7 +748,7 @@ export class DisplayObject {
     this.scaleY = v;
     if (column) {
       this.matrix = { ...this.matrix, c: column[0], d: column[1] };
-      this.invalidate(TRANSFORM, true);
+      this.invalidate(TRANSFORM);
     } else {
       this.remake();
     }
@@ -776,7 +778,7 @@ export class DisplayObject {
       tx: this.matrix.tx,
       ty: this.matrix.ty,
     };
-    this.invalidate(TRANSFORM, true);
+    this.invalidate(TRANSFORM);
   }
 
   /** Its 3D transform, made from the 2D matrix the first time, a -0 in it taken as 0. */

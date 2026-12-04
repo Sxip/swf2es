@@ -323,6 +323,37 @@ test("a mask that may clip otherwise makes the filtered output anew", () => {
   }
 });
 
+test("a 9-sliced alpha mask scaled as its parent is unscaled makes the output anew", () => {
+  // The same on the stage, but a 9-slice follows the mask's own scale: at 1 it is not sliced.
+  const r = masked();
+  const scaler = new Container();
+  r.holder.addChildAt(scaler, 2);
+  scaler.setMatrix({ a: 0.5, b: 0, c: 0, d: 1, tx: 0, ty: 0 });
+  r.holder.removeChild(r.mask);
+  scaler.addChildAt(r.mask, 0);
+  r.mask.setMatrix({ a: 2, b: 0, c: 0, d: 1, tx: 200, ty: 100 });
+  r.mask.scale9Grid = { xMin: -5, yMin: -5, xMax: 5, yMax: 5 };
+  r.mask.setCachedAsBitmap(true);
+  r.item.setCachedAsBitmap(true);
+  r.state.byAlpha = true;
+  r.frame();
+  assert.equal(r.frame(), true);
+
+  const before = onStage(r.mask);
+  scaler.setMatrix(at(0, 0));
+  r.mask.setScaleX(1);
+  r.mask.setMatrix({ ...r.mask.matrix, tx: 100 });
+  assert.deepEqual(onStage(r.mask), before);
+  assert.equal(r.frame(), false);
+  assert.equal(r.frame(), true);
+
+  // Placed whole by a timeline, as one tag does both.
+  scaler.setMatrix({ a: 0.5, b: 0, c: 0, d: 1, tx: 0, ty: 0 });
+  r.mask.setMatrix({ a: 2, b: 0, c: 0, d: 1, tx: 200, ty: 100 });
+  assert.deepEqual(onStage(r.mask), before);
+  assert.equal(r.frame(), false);
+});
+
 test("a change in what a mask holds makes the filtered output anew, moved with the object or not", () => {
   const rig = () => {
     const r = masked();
