@@ -24,6 +24,7 @@ const snippets = [
     lang: "html",
     code: `<script src="${cdn}/dist/plugin.js" crossorigin></script>
 <script src="swfobject.js"></script>
+
 <script type="module">
   import { watchFlash } from "${cdn}";
 
@@ -41,11 +42,19 @@ swf2es movie.swf -o movie.swf2es --emit-libraries`,
   },
   {
     title: "On the desktop",
-    text: "Play a SWF in a window of its own, with sockets and files.",
+    text: "Play a SWF from a file or a URL, or an AIR application, in a window of its own, with sockets and files.",
     file: "terminal",
     guide: "docs/play-a-swf-on-the-desktop/",
     lang: "sh",
-    code: "npx @swf2es/desktop movie.swf",
+    // Each comment above its command, which the window is too narrow to have them beside.
+    code: `# a local SWF
+npx @swf2es/desktop movie.swf
+# one by its URL
+npx @swf2es/desktop https://example.com/movie.swf
+# its trace() in the terminal
+npx @swf2es/desktop --trace movie.swf
+# an AIR application, by its descriptor
+npx @swf2es/desktop app.xml`,
   },
 ];
 ---

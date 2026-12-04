@@ -7,7 +7,13 @@ import { benchmarks, number, REPOSITORY } from "../../site.ts";
 const { avm2, avm1, behind, run } = benchmarks;
 const ahead = avm2.filter((race) => race.ratio > 1).length;
 const ratios = avm1.map((race) => race.ratio);
-const everywhere = ahead === avm2.length && ratios.every((ratio) => ratio > 1);
+// What the totals show and no more: they are against adl, and the projectors are ahead on some.
+const heading =
+  ahead === avm2.length
+    ? `Ahead of Flash on all ${ahead} AS3 benchmarks.`
+    : ahead > 0
+      ? `Ahead of Flash on ${ahead} of ${avm2.length} AS3 benchmarks.`
+      : "Timed against Flash.";
 /** A ratio as docs/benchmarks.md gives it, to the places it gives. */
 const times = (n: number) => `${n}×`;
 const ms = (n: number) => `${number(n)} ms`;
@@ -23,8 +29,8 @@ const source = `${REPOSITORY}/blob/main/docs/benchmarks.md`;
 <section id="speed" class="chapter">
   <div class="intro">
     <h2>
-      {everywhere ? "Faster than Flash Player in every benchmark." : "Timed against Flash Player."}
-      <span>Against its JIT and its interpreter, in AIR's adl.</span>
+      {heading}
+      <span>Measured against Flash's JIT and interpreter in AIR's adl.</span>
     </h2>
   </div>
 

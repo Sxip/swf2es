@@ -41,6 +41,11 @@
   /* The hero's and the close's blue, which white text sits on. */
   --swf2es-ink: #1a4aa0;
   --swf2es-button: #3d7fe0;
+  /*
+   * A select's options in the theme's own text, worked out here on :root, in either theme, so
+   * the header over the hero, which turns its text white, does not turn them white too.
+   */
+  --swf2es-option-text: var(--sl-color-gray-1);
 }
 
 :root[data-theme="light"] {
@@ -123,6 +128,14 @@ header.header {
   --swf2es-muted: rgb(255 255 255 / 0.85);
   border-bottom-color: transparent;
   background-color: transparent;
+}
+
+/*
+ * The theme picker's options open in the browser's own menu, on --sl-color-bg-nav, which the
+ * header keeps; white on it, they vanished in the light theme.
+ */
+:root[data-over-hero] header.header option {
+  color: var(--swf2es-option-text);
 }
 
 /* The main page's frame keeps none of Starlight's padding around the home page's sections. */
