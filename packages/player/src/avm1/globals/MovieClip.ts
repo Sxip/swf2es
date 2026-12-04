@@ -159,7 +159,7 @@ function size(d: DisplayObject): [number, number] {
 function moveTo(d: DisplayObject, x: number | null, y: number | null): void {
   d.touch();
   d.matrix = { ...d.matrix, tx: x ?? d.matrix.tx, ty: y ?? d.matrix.ty };
-  d.invalidate(TRANSFORM);
+  d.invalidate(TRANSFORM, d.space === null);
 }
 
 /** `at` in pixels moved by `offset` in twips, summed in twips as Flash keeps positions. */

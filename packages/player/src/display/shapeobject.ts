@@ -147,14 +147,14 @@ export class ShapeObject extends DisplayObject {
    * (`cache-replace`). The cache turned off counts only where a frame is
    * drawn so: off and on again in between, it stands (the view's to tell).
    */
-  override invalidate(what: number): void {
+  override invalidate(what: number, move = false): void {
     const stale = this.stale;
     if (stale && what & TRANSFORM && !stale.stands(this)) {
       this.stale = null;
       what |= CONTENT;
     }
 
-    super.invalidate(what);
+    super.invalidate(what, move);
   }
 }
 

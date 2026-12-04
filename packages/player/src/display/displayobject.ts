@@ -529,16 +529,31 @@ export class DisplayObject {
    * of it into a bitmap draws so again while this is no later than then.
    */
   changedAt = 0;
+  /**
+   * changedAt but for the changes `invalidate` was told were moves, of its
+   * 2D matrix alone: since then it draws as it did, wherever it stands,
+   * which a filtered object's mask is held to apart from its place
+   * (FilterLayers.keptOutput).
+   */
+  changedInPlaceAt = 0;
 
   /** A store it shows or fills with changed its pixels, or was disposed. */
   pixelsChanged(disposed: boolean): void {
     this.invalidate(disposed ? CONTENT : PIXELS);
   }
 
-  /** Mark a change, and that its ancestors have a changed descendant. */
-  invalidate(what: number): void {
+  /**
+   * Mark a change, and that its ancestors have a changed descendant. A
+   * `move` changed its 2D matrix and nothing else, which leaves
+   * changedInPlaceAt be; told so of more than TRANSFORM, it is a change.
+   */
+  invalidate(what: number, move = false): void {
     this.dirty |= what;
     this.changedAt = ++pickWork.changes;
+    if (!move || what !== TRANSFORM) {
+      this.changedInPlaceAt = this.changedAt;
+    }
+
     for (let p = this.parent; p && !p.descendantsDirty; p = p.parent) {
       p.descendantsDirty = true;
     }
@@ -672,6 +687,8 @@ export class DisplayObject {
 
   /** As setMatrix, with a matrix made for it, which it keeps: a place's, on each move of each frame. */
   private adoptMatrix(m: Matrix): void {
+    // Out of 3D it may draw otherwise than moved.
+    const flat = this.space === null;
     this.space = null;
     this.unmade = false;
     this.matrix = m;
@@ -679,7 +696,7 @@ export class DisplayObject {
     this.scaleY = Math.hypot(m.c, m.d);
     this.rotation = Math.atan2(m.b, m.a) * DEGREES;
     this.skew = normalizeDegrees(Math.atan2(-m.c, m.d) * DEGREES - this.rotation);
-    this.invalidate(TRANSFORM);
+    this.invalidate(TRANSFORM, flat);
   }
 
   /**
@@ -707,7 +724,7 @@ export class DisplayObject {
     this.scaleX = v;
     if (column) {
       this.matrix = { ...this.matrix, a: column[0], b: column[1] };
-      this.invalidate(TRANSFORM);
+      this.invalidate(TRANSFORM, true);
     } else {
       this.remake();
     }
@@ -729,7 +746,7 @@ export class DisplayObject {
     this.scaleY = v;
     if (column) {
       this.matrix = { ...this.matrix, c: column[0], d: column[1] };
-      this.invalidate(TRANSFORM);
+      this.invalidate(TRANSFORM, true);
     } else {
       this.remake();
     }
@@ -759,7 +776,7 @@ export class DisplayObject {
       tx: this.matrix.tx,
       ty: this.matrix.ty,
     };
-    this.invalidate(TRANSFORM);
+    this.invalidate(TRANSFORM, true);
   }
 
   /** Its 3D transform, made from the 2D matrix the first time, a -0 in it taken as 0. */

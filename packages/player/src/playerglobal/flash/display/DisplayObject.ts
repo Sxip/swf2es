@@ -206,7 +206,7 @@ function transform(d: DisplayObject, change: (m: Matrix) => void): void {
   change(m);
   d.matrix = m;
   d.touch();
-  d.invalidate(TRANSFORM);
+  d.invalidate(TRANSFORM, true);
 }
 
 const IDENTITY_COLOR = { rMul: 1, gMul: 1, bMul: 1, aMul: 1, rAdd: 0, gAdd: 0, bAdd: 0, aAdd: 0 };
