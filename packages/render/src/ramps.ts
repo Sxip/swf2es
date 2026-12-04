@@ -1,5 +1,7 @@
-// Gradient ramps built from their stops: a record of a ramp's stops, and
-// rampOf, which builds its 256 entries from it. The arithmetic is Flash's, as adl's ramps
+// Gradient ramps built from their stops (Textures.addRamp): a record of a
+// ramp's stops, from which the backend builds its 256 entries on the GPU,
+// a line of the lines' texture, and rampOf, which builds the same entries
+// on the CPU, entry for entry. The arithmetic is Flash's, as adl's ramps
 // read back entry by entry show: each channel spanned between two stops in
 // integers, c0 + floor((c1 - c0) * (k - r0) / (r1 - r0)); a span taking
 // one entry at least, as Flash's loop does, so that a span of no width or

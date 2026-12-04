@@ -415,7 +415,8 @@ going back takes its first stop's colour, and one ending behind where
 the ramp has got to is carried on past its end, each channel wrapped
 into its byte; the last colour goes on to the end, and no stops are
 black. `@swf2es/render`'s `ramps.ts` builds a ramp so from a record of
-its stops (`rampOf`). A
+its stops, on the GPU (`webgl/ramps.ts`) or the CPU (`rampOf`), to the
+same bytes. A
 pixel takes entry floor(256 · t), t read at its top left corner, not its
 centre; pad clamps, repeat wraps and reflect mirrors t, as a texture's
 clamp, repeat and mirrored repeat do with a ramp of 256 texels. So a

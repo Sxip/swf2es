@@ -2,6 +2,13 @@
 // their row, and sharing one of the fill program's units.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import {
+  RAMP_BYTES,
+  RAMP_COLORS,
+  RAMP_COUNT,
+  RAMP_RATIOS,
+  rampOf,
+} from "../../../packages/render/dist/ramps.js";
 import { RADIAL, RADIAL_LEAST_STEP, ROW_FLOATS, Rows } from "../../../packages/render/dist/rows.js";
 import { LINE_TEXELS, Textures } from "../../../packages/render/dist/textures.js";
 import { Draws } from "../../../packages/render/dist/webgl/draws.js";
@@ -133,6 +140,47 @@ test("the backend keeps the lines in one texture, which every line's id names an
   textures.remove(a.id);
   gpu.uploadTextures(textures, () => {});
   assert.ok(!deleted.includes(gpu.textures[b.id] as object));
+});
+
+test("a frame's few ramps are spanned into the lines' bytes, its many marked to be built on the GPU", () => {
+  const uploaded: Uint8Array[] = [];
+  const gl = {
+    TEXTURE_2D: 1,
+    RGBA8: 2,
+    RGBA: 3,
+    UNSIGNED_BYTE: 4,
+    createTexture: () => ({}),
+    deleteTexture() {},
+    texImage2D: (...args: unknown[]) => uploaded.push((args[8] as Uint8Array).slice()),
+    texSubImage2D() {},
+  } as unknown as ConstructorParameters<typeof GpuTextures>[0];
+  const state = {
+    bindTexture() {},
+    activeTexture() {},
+    dropTexture() {},
+  } as unknown as ConstructorParameters<typeof GpuTextures>[1];
+  // Red to blue over the ramp, opaque.
+  const record = new Uint8Array(RAMP_BYTES);
+  record[RAMP_COUNT] = 2;
+  record[RAMP_RATIOS + 1] = 255;
+  record.set([255, 0, 0, 255, 0, 0, 255, 255], RAMP_COLORS);
+  const expected = new Uint8Array(rampOf(record, new Uint32Array(LINE_TEXELS), true).buffer);
+
+  const gpu = new GpuTextures(gl, state);
+  const textures = new Textures();
+  const few = Array.from({ length: 15 }, () => textures.addRamp(record));
+  gpu.uploadTextures(textures, () => {});
+  assert.equal(gpu.builds.length, 0);
+  const line = textures.lineOf((few[3] as { id: number }).id);
+  const bytes = uploaded[0] as Uint8Array;
+  assert.deepEqual(bytes.subarray(line * LINE_TEXELS * 4, (line + 1) * LINE_TEXELS * 4), expected);
+
+  for (let i = 0; i < 16; i++) {
+    textures.addRamp(record);
+  }
+
+  gpu.uploadTextures(textures, () => {});
+  assert.equal(gpu.builds.length, 16);
 });
 
 test("line textures share one of the fill program's units, so that they never end a run", () => {

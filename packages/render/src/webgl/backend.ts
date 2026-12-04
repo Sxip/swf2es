@@ -35,6 +35,7 @@ import { KernelPrograms } from "./kernels.js";
 import { LinkLosses } from "./losses.js";
 import { ProgramQueue } from "./precompile.js";
 import { LAYER_UNIT, TEXTURE_UNIT } from "./programs.js";
+import { RampBuilder } from "./ramps.js";
 import { Stage } from "./stage.js";
 import { type Layer, type Open, objectOf, type Target, TargetPool } from "./targets.js";
 
@@ -96,6 +97,8 @@ export class WebGLBackend {
   private readonly pool: TargetPool;
   private readonly stage: Stage;
   private readonly gpu: GpuTextures;
+  /** Ramps built from their records into the lines' texture (Textures.addRamp). */
+  private readonly ramps: RampBuilder;
   private readonly atlas: GeometryAtlas;
   private readonly compositor: Compositor;
   private readonly draws: Draws;
@@ -156,6 +159,7 @@ export class WebGLBackend {
     this.pool = new TargetPool(gl, this.state);
     this.stage = new Stage(gl, this.state, this.pool);
     this.gpu = new GpuTextures(gl, this.state);
+    this.ramps = new RampBuilder(gl, this.state);
     this.atlas = new GeometryAtlas(gl, this.state);
     this.compositor = new Compositor(
       gl,
@@ -325,10 +329,12 @@ export class WebGLBackend {
     this.stage.setUp();
     this.atlas.setUp();
     this.gpu.setUp();
+    this.ramps.setUp();
     // The context's own, gone with it.
     this.textureFramebuffers = [];
     // Linked last: a context lost meanwhile throws here (gaveUp), the rest made, for destroy.
     this.draws.setUp(textureMost);
+    this.ramps.link();
     this.compositor.setUp();
   }
 
@@ -389,7 +395,7 @@ export class WebGLBackend {
     const gl = this.gl;
     this.frameFilters = filters;
     this.atlas.place(geometries);
-    this.gpu.uploadTextures(textures, this.clearTexture);
+    this.uploadTextures(textures);
     for (const id of keeps.removed) {
       this.pool.release(id);
     }
@@ -842,7 +848,7 @@ export class WebGLBackend {
       return false;
     }
 
-    this.gpu.uploadTextures(textures, this.clearTexture);
+    this.uploadTextures(textures);
     const framebuffer = this.textureFramebuffer(id);
     if (!framebuffer) {
       return false;
@@ -850,6 +856,17 @@ export class WebGLBackend {
 
     this.clearRect(framebuffer, x, y, width, height, pixel);
     return true;
+  }
+
+  /**
+   * The textures uploaded (GpuTextures' uploadTextures), then the lines set
+   * from ramps' records built from them (RampBuilder).
+   */
+  private uploadTextures(textures: Textures): void {
+    this.gpu.uploadTextures(textures, this.clearTexture);
+    if (this.gpu.builds.length > 0) {
+      this.ramps.build(this.gpu, this.gpu.sampler(0));
+    }
   }
 
   /** A texture of one colour, `width` by `height`, made: cleared to it (GpuTextures' uploadTextures). */
@@ -906,7 +923,7 @@ export class WebGLBackend {
       return false;
     }
 
-    this.gpu.uploadTextures(textures, this.clearTexture);
+    this.uploadTextures(textures);
     const source = this.textureFramebuffer(from);
     const target = source ? this.textureFramebuffer(to) : null;
     if (!source || !target) {
@@ -1140,6 +1157,7 @@ export class WebGLBackend {
       this.overProgram = null;
     }
 
+    this.ramps.destroy();
     this.gpu.destroy();
     this.state.forget();
   }
