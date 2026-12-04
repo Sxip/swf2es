@@ -334,8 +334,8 @@ export class WebGLBackend {
     this.textureFramebuffers = [];
     // Linked last: a context lost meanwhile throws here (gaveUp), the rest made, for destroy.
     this.draws.setUp(textureMost);
-    this.ramps.link();
     this.compositor.setUp();
+    this.ramps.link();
   }
 
   /**

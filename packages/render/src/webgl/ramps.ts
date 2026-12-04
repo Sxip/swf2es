@@ -5,12 +5,7 @@
 // run of lines one after another, each texel's record read from a texture of
 // them by its row, uploaded from the first line set to the last; no uniform
 // array, nothing indexed by gl_DrawID.
-import {
-  beginProgram,
-  endProgram,
-  type GlState,
-  type PendingProgram,
-} from "@swf2es/context3d/device";
+import { type GlState, linkProgram } from "@swf2es/context3d/device";
 import {
   RAMP_BYTES,
   RAMP_COLORS,
@@ -147,7 +142,6 @@ export class RampBuilder {
   private readonly gl: WebGL2RenderingContext;
   private readonly state: GlState;
   private program: WebGLProgram | null = null;
-  private pending: PendingProgram | null = null;
   private records: WebGLTexture | null = null;
   private recordRoom = 0;
   private srgb: WebGLTexture | null = null;
@@ -163,13 +157,12 @@ export class RampBuilder {
   }
 
   /**
-   * As the context comes or comes back: nothing made yet but the program,
-   * begun, which link ends with the backend's others, so that a frame or a
-   * BitmapData drawn while a link would fail needs none.
+   * As the context comes or comes back, and once what it made is deleted:
+   * nothing made yet, the program included, which link makes. Nothing here
+   * touches the context, so that destroy works on a lost one.
    */
   setUp(): void {
     this.program = null;
-    this.pending = beginProgram(this.gl, RAMP_VERTEX, RAMP_FRAGMENT);
     this.records = null;
     this.recordRoom = 0;
     this.srgb = null;
@@ -178,12 +171,15 @@ export class RampBuilder {
     this.target = null;
   }
 
-  /** The program begun at setUp linked, its samplers told their units. */
+  /**
+   * The program linked, its samplers told their units: the last of the
+   * backend's setUp, so that a context lost meanwhile throws here with all
+   * else made, for destroy, and a frame or a BitmapData drawn while links
+   * would fail needs none.
+   */
   link(): void {
-    const pending = this.pending as PendingProgram;
-    this.pending = null;
-    const program = endProgram(this.gl, pending);
     const gl = this.gl;
+    const program = linkProgram(gl, RAMP_VERTEX, RAMP_FRAGMENT);
     this.state.useProgram(program);
     gl.uniform1i(gl.getUniformLocation(program, "uRecords"), TEXTURE_UNIT);
     gl.uniform1i(gl.getUniformLocation(program, "uSrgb"), LAYER_UNIT);
@@ -202,7 +198,7 @@ export class RampBuilder {
     }
 
     gl.deleteFramebuffer(this.framebuffer);
-    gl.deleteProgram(this.program ?? this.pending?.program ?? null);
+    gl.deleteProgram(this.program);
     this.setUp();
   }
 
