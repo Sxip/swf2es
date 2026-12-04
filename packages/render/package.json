@@ -22,6 +22,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./ramps": {
+      "types": "./dist/ramps.d.ts",
+      "default": "./dist/ramps.js"
+    },
     "./webgl": {
       "types": "./dist/webgl/index.d.ts",
       "default": "./dist/webgl/index.js"

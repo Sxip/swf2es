@@ -189,10 +189,13 @@ and a cache of its state, so that nothing is set twice
 `@swf2es/render` is the renderer ([renderer.md](../renderer.md)). Its core
 (scene list, rows, geometries, the planner and the command buffer it
 writes) loads no DOM or node types and is tested as data;
-`@swf2es/render/webgl` executes the commands. The player drives it
-through `RenderView` (`@swf2es/player/scene`, kept off the player's index
-so that a host that draws nothing loads none of it), which owns its
-canvas and walks the display list into the scene list.
+`@swf2es/render/webgl` executes the commands. `@swf2es/render/ramps` is
+the gradient ramps alone, which the player's own gradients import without
+the rest of the core, so its workers' unbundled tree copies one file of
+it. The player drives it through `RenderView` (`@swf2es/player/scene`,
+kept off the player's index so that a host that draws nothing loads none
+of it), which owns its canvas and walks the display list into the scene
+list.
 Flash bindings and validation are an explicit experimental entry,
 `@swf2es/player/context3d`. `installContext3D` must run before loading
 playerglobal, and its returned teardown must run before destroying Scripting.
