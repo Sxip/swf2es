@@ -52,6 +52,14 @@
 // plain shape instead, the same art with no mask, which bounds what any
 // cheaper clip (a scissor) could gain.
 //
+// --masked-filters N plays instead N sprites, each with a glow or a drop shadow under a script's
+// mask of its own, a disc beside it on the stage: what a filtered object's kept output costs when
+// its mask is drawn into it before the filters run. --mask-mode says what moves each frame:
+// moving (the masks, against their sprites; the default), together (the sprites and their masks,
+// by a script, alike), parent (a holder each pair is in), static (nothing, but a marker), the
+// two alpha-moving and alpha-static (as moving and static with both cached as bitmaps, so that
+// the masks clip by their alpha), or unmasked (as moving with no mask set, the discs drawn).
+//
 // --blends N plays instead N shapes alone in a blend mode each, over bands
 // of colour: half filled with a bitmap, half with a colour part clear, in
 // add, screen, multiply, lighten, overlay and hard light in turn, every
@@ -242,6 +250,7 @@
 //     | --pulse N [--loop K] [--line W] [--squash F]
 //     | --branches N | --toggle-branches N | --toggle N
 //     | --toggle-static N | --still-shapes N [--change-every K] | --drawn-once N [--per-frame K] | --masks N [--unmasked] | --blends N [--blend-fills K] [--blend-clips]
+//     | --masked-filters N [--mask-mode moving|together|parent|static|alpha-moving|alpha-static|unmasked]
 //     [--blend-fresh] [--blend-after F]
 //     | --scripted N [--still] | --town N | --still-crowd N | --timelines N [--loop K] [--apart]
 //     | --scroll N | --readback N [--opaque] | --stamps N | --pen N
@@ -289,6 +298,16 @@ import { libraryAbcs } from "./libraries.ts";
 import { compiler } from "./scripts.ts";
 
 const args = process.argv.slice(2);
+/** What each --mask-mode moves (BenchMaskedFilters.as.template's MOTION), and how its masks clip. */
+const MASK_MODES: Record<string, { motion: number; alpha: boolean; masked: boolean }> = {
+  static: { motion: 0, alpha: false, masked: true },
+  moving: { motion: 1, alpha: false, masked: true },
+  together: { motion: 2, alpha: false, masked: true },
+  parent: { motion: 3, alpha: false, masked: true },
+  "alpha-static": { motion: 0, alpha: true, masked: true },
+  "alpha-moving": { motion: 1, alpha: true, masked: true },
+  unmasked: { motion: 1, alpha: false, masked: false },
+};
 const option = (name: string, fallback: number) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? Number(args[i + 1]) : fallback;
@@ -305,6 +324,8 @@ const toggleEvery = Math.max(1, option("toggle-every", 1));
 const idleRenders = option("idle", 0);
 const toggle = option("toggle", 0);
 const masks = option("masks", 0);
+const maskedFilters = option("masked-filters", 0);
+const maskMode = args.includes("--mask-mode") ? args[args.indexOf("--mask-mode") + 1] : "moving";
 const blends = option("blends", 0);
 const blendFills = Math.max(1, option("blend-fills", 1));
 const blendClips = args.includes("--blend-clips");
@@ -340,6 +361,11 @@ if (!["solid", "gradient", "bitmap"].includes(paint)) {
   console.error("--paint is solid, gradient or bitmap");
   process.exit(2);
 }
+if (!(maskMode in MASK_MODES)) {
+  console.error(`--mask-mode is ${Object.keys(MASK_MODES).join(", ")}`);
+  process.exit(2);
+}
+
 const cpuProfile = args.includes("--cpu-profile")
   ? args[args.indexOf("--cpu-profile") + 1]
   : undefined;
@@ -1141,6 +1167,38 @@ function stampsSwf(count: number): Uint8Array {
       w.fileAttributes(true),
       w.backgroundColor(0x102040),
       w.doAbc(abc, `BenchStamps${count}`),
+      w.symbolClass([[0, "Main"]]),
+      w.showFrame(),
+      w.end(),
+    ],
+  });
+}
+
+/** The masked filtered sprites' class (--masked-filters): COUNT sprites, each under a mask, moved as MOTION_VALUE says. */
+const MASKED_FILTERS_SOURCE = readFileSync(
+  new URL("./scripts/BenchMaskedFilters.as.template", import.meta.url),
+  "utf8",
+);
+
+/** `count` filtered sprites, each under a script's mask, moved as --mask-mode `mode` says. */
+function maskedFiltersSwf(count: number, mode: string): Uint8Array {
+  const { motion, alpha, masked } = MASK_MODES[mode];
+  const source = MASKED_FILTERS_SOURCE.replaceAll("COUNT", String(count))
+    .replaceAll("MOTION_VALUE", String(motion))
+    .replaceAll("ALPHA", String(alpha))
+    .replaceAll("MASKED", String(masked));
+  const name = `BenchMaskedFilters${count}${mode.replace("-", "")}`;
+  const abc = compiler()(name, source);
+  libraryAbcs();
+  return w.swf({
+    width: WIDTH,
+    height: HEIGHT,
+    frameRate: 30,
+    frameCount: 1,
+    tags: [
+      w.fileAttributes(true),
+      w.backgroundColor(0xffffff),
+      w.doAbc(abc, name),
       w.symbolClass([[0, "Main"]]),
       w.showFrame(),
       w.end(),
@@ -2577,25 +2635,28 @@ const swf =
                                               )
                                             : masks > 0
                                               ? masksSwf(masks, args.includes("--unmasked"))
-                                              : blends > 0
-                                                ? blendsSwf(
-                                                    blends,
-                                                    blendFills,
-                                                    blendClips,
-                                                    blendAfter,
-                                                    blendFresh,
-                                                  )
-                                                : branches > 0
-                                                  ? branchSwf(branches)
-                                                  : rig > 0
-                                                    ? rigSwf(
-                                                        rig,
-                                                        args.includes("--swap"),
-                                                        args.includes("--fresh"),
-                                                        args.includes("--blurred") || filtered > 0,
-                                                        args.includes("--glide"),
-                                                      )
-                                                    : synthetic();
+                                              : maskedFilters > 0
+                                                ? maskedFiltersSwf(maskedFilters, maskMode)
+                                                : blends > 0
+                                                  ? blendsSwf(
+                                                      blends,
+                                                      blendFills,
+                                                      blendClips,
+                                                      blendAfter,
+                                                      blendFresh,
+                                                    )
+                                                  : branches > 0
+                                                    ? branchSwf(branches)
+                                                    : rig > 0
+                                                      ? rigSwf(
+                                                          rig,
+                                                          args.includes("--swap"),
+                                                          args.includes("--fresh"),
+                                                          args.includes("--blurred") ||
+                                                            filtered > 0,
+                                                          args.includes("--glide"),
+                                                        )
+                                                      : synthetic();
 if (args.includes("--write-swf")) {
   writeFileSync(args[args.indexOf("--write-swf") + 1], swf);
   process.exit(0);
@@ -2692,13 +2753,15 @@ const summary = {
                                             ? `pulsing rig of ${pulse}, loop of ${option("loop", 96)}, lines ${option("line", 1)} twips${pace > 0 ? `, ${pace} ms apart` : ""}`
                                             : masks > 0
                                               ? `${masks} masked lists${args.includes("--unmasked") ? ", unmasked" : ""}`
-                                              : blends > 0
-                                                ? `${blends} blended shapes${blendFills > 1 ? `, ${blendFills} fills to a coloured one` : ""}${blendClips || blendFresh ? ", each in a blended clip" : ""}${blendFresh ? " over the other in invert" : ""}`
-                                                : branches > 0
-                                                  ? `${branches} branches`
-                                                  : rig > 0
-                                                    ? `rig of ${rig}${["swap", "fresh", "blurred", "glide"].map((o) => (args.includes(`--${o}`) ? `, ${o}` : "")).join("")}${filtered > 0 ? `, every ${ordinal(filtered)} part blurred` : ""}${added ? ", added" : ""}`
-                                                    : shapes,
+                                              : maskedFilters > 0
+                                                ? `${maskedFilters} filtered sprites under masks, ${maskMode}`
+                                                : blends > 0
+                                                  ? `${blends} blended shapes${blendFills > 1 ? `, ${blendFills} fills to a coloured one` : ""}${blendClips || blendFresh ? ", each in a blended clip" : ""}${blendFresh ? " over the other in invert" : ""}`
+                                                  : branches > 0
+                                                    ? `${branches} branches`
+                                                    : rig > 0
+                                                      ? `rig of ${rig}${["swap", "fresh", "blurred", "glide"].map((o) => (args.includes(`--${o}`) ? `, ${o}` : "")).join("")}${filtered > 0 ? `, every ${ordinal(filtered)} part blurred` : ""}${added ? ", added" : ""}`
+                                                      : shapes,
   counts: result.counts,
   heapMb: result.heap.map((b) => Math.round(b / 1e5) / 10),
   geometry: result.geometry,
