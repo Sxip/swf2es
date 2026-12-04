@@ -9,10 +9,10 @@ import {
   radialIndex,
   radialPixels,
   ramp,
-  srgbTables,
-  transformedStops,
+  rampRecord,
   transformsStops,
 } from "../../../../packages/player/dist/display/gradients.js";
+import { RAMP_BYTES, RAMP_COLORS, rampOf } from "../../../../packages/render/dist/index.js";
 
 const at = [0, 1, 2, 9, 40, 41, 70, 100, 101, 160, 220, 221, 254, 255];
 const read = (colors: Uint32Array) =>
@@ -80,6 +80,140 @@ test("a ramp is Flash's: straight interpolation truncated, premultiplied as c * 
   assert.deepEqual(
     [unsorted[200], unsorted[240]].map((p) => p.toString(16)),
     ["ffffffff", "ffff0000"],
+  );
+});
+
+test("a ramp is spanned in integers, a span taking one entry at least, as adl's read back", () => {
+  // Opaque stops at their ratios; the entries asked for, as adl draws them a pixel each.
+  const entries = (s: [number, number][], linearRgb: boolean, ks: number[]) => {
+    const r = ramp(
+      s.map(([ratio, color]) => ({ ratio, color: (0xff000000 | color) >>> 0 })),
+      linearRgb,
+    );
+    return ks.map((k) => (r[k] & 0xffffff).toString(16).padStart(6, "0"));
+  };
+  // 209 + (5 - 209) * 140 / 255 is 97 whole, which a double's 140 / 255 takes to 96.
+  assert.deepEqual(
+    entries(
+      [
+        [0, 0x1c47d1],
+        [255, 0xa1e405],
+      ],
+      false,
+      [140],
+    ),
+    ["659d61"],
+  );
+  assert.deepEqual(
+    entries(
+      [
+        [17, 0x3b7ab8],
+        [251, 0x7e1a16],
+      ],
+      false,
+      [160],
+    ),
+    ["633f55"],
+  );
+  // A span of no width takes one entry, its first stop's colour, and so does one that goes back.
+  const red = 0xff0000;
+  const green = 0x00ff00;
+  const blue = 0x0000ff;
+  assert.deepEqual(
+    entries(
+      [
+        [100, red],
+        [100, green],
+        [200, blue],
+      ],
+      false,
+      [100, 101, 102],
+    ),
+    ["ff0000", "ff0000", "00f905"],
+  );
+  assert.deepEqual(
+    entries(
+      [
+        [100, red],
+        [50, green],
+        [200, blue],
+      ],
+      false,
+      [101, 102],
+    ),
+    ["ff0000", "00a658"],
+  );
+  assert.deepEqual(
+    entries(
+      [
+        [0, red],
+        [0, green],
+      ],
+      false,
+      [0, 1, 2],
+    ),
+    ["ff0000", "ff0000", "00ff00"],
+  );
+  assert.deepEqual(
+    entries(
+      [
+        [254, red],
+        [254, green],
+      ],
+      false,
+      [255],
+    ),
+    ["ff0000"],
+  );
+  // One that ends behind where the ramp has got to is carried past its end, wrapped into bytes.
+  assert.deepEqual(
+    entries(
+      [
+        [10, 0x204060],
+        [10, 0x406080],
+        [11, 0xc0a080],
+      ],
+      false,
+      [11, 12, 13],
+    ),
+    ["204060", "40e080", "c0a080"],
+  );
+  assert.deepEqual(
+    entries(
+      [
+        [100, red],
+        [101, green],
+        [101, blue],
+        [102, 0x808080],
+      ],
+      false,
+      [102, 103, 104],
+    ),
+    ["00ff00", "000001", "808080"],
+  );
+  // Linear RGB through 8-bit linear light both ways, the stops' own colours too.
+  assert.deepEqual(
+    entries(
+      [
+        [33, 0x6246ff],
+        [234, 0x4c512a],
+      ],
+      true,
+      [0],
+    ),
+    ["6144fe"],
+  );
+  assert.deepEqual(
+    entries(
+      [
+        [10, 0x204060],
+        [10, 0x406080],
+        [11, 0xc0a080],
+      ],
+      true,
+      [11, 12, 13],
+    ),
+    ["1c3f5e", "fec97f", "bf9f7f"],
   );
 });
 
@@ -161,122 +295,15 @@ test("a colour transform clamping a stop is taken into the stops, which the ramp
   assert.equal(transformsStops(fade, true, ct(0.5, 0)), false);
   assert.equal(transformsStops(fade, true, ct(1, 0, 1)), true);
   // Alpha 255 to 0 offset by -128 spans 127 to 0, not 127 to 0 by the middle (gradient-color-transforms).
-  assert.deepEqual(transformedStops(fade, ct(1, -128)), stops([0, 0x7f0000ff], [255, 0x000000ff]));
-  assert.equal(ramp(transformedStops(fade, ct(1, -128)), false)[128] >>> 24, 63);
-  assert.deepEqual(transformedStops(fade, ct(2, -128)), stops([0, 0xff0000ff], [255, 0x000000ff]));
-});
-
-/** The ramp as it was first written, a pow for each channel of each entry in linear RGB. */
-function plainRamp(list: { ratio: number; color: number }[], linearRgb: boolean): Uint32Array {
-  const toLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-  const toSrgb = (l: number) => (l <= 0.0031308 ? 12.92 * l : 1.055 * l ** (1 / 2.4) - 0.055);
-  const channel = (a: number, b: number, f: number, shift: number, light: boolean) => {
-    const x = (a >>> shift) & 0xff;
-    const y = (b >>> shift) & 0xff;
-    if (!light) {
-      return Math.floor(x + (y - x) * f);
-    }
-
-    return Math.floor(255 * toSrgb((1 - f) * toLinear(x / 255) + f * toLinear(y / 255)));
+  const transformed = (offset: number, multiplier: number) => {
+    const record = new Uint8Array(RAMP_BYTES);
+    rampRecord(record, fade, false, ct(multiplier, offset));
+    return record;
   };
-  const entry = (a: number, b: number, f: number) => {
-    const alpha = channel(a, b, f, 24, false);
-    const r = (channel(a, b, f, 16, linearRgb) * (alpha + 1)) >> 8;
-    const g = (channel(a, b, f, 8, linearRgb) * (alpha + 1)) >> 8;
-    const bl = (channel(a, b, f, 0, linearRgb) * (alpha + 1)) >> 8;
-    return ((alpha << 24) | (r << 16) | (g << 8) | bl) >>> 0;
-  };
-  const out = new Uint32Array(256);
-  let at = 0;
-  for (; at <= list[0].ratio && at < 256; at++) {
-    out[at] = entry(list[0].color, list[0].color, 0);
-  }
-
-  for (let k = 1; k < list.length; k++) {
-    const from = list[k - 1];
-    const to = list[k];
-    for (; at <= to.ratio && at < 256; at++) {
-      out[at] = entry(from.color, to.color, (at - from.ratio) / (to.ratio - from.ratio));
-    }
-  }
-
-  const last = list[list.length - 1].color;
-  for (; at < 256; at++) {
-    out[at] = entry(last, last, 0);
-  }
-
-  return out;
-}
-
-test("a ramp spanned with its sRGB looked up is the one each pow gives, entry for entry", () => {
-  // A small generator of its own, so that a failure names the case it fails on.
-  let seed = 1;
-  const next = () => {
-    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
-    return seed >>> 8;
-  };
-  const scratch = new Uint32Array(256);
-  for (let n = 0; n < 4000; n++) {
-    const count = 1 + (next() % 5);
-    const list = Array.from({ length: count }, () => ({
-      ratio: next() % 256,
-      color: ((next() << 8) | (next() & 0xff)) >>> 0,
-    }));
-    // Mostly in order, as a SWF's are; some going back.
-    if (n % 4 !== 0) {
-      list.sort((a, b) => a.ratio - b.ratio);
-    }
-
-    for (const linearRgb of [false, true]) {
-      assert.deepEqual(
-        ramp(list, linearRgb, scratch),
-        plainRamp(list, linearRgb),
-        `case ${n}, ${linearRgb ? "linear" : "sRGB"}: ${JSON.stringify(list)}`,
-      );
-    }
-  }
-
-  // A channel from every fifth byte to every byte and back across the whole ramp, in linear light.
-  for (let x = 0; x < 256; x += 5) {
-    for (let y = 0; y < 256; y++) {
-      const list = stops(
-        [0, (0xff000000 | (x << 16) | (y << 8) | x) >>> 0],
-        [255, (0xff000000 | (y << 16) | (x << 8) | y) >>> 0],
-      );
-      assert.deepEqual(ramp(list, true, scratch), plainRamp(list, true), `${x} to ${y}`);
-    }
-  }
-});
-
-test("linear light's sRGB tables give the byte pow gives, for every light from 0 to 1", () => {
-  // A cell's byte is its low end's; a byte's least light is the first double whose byte it is
-  // and the last below gives one less. As toSrgb only rises, a light's byte is its cell's, then
-  // each whose least it reaches: the pow's, for every input.
-  const toSrgb = (l: number) => (l <= 0.0031308 ? 12.92 * l : 1.055 * l ** (1 / 2.4) - 0.055);
-  const byte = (l: number) => Math.floor(255 * toSrgb(l));
-  const below = (x: number) => {
-    const f = new Float64Array([x]);
-    new BigUint64Array(f.buffer)[0] -= 1n;
-    return f[0];
-  };
-  const { cells, least } = srgbTables();
-  const size = cells.length - 1;
-  for (let c = 0; c <= size; c++) {
-    assert.equal(cells[c], byte(c / size), `cell ${c}`);
-  }
-
-  assert.equal(least[0], 0);
-  for (let b = 1; b < least.length; b++) {
-    if (least[b] === Number.POSITIVE_INFINITY) {
-      // None gives it: not 1, the most light there is.
-      assert.ok(byte(1) < b, `byte ${b}`);
-      continue;
-    }
-
-    assert.ok(least[b] > least[b - 1], `byte ${b} after ${b - 1}`);
-    assert.ok(byte(least[b]) >= b, `byte ${b} at ${least[b]}`);
-    assert.ok(byte(below(least[b])) < b, `byte ${b} below ${least[b]}`);
-  }
+  const colors = (record: Uint8Array) => [...record.subarray(RAMP_COLORS, RAMP_COLORS + 8)];
+  assert.deepEqual(colors(transformed(-128, 1)), [0, 0, 255, 0x7f, 0, 0, 255, 0]);
+  assert.equal(rampOf(transformed(-128, 1), new Uint32Array(256))[128] >>> 24, 63);
+  assert.deepEqual(colors(transformed(-128, 2)), [0, 0, 255, 0xff, 0, 0, 255, 0]);
 });
 
 test("a ramp spanned swapped is the ramp with red and blue swapped in each entry", () => {
