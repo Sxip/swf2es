@@ -53,6 +53,7 @@ import {
   pairIndex,
   pairOf,
   sparseElement,
+  stepValue,
   traitsAt,
   walkless,
 } from "./enumeration.js";
@@ -3469,6 +3470,15 @@ export class Runtime {
   }
 
   nextValue(o: Value, index: number): Value {
+    // An Array's element, a Dictionary's value or a dynamic property's, as
+    // nearly every value a for each reads: a method this small the engine
+    // inlines into the loop, and the rest apart keeps what it inlines.
+    const value = stepValue(o, index, this.arrayTraits, NOT_FOUND, this);
+    return value !== NOT_FOUND ? value : this.nextValueOf(o, index);
+  }
+
+  /** nextValue of anything else, or of a step that does not go on from the last. */
+  private nextValueOf(o: Value, index: number): Value {
     const traits: Traits | undefined = traitsAt(o, index);
     if (!continues(o, index)) {
       const properties = traits?.properties;
