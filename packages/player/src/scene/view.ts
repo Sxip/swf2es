@@ -23,6 +23,7 @@ import {
   NORMAL,
   PLANE,
   plan,
+  RADIAL_FILL,
   Rows,
   SceneList,
   SHADED,
@@ -1116,7 +1117,7 @@ export class RenderView implements Drawer {
             drawRow,
             NORMAL,
             texture?.id ?? -1,
-            texture ? paintSampler(part, smoothing) : 0,
+            texture ? paintSampler(part, smoothing) | (radial ? RADIAL_FILL : 0) : 0,
           );
         }
 
@@ -1241,7 +1242,7 @@ export class RenderView implements Drawer {
             drawRow,
             NORMAL,
             texture?.id ?? -1,
-            texture ? paintSampler(part, smoothing) : 0,
+            texture ? paintSampler(part, smoothing) | (radial ? RADIAL_FILL : 0) : 0,
           );
         }
       }
