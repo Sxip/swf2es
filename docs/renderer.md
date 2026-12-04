@@ -96,9 +96,10 @@ order, an entry a drawable or a boundary:
   texels in the vertices.
 - **Rows:** a row is an object's concatenated transform and colour
   transform (`rows.ts`: the linear part, the translation, the line a
-  ramp kept as a line texture is read on, the colour transform's
-  multipliers and offsets), four texels of a float texture uploaded once
-  a frame.
+  ramp kept as a line texture is read on and, for a radial gradient, its
+  focal point and least entry (float 7, `Rows.radial`), the colour
+  transform's multipliers and offsets), four texels of a float texture
+  uploaded once a frame.
 - **Boundaries:** push and pop of a filter layer, a blend layer, a mask
   (its drawing between push and use), a scroll rectangle's clip, and a
   kept layer (`cacheAsBitmap`, or a filter's output kept while its object

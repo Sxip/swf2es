@@ -192,10 +192,11 @@ const RAMP_TEXELS = 256;
  * Where p, in the gradient square's place (a unit its radius), lies out
  * from the focal point (f, 0) to the circle along the ray through it, as
  * display/gradients.ts's place finds it: 0 at the focus, 1 on the circle;
- * at a focus off the centre the last stop, at the centre of one centred the
- * first. 1 / s where the ray f + s d meets the circle, in whichever of its
- * two forms subtracts nothing, as a float's few digits would lose a focus
- * near the circle's.
+ * on a focus off the centre 1, the last stop, and on the centre of one
+ * centred 0, which the row's least entry raises (Rows.radial: 8 for a
+ * padded one). 1 / s where the ray f + s d meets the circle, in whichever
+ * of its two forms subtracts nothing, as a float's few digits would lose a
+ * focus near the circle's.
  */
 const radialPlace = `float radialPlace(vec2 p, float f) {
   vec2 d = vec2(p.x - f, p.y);

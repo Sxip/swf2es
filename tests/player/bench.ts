@@ -211,7 +211,7 @@
 // under changing multipliers (linear). The last three take the transform into the stops, a ramp
 // for each copy (docs/architecture/compositing.md): what such ramps cost when many instances'
 // differ, made anew each frame. The transforms never come round again within a run. --size S
-// (36) makes the shapes S pixels a side, a radial one's texture as large: what its copies hold.
+// (36) makes the shapes S pixels a side.
 //
 // --still-shapes N plays instead N shapes of their own, each a wobbly outline of curves filled
 // with a gradient and a disc of a colour inside it, both outlined, standing still on a grid: what
