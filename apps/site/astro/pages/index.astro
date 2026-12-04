@@ -25,16 +25,23 @@ const chapters = [
   { id: "speed", label: "Performance" },
   { id: "start", label: "Get started" },
 ];
+
+const headline = "Flash, compiled<br>to JavaScript";
+const tagline =
+  "Play SWF files in the browser, ActionScript 1, 2 and 3 alike, with no plug-in. A SWF you open is read in your browser, never uploaded.";
+// The tab names the site once, with the hero's headline, not Starlight's "swf2es | swf2es".
+const tab = `swf2es: ${headline.replace(/<br\s*\/?>/g, " ")}`;
 ---
 
 <StarlightPage
   frontmatter={{
     title: "swf2es",
-    description:
-      "swf2es plays SWF files in the browser, their ActionScript compiled to JavaScript.",
+    description: tagline,
     template: "splash",
     tableOfContents: false,
     head: [
+      { tag: "title", content: tab },
+      { tag: "meta", attrs: { property: "og:title", content: tab } },
       // The player was the home page once: its shared links, ?swf=, go to it.
       {
         tag: "script",
@@ -43,9 +50,8 @@ const chapters = [
       },
     ],
     hero: {
-      title: "Flash, compiled<br>to JavaScript",
-      tagline:
-        "Play SWF files in the browser, ActionScript 1, 2 and 3 alike, with no plug-in. A SWF you open is read in your browser, never uploaded.",
+      title: headline,
+      tagline,
       actions: [
         { text: "Read the guide", link: guide, variant: "minimal" },
         { text: "Play a SWF", link: `${base}play/`, variant: "primary" },

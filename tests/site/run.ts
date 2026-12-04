@@ -1310,6 +1310,11 @@ async function check(): Promise<void> {
               compatibility: string[];
               races: number[];
               ratios: string[];
+              title: string;
+              ogTitle: string;
+              description: string;
+              tagline: string;
+              otherTitle: string;
             }>(
               `(async () => {
                 const compatibility = new DOMParser().parseFromString(
@@ -1322,6 +1327,11 @@ async function check(): Promise<void> {
                   compatibility: texts(compatibility, ".stat .figure"),
                   races: ["avm2", "avm1"].map((id) => document.querySelectorAll("#race-" + id + " li").length),
                   ratios: texts(document, "#speed .ratio"),
+                  title: document.title,
+                  ogTitle: document.querySelector("meta[property='og:title']")?.content,
+                  description: document.querySelector("meta[name=description]")?.content,
+                  tagline: document.querySelector(".hero .tagline").textContent.trim(),
+                  otherTitle: compatibility.title,
                 };
               })()`,
             );
@@ -1329,6 +1339,14 @@ async function check(): Promise<void> {
               readFileSync(`${root}packages/swf2es/package.json`, "utf8"),
             );
             assert.match(page.release, new RegExp(`swf2es ${version.replaceAll(".", "\\.")}`));
+            // Its tab names the site once, with what it is, not Starlight's "swf2es | swf2es"; the
+            // other pages keep "Page | swf2es".
+            assert.notEqual(page.title, "swf2es | swf2es");
+            assert.equal(page.title.split("swf2es").length, 2, `${page.title} repeats the name`);
+            assert.ok(page.title.length > "swf2es".length + 4, `${page.title} says nothing more`);
+            assert.equal(page.ogTitle, page.title);
+            assert.equal(page.description, page.tagline);
+            assert.match(page.otherTitle, /^Compatibility \| swf2es$/);
             // The compatibility page's own figures, worked out from the same baselines.
             assert.equal(page.figures.length, 3);
             assert.deepEqual(page.figures, page.compatibility);
