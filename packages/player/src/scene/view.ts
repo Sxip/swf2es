@@ -1086,12 +1086,24 @@ export class RenderView implements Drawer {
             continue;
           }
 
-          if (stopColor) {
+          // A ramp kept as a line texture, drawn on its line by a row of its own (Rows.line).
+          const line = texture ? this.textures.lineOf(texture.id) : -1;
+          let drawRow: number;
+          if (line >= 0) {
+            drawRow = this.rows.addPlaced(this.places, at + 6, null);
+            this.rows.line(drawRow, line);
+          } else if (stopColor) {
             if (plainRow < 0) {
               plainRow = this.rows.addPlaced(this.places, at + 6, null);
             }
-          } else if (row < 0) {
-            row = this.rows.addPlaced(this.places, at + 6, color);
+
+            drawRow = plainRow;
+          } else {
+            if (row < 0) {
+              row = this.rows.addPlaced(this.places, at + 6, color);
+            }
+
+            drawRow = row;
           }
 
           if (texture) {
@@ -1100,7 +1112,7 @@ export class RenderView implements Drawer {
 
           this.scene.draw(
             part.handle.id,
-            stopColor ? plainRow : row,
+            drawRow,
             NORMAL,
             texture?.id ?? -1,
             texture ? paintSampler(part, smoothing) : 0,
@@ -1196,10 +1208,25 @@ export class RenderView implements Drawer {
             continue;
           }
 
-          if (stopColor && by && plainStretchRow < 0) {
-            plainStretchRow = this.rows.addPlaced(this.turn, 0, null);
-          } else if (stopColor && !by && plainLineRow < 0) {
-            plainLineRow = this.rows.addTranslated(this.places, at + 6, null);
+          const line = texture ? this.textures.lineOf(texture.id) : -1;
+          let drawRow = placed;
+          if (line >= 0) {
+            drawRow = by
+              ? this.rows.addPlaced(this.turn, 0, null)
+              : this.rows.addTranslated(this.places, at + 6, null);
+            this.rows.line(drawRow, line);
+          } else if (stopColor && by) {
+            if (plainStretchRow < 0) {
+              plainStretchRow = this.rows.addPlaced(this.turn, 0, null);
+            }
+
+            drawRow = plainStretchRow;
+          } else if (stopColor) {
+            if (plainLineRow < 0) {
+              plainLineRow = this.rows.addTranslated(this.places, at + 6, null);
+            }
+
+            drawRow = plainLineRow;
           }
 
           if (texture) {
@@ -1208,7 +1235,7 @@ export class RenderView implements Drawer {
 
           this.scene.draw(
             handle.id,
-            stopColor ? (by ? plainStretchRow : plainLineRow) : placed,
+            drawRow,
             NORMAL,
             texture?.id ?? -1,
             texture ? paintSampler(part, smoothing) : 0,

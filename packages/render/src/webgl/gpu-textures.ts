@@ -1,7 +1,7 @@
 import type { GlState } from "@swf2es/context3d/device";
 import { ROW_FLOATS, ROWS_A_LINE, type Rows } from "../rows.js";
 import { MIRROR, REPEAT, SMOOTH } from "../scene.js";
-import type { Textures } from "../textures.js";
+import { LINE_TEXELS, type Textures } from "../textures.js";
 import { OUTLINE_ROW, OUTLINE_UNIT, ROW_TEXELS, TEXTURE_UNIT } from "./programs.js";
 
 /**
@@ -24,6 +24,14 @@ export class GpuTextures {
   private outlineEpoch = -1;
   private outlineCount = 0;
   private outlineRows = 0;
+  /**
+   * The lines' texture (Textures.addLine), which each line texture's id
+   * names in `textures`, the bytes of its lines as uploaded, and how many
+   * lines it has room for.
+   */
+  private lines: WebGLTexture | null = null;
+  private lineBytes = new Uint8Array(0);
+  private lineRoom = 0;
 
   constructor(gl: WebGL2RenderingContext, state: GlState) {
     this.gl = gl;
@@ -37,6 +45,9 @@ export class GpuTextures {
     this.outlineEpoch = -1;
     this.outlineCount = 0;
     this.outlineRows = 0;
+    this.lines = null;
+    this.lineBytes = new Uint8Array(0);
+    this.lineRoom = 0;
     this.textures = [];
     this.samplers = [];
     this.rowsTexture = gl.createTexture() as WebGLTexture;
@@ -113,18 +124,39 @@ export class GpuTextures {
     const gl = this.gl;
     for (const id of textures.removed) {
       const texture = this.textures[id];
-      if (texture) {
+      // A line's is the lines' texture, which others' lines are in.
+      if (texture && texture !== this.lines) {
         this.state.dropTexture(texture);
         gl.deleteTexture(texture);
-        this.textures[id] = null;
       }
+
+      this.textures[id] = null;
     }
 
     textures.removed.length = 0;
+
+    // The lines a frame added or set, from the first to the one past the last, uploaded in one
+    // call after the rest; all of them where the texture was made larger.
+    let linesFrom = Number.POSITIVE_INFINITY;
+    let linesTo = 0;
+    const grown = textures.lines > this.lineRoom;
+    if (grown) {
+      this.growLines(textures.lines);
+    }
+
     for (const id of textures.pending) {
       const data = textures.get(id);
       const fill = data?.pixels ? null : (data?.fill ?? null);
       if (!data || (!data.pixels && !data.source && fill === null)) {
+        continue;
+      }
+
+      if (data.line !== undefined && data.pixels instanceof Uint8Array) {
+        this.lineBytes.set(data.pixels.subarray(0, LINE_TEXELS * 4), data.line * LINE_TEXELS * 4);
+        this.textures[id] = this.lines;
+        linesFrom = Math.min(linesFrom, data.line);
+        linesTo = Math.max(linesTo, data.line + 1);
+        data.pixels = null;
         continue;
       }
 
@@ -256,6 +288,57 @@ export class GpuTextures {
     }
 
     textures.pending.length = 0;
+
+    if (grown || linesTo > 0) {
+      this.uploadLines(grown ? 0 : linesFrom, grown ? this.lineRoom : linesTo);
+    }
+  }
+
+  /**
+   * The lines' texture made with room for `lines` at least, twice what it had
+   * or more, its lines kept: the same texture, which every line's id names.
+   */
+  private growLines(lines: number): void {
+    const room = Math.max(32, lines, this.lineRoom * 2);
+    const bytes = new Uint8Array(room * LINE_TEXELS * 4);
+    bytes.set(this.lineBytes);
+    this.lineBytes = bytes;
+    this.lineRoom = room;
+    this.lines ??= this.gl.createTexture() as WebGLTexture;
+  }
+
+  /** Lines `from` up to `to` of the lines' texture uploaded; all of them, made anew, from 0 to its room. */
+  private uploadLines(from: number, to: number): void {
+    const gl = this.gl;
+    this.state.bindTexture(TEXTURE_UNIT, this.lines);
+    this.state.activeTexture(TEXTURE_UNIT);
+    if (from === 0 && to === this.lineRoom) {
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA8,
+        LINE_TEXELS,
+        this.lineRoom,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        this.lineBytes,
+      );
+      return;
+    }
+
+    gl.texSubImage2D(
+      gl.TEXTURE_2D,
+      0,
+      0,
+      from,
+      LINE_TEXELS,
+      to - from,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      this.lineBytes,
+      from * LINE_TEXELS * 4,
+    );
   }
 
   /** The sampler for `bits` (SMOOTH, and REPEAT or MIRROR), made as first asked for. */
@@ -314,9 +397,13 @@ export class GpuTextures {
     }
 
     for (const texture of this.textures) {
-      if (texture) {
+      if (texture && texture !== this.lines) {
         gl.deleteTexture(texture);
       }
+    }
+
+    if (this.lines) {
+      gl.deleteTexture(this.lines);
     }
 
     for (const sampler of this.samplers) {

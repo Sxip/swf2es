@@ -879,11 +879,18 @@ export class Draws {
    * The slot (FILL_SLOT) of the unit texture `id` is sampled from so in the
    * run: the one it was left on, else one the run has not taken, an empty
    * one first, so that a texture stays where it is from run to run; 0 when
-   * the run has taken all.
+   * the run has taken all. Line textures (Textures.addLine), all one texture
+   * here, share a unit.
    */
   private runSlot(id: number, sampling: number): number {
+    const textures = this.gpu.textures;
+    const texture = textures[id];
     for (let k = 0; k < FILL_TEXTURES; k++) {
-      if (this.unitIds[k] === id && this.unitSampling[k] === sampling) {
+      const at = this.unitIds[k];
+      if (
+        (at === id || (at >= 0 && textures[at] === texture)) &&
+        this.unitSampling[k] === sampling
+      ) {
         this.runUnits |= 1 << k;
         return k + 1;
       }
