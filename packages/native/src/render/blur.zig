@@ -4,8 +4,8 @@
 //! the blur so truncated times strength, a bevel's from the difference of
 //! two reads of it. The arithmetic is the JS's, in the same order in f64,
 //! so the pixels are its to the bit; where the JS converted a number to an
-//! int, toInt32 does as it did. An inner glow sums in integers, which give
-//! the f64's sums exactly, and its tests hold it to the f64 kernel
+//! int, toInt32 does as it did. A glow or a shadow sums in integers, which
+//! give the f64's sums exactly, and its tests hold it to the f64 kernel
 //! (glowReference). bitmap.zig wraps it for Wasm.
 const std = @import("std");
 const color = @import("color.zig");
@@ -410,61 +410,53 @@ fn pack(a: f64, r: f64, g: f64, b: f64) u32 {
 /// A glow or a shadow: the moved blur times strength (to 255) and alpha,
 /// rounded, in its colour; behind the source, or atop it, or alone.
 fn glow(pixels: []u32, moved: []const u8, p: *const LayerParams) void {
-    // The glow's alpha at each of the blur's 256 values. The alpha's product rounds, where the
-    // strength's truncates (adl).
-    var raws: [256]f64 = undefined;
-    for (&raws, 0..) |*raw, v| raw.* = round(min(255, @floor(float(v) * p.strength)) * p.alpha);
+    // The glow's alpha at each of the blur's 256 values, a whole number to 255. The alpha's product
+    // rounds, where the strength's truncates (adl).
+    var raws: [256]u32 = undefined;
+    for (&raws, 0..) |*raw, v| raw.* = int(round(min(255, @floor(float(v) * p.strength)) * p.alpha));
     const inner = p.flags.inner;
     const knockout = p.flags.knockout;
     const hide = p.kind == .shadow and p.flags.hide_object;
     if (inner and !knockout and !hide) return innerGlow(pixels, moved, &raws, p.color);
 
-    const cr = float((p.color >> 16) & 0xff);
-    const cg = float((p.color >> 8) & 0xff);
-    const cb = float(p.color & 0xff);
-    // max(0, min(255, round(v))), NaN once checked.
-    const clamp = struct {
-        inline fn of(v: f64) f64 {
-            if (v != v) return v;
-            const r = round(v);
-            return if (r < 0) 0 else if (r > 255) 255 else r;
-        }
-    }.of;
+    // The JS took each channel in f64 and rounded it. Each is a whole number over 255, or over
+    // 255 * 255 where the glow's colour and the source's alpha both scale it. Neither divisor is
+    // even, so the value is never a half and rounds as the integer division with half the divisor
+    // added: it lies at least 1 / (2 * 255 * 255) from a half, and f64's error here is some 1e-13.
+    const cr = (p.color >> 16) & 0xff;
+    const cg = (p.color >> 8) & 0xff;
+    const cb = p.color & 0xff;
     for (pixels, moved) |*px, blur_a| {
         const s = px.*;
-        const sa = float(s >> 24);
-        const sr = float((s >> 16) & 0xff);
-        const sg = float((s >> 8) & 0xff);
-        const sb = float(s & 0xff);
+        const sa = s >> 24;
         const raw = raws[blur_a];
-        const ga = if (inner) round((raw * sa) / 255) else raw;
-        const gr = (cr * ga) / 255;
-        const gg = (cg * ga) / 255;
-        const gb = (cb * ga) / 255;
-        var oa: f64 = undefined;
-        var o_r: f64 = undefined;
-        var og: f64 = undefined;
-        var ob: f64 = undefined;
+        const ga = if (inner) (raw * sa + 127) / 255 else raw;
+        var oa: u32 = undefined;
+        var o_r: u32 = undefined;
+        var og: u32 = undefined;
+        var ob: u32 = undefined;
         if (knockout and !inner) {
-            oa = (ga * (255 - sa)) / 255;
-            o_r = (gr * (255 - sa)) / 255;
-            og = (gg * (255 - sa)) / 255;
-            ob = (gb * (255 - sa)) / 255;
+            const behind = 255 - sa;
+            oa = (ga * behind + 127) / 255;
+            o_r = (cr * ga * behind + 32512) / 65025;
+            og = (cg * ga * behind + 32512) / 65025;
+            ob = (cb * ga * behind + 32512) / 65025;
         } else if (knockout or hide) {
             oa = ga;
-            o_r = gr;
-            og = gg;
-            ob = gb;
+            o_r = (cr * ga + 127) / 255;
+            og = (cg * ga + 127) / 255;
+            ob = (cb * ga + 127) / 255;
         } else {
-            const behind = (255 - sa) / 255;
-            oa = sa + ga * behind;
-            o_r = sr + gr * behind;
-            og = sg + gg * behind;
-            ob = sb + gb * behind;
+            const behind = 255 - sa;
+            oa = sa + (ga * behind + 127) / 255;
+            o_r = ((s >> 16) & 0xff) + (cr * ga * behind + 32512) / 65025;
+            og = ((s >> 8) & 0xff) + (cg * ga * behind + 32512) / 65025;
+            ob = (s & 0xff) + (cb * ga * behind + 32512) / 65025;
         }
 
-        const ka = clamp(oa);
-        px.* = pack(ka, min(clamp(o_r), ka), min(clamp(og), ka), min(clamp(ob), ka));
+        // A channel past its alpha, as a source not premultiplied may hold, stops at it.
+        const ka: u32 = @min(oa, 255);
+        px.* = (ka << 24) | (@min(o_r, ka) << 16) | (@min(og, ka) << 8) | @min(ob, ka);
     }
 }
 
@@ -477,15 +469,16 @@ fn glow(pixels: []u32, moved: []const u8, p: *const LayerParams) void {
 /// source's is a whole product shifted: the same sums with no float per pixel. Each is at most 255
 /// (the glow's term is at most its alpha, the source's at most 255 less it), so the three channels
 /// add packed with no carry.
-fn innerGlow(pixels: []u32, moved: []const u8, raws: *const [256]f64, rgb: u32) void {
+fn innerGlow(pixels: []u32, moved: []const u8, raws: *const [256]u32, rgb: u32) void {
     const cr = float((rgb >> 16) & 0xff);
     const cg = float((rgb >> 8) & 0xff);
     const cb = float(rgb & 0xff);
     var glows: [256]u32 = undefined;
     var keeps: [256]u32 = undefined;
     for (raws, &glows, &keeps) |raw, *g, *k| {
-        g.* = (int(round((cr * raw) / 255)) << 16) | (int(round((cg * raw) / 255)) << 8) | int(round((cb * raw) / 255));
-        k.* = 256 - int(raw);
+        const a = float(raw);
+        g.* = (int(round((cr * a) / 255)) << 16) | (int(round((cg * a) / 255)) << 8) | int(round((cb * a) / 255));
+        k.* = 256 - raw;
     }
 
     for (pixels, moved) |*px, blur_a| {
@@ -735,8 +728,7 @@ test "a plane cut from its block reads as the block where the cut holds it" {
     try std.testing.expectEqualSlices(u8, &whole, &part);
 }
 
-/// glow as it was, each channel of an inner glow in f64 as the JS has it: what glow and innerGlow
-/// are held to.
+/// glow as it was, every channel in f64 as the JS has it: what glow and innerGlow are held to.
 fn glowReference(pixels: []u32, moved: []const u8, p: *const LayerParams) void {
     const cr = float((p.color >> 16) & 0xff);
     const cg = float((p.color >> 8) & 0xff);
@@ -811,7 +803,7 @@ fn glowParams(kind: Kind, flags: Flags, strength: f64, alpha: f64, rgb: u32) Lay
     return .{ .kind = kind, .flags = flags, .w = 1, .h = 1, .pixels = 0, .quality = 1, .reads = 1, .moves = 1, .read = .{ read, read }, .move = .{ move, move }, .blur_x = 4, .blur_y = 4, .strength = strength, .alpha = alpha, .highlight_alpha = 0, .shadow_alpha = 0, .color = rgb, .highlight_color = 0, .shadow_color = 0, .table = 0 };
 }
 
-test "an inner glow gives the f64 kernel's bytes at every alpha, channel and blur" {
+test "a glow or a shadow gives the f64 kernel's bytes at every alpha, channel and blur" {
     // Every source alpha with every value of each channel, premultiplied or not, under every blur.
     var source: [256 * 256]u32 = undefined;
     for (&source, 0..) |*s, i| {
@@ -823,23 +815,37 @@ test "an inner glow gives the f64 kernel's bytes at every alpha, channel and blu
     var moved: [source.len]u8 = undefined;
     var got: [source.len]u32 = undefined;
     var want: [source.len]u32 = undefined;
-    // Strength in 256ths and alpha in 255ths, as the player keeps them, and the edges: none, full.
-    for ([_][3]f64{
+    // Strength in 256ths and alpha in 255ths, as the player keeps them, the glow's alpha the blur
+    // itself (strength and alpha 1), and the edges: none, full.
+    const sets = [_][3]f64{
+        .{ 1, 1, 0x9a3c17 },
         .{ 2, 230.0 / 255.0, 0x00ff00 },
-        .{ 1, 1, 0xffffff },
-        .{ 343.0 / 256.0, 77.0 / 255.0, 0x9a3c17 },
+        .{ 343.0 / 256.0, 77.0 / 255.0, 0xffffff },
         .{ 255, 1, 0x010203 },
         .{ 0, 1, 0xff00ff },
         .{ 2, 0, 0x00ff00 },
-    }) |set| {
-        const p = glowParams(.glow, .{ .inner = true }, set[0], set[1], @intFromFloat(set[2]));
-        for (0..256) |b| {
-            @memset(&moved, @intCast(b));
-            got = source;
-            want = source;
-            glow(&got, &moved, &p);
-            glowReference(&want, &moved, &p);
-            try std.testing.expectEqualSlices(u32, &want, &got);
+    };
+    const colors = [_]u32{ 0x9a3c17, 0xff00ff, 0x00ff01, 0x17ff9a, 0xffffff, 0x3c9a00, 0x010203, 0xfefdfc };
+    // A shadow's every way to be placed (a glow's are those without hide_object): all the sets for
+    // an inner one, the commonest, and for the rest every glow alpha in a colour of its own.
+    for (0..8) |way| {
+        const flags: Flags = .{ .inner = way & 1 != 0, .knockout = way & 2 != 0, .hide_object = way & 4 != 0 };
+        for (sets[0..if (way == 1) sets.len else 1]) |set| {
+            const rgb: u32 = if (way == 1) @intFromFloat(set[2]) else colors[way];
+            const p = glowParams(.shadow, flags, set[0], set[1], rgb);
+            // The blur reaches either kernel only as the glow's alpha: each alpha once.
+            var seen: [256]bool = @splat(false);
+            for (0..256) |b| {
+                const raw: usize = @intFromFloat(round(min(255, @floor(float(b) * p.strength)) * p.alpha));
+                if (seen[raw]) continue;
+                seen[raw] = true;
+                @memset(&moved, @intCast(b));
+                got = source;
+                want = source;
+                glow(&got, &moved, &p);
+                glowReference(&want, &moved, &p);
+                try std.testing.expectEqualSlices(u32, &want, &got);
+            }
         }
     }
 }
@@ -886,4 +892,3 @@ test "every glow and shadow gives the f64 kernel's bytes, whatever its flags and
         try std.testing.expectEqualSlices(u32, &want, &got);
     }
 }
-
