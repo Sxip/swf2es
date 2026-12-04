@@ -44,7 +44,7 @@ import { transformsStops } from "../display/gradients.js";
 import { bitmapScale, drawnRect, outsideMaskMap, placeQuad } from "../display/plane.js";
 import { type Slice, sliceDrawn, sliceLayers } from "../display/scale9.js";
 import { cached, framePassed, ShapeObject } from "../display/shapeobject.js";
-import { facing } from "../display/shapes.js";
+import { facing, type GradientFill } from "../display/shapes.js";
 import { type Linear, settledStretch, stretchOf } from "../display/stretch.js";
 import { StaticTextObject, settleFits, TextObject } from "../display/textobjects.js";
 import { VideoObject } from "../display/videoobject.js";
@@ -1086,12 +1086,13 @@ export class RenderView implements Drawer {
             continue;
           }
 
-          // A ramp kept as a line texture, drawn on its line by a row of its own (Rows.line).
+          // A gradient's ramp, by a row of its own (rampRow).
           const line = texture ? this.textures.lineOf(texture.id) : -1;
+          const radial = radialOf(part);
           let drawRow: number;
-          if (line >= 0) {
-            drawRow = this.rows.addPlaced(this.places, at + 6, null);
-            this.rows.line(drawRow, line);
+          if (line >= 0 || radial) {
+            drawRow = this.rows.addPlaced(this.places, at + 6, stopColor ? null : color);
+            this.rampRow(drawRow, line, radial);
           } else if (stopColor) {
             if (plainRow < 0) {
               plainRow = this.rows.addPlaced(this.places, at + 6, null);
@@ -1209,12 +1210,14 @@ export class RenderView implements Drawer {
           }
 
           const line = texture ? this.textures.lineOf(texture.id) : -1;
+          const radial = radialOf(part);
           let drawRow = placed;
-          if (line >= 0) {
+          if (line >= 0 || radial) {
+            const own = stopColor ? null : color;
             drawRow = by
-              ? this.rows.addPlaced(this.turn, 0, null)
-              : this.rows.addTranslated(this.places, at + 6, null);
-            this.rows.line(drawRow, line);
+              ? this.rows.addPlaced(this.turn, 0, own)
+              : this.rows.addTranslated(this.places, at + 6, own);
+            this.rampRow(drawRow, line, radial);
           } else if (stopColor && by) {
             if (plainStretchRow < 0) {
               plainStretchRow = this.rows.addPlaced(this.turn, 0, null);
@@ -1819,6 +1822,21 @@ export class RenderView implements Drawer {
       transformsStops(paint.stops, paint.linearRgb, color)
       ? color
       : null;
+  }
+
+  /**
+   * Row `row` of a gradient's draw: on its ramp's line where the ramp is a
+   * line texture (Rows.line), and for a radial gradient its focal point,
+   * from which the fill program finds each fragment's place (Rows.radial).
+   */
+  private rampRow(row: number, line: number, radial: GradientFill | null): void {
+    if (line >= 0) {
+      this.rows.line(row, line);
+    }
+
+    if (radial) {
+      this.rows.radial(row, Math.max(-1, Math.min(1, radial.focal)));
+    }
   }
 
   /** `parent` and `child` concatenated into depth `depth`'s colour slot, made once and kept. */
@@ -2563,6 +2581,12 @@ function wholeTexels(placed: Float64Array, unit: number): boolean {
   placed[4] = Math.round(placed[4] * unit) / unit;
   placed[5] = Math.round(placed[5] * unit) / unit;
   return true;
+}
+
+/** A part's paint where it is a radial gradient, else null. */
+function radialOf(part: PartPaint): GradientFill | null {
+  const paint = part.paint;
+  return paint?.type === "gradient" && paint.radial ? paint : null;
 }
 
 /** Where `o` stands on the stage, its matrices as the walk takes them, after their scroll's shift. */

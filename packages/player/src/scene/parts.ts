@@ -219,10 +219,9 @@ export class Parts {
     const ms = this.kept.now() - started;
     // The layer can outlive its handle. Let the registry release the tessellated buffers on expiry,
     // unless they were slow to make.
-    const parts = fresh.map(({ geometry, paint, region, mesh, fillsFrom = 0, fillsTo = 0 }) => ({
+    const parts = fresh.map(({ geometry, paint, mesh, fillsFrom = 0, fillsTo = 0 }) => ({
       handle: this.geometries.add(geometry),
       paint,
-      region,
       mesh,
       madeAt: this.geometries.frame,
       fillsFrom,

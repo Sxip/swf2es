@@ -1,5 +1,5 @@
 import { TARGET_TEXEL } from "../geometry.js";
-import { ROWS_A_LINE } from "../rows.js";
+import { RADIAL, ROWS_A_LINE } from "../rows.js";
 import {
   ADD,
   ALPHA,
@@ -110,7 +110,9 @@ if (FILL_TEXTURES >= STAGE_TEXEL) {
  * in uMergedRows, which the stream keeps for its copy, so that the row
  * changes from frame to frame where the vertices need not; the atlas leaves
  * that attribute disabled and negative. A row's line (Rows.line) puts the
- * texel on that line of its texture. With `stage`, the stage fill
+ * texel on that line of its texture; a radial gradient's row (Rows.radial)
+ * passes on its focal point and its ramp's line in vRadial, the texel its
+ * square's place, which the fragment takes to the ramp. With `stage`, the stage fill
  * program's (stageFillFragment), a texel of TARGET_TEXEL or below samples
  * the stage's pixel under the fragment instead.
  */
@@ -130,6 +132,7 @@ out vec2 vTexel;
 flat out vec4 vMul;
 flat out vec4 vAdd;
 flat out int vSlot;
+flat out vec3 vRadial;
 
 void main(void) {
   int draw = ${merged ? `aDraw >= 0 ? texelFetch(uMergedRows, ivec2(aDraw & ${MERGED_LINE - 1}, aDraw >> ${Math.log2(MERGED_LINE)}), 0).r : ` : ""}${multi ? `texelFetch(uRunTable, ivec2((uRunBase + gl_DrawID) & ${RUN_MOST - 1}, (uRunBase + gl_DrawID) >> ${Math.log2(RUN_MOST)}), 0).r` : "uRow"};
@@ -147,8 +150,11 @@ void main(void) {
 
   gl_Position = vec4(p * uView.xy + uView.zw, 0.0, 1.0);
   vColor = aColor;
-  // A ramp kept as a line of a texture of many (Rows.line) is read on that line's centre.
-  vec2 texel = t.z > 0.0 ? vec2(aTexel.x, t.z) : aTexel;
+  // A ramp kept as a line of a texture of many (Rows.line) is read on that line's centre, a
+  // texture of its own on its middle; a radial gradient's, at the place the fragment finds.
+  bool radial = t.w > 0.0;
+  vRadial = radial ? vec3(1.0, t.w - ${RADIAL.toFixed(1)}, t.z > 0.0 ? t.z : 0.5) : vec3(0.0);
+  vec2 texel = !radial && t.z > 0.0 ? vec2(aTexel.x, t.z) : aTexel;
 ${
   stage
     ? `  // The fragment finds the stage's pixel from its place (STAGE_TEXEL in vSlot).
@@ -175,12 +181,43 @@ const slotTexel = Array.from(
       break;`,
 ).join("\n");
 
+/** Texels a gradient's ramp has across, its line's (Textures.addLine) or a texture's of its own. */
+const RAMP_TEXELS = 256;
+
+/**
+ * Where p, in the gradient square's place (a unit its radius), lies out
+ * from the focal point (f, 0) to the circle along the ray through it, as
+ * display/gradients.ts's place finds it: 0 at the focus, 1 on the circle;
+ * at a focus off the centre the last stop, at the centre of one centred the
+ * first. 1 / s where the ray f + s d meets the circle, in whichever of its
+ * two forms subtracts nothing, as a float's few digits would lose a focus
+ * near the circle's.
+ */
+const radialPlace = `float radialPlace(vec2 p, float f) {
+  vec2 d = vec2(p.x - f, p.y);
+  float dd = dot(d, d);
+  if (dd < 1e-12) {
+    return f != 0.0 ? 1.0 : 0.0;
+  }
+
+  float fd = f * d.x;
+  float k = 1.0 - f * f;
+  float root = sqrt(max(fd * fd + dd * k, 0.0));
+  if (fd <= 0.0) {
+    float den = root - fd;
+    return den > 0.0 ? dd / den : 1.0;
+  }
+
+  return k > 0.0 ? (root + fd) / k : 1.0;
+}`;
+
 /**
  * Flash's colour transform on the straight colour, clamped, then
  * premultiplied for blending: the vertex' colour, or with a texture the
  * texel's (premultiplied in the texture) times it, as the colour batcher
- * did, a clear texel staying clear. With `stage`, the stage fill program's
- * (stageFillFragment).
+ * did, a clear texel staying clear. A radial gradient's texel is its ramp's
+ * at the fragment's place (radialPlace), each pixel's own as Flash finds
+ * it. With `stage`, the stage fill program's (stageFillFragment).
  */
 const fillFragmentOf = (stage: boolean) => `#version 300 es
 precision highp float;
@@ -189,6 +226,7 @@ in vec2 vTexel;
 flat in vec4 vMul;
 flat in vec4 vAdd;
 flat in int vSlot;
+flat in vec3 vRadial;
 uniform sampler2D uTextures[${FILL_TEXTURES}];
 ${stage ? "uniform vec4 uStage;\n" : ""}out vec4 finalColor;
 
@@ -214,10 +252,17 @@ ${slotTexel}
   return t;
 }
 
+${radialPlace}
+
 void main(void) {
   vec4 straight = vColor;
   if (${stage ? `(vSlot & ${STAGE_TEXEL - 1})` : "vSlot"} != 0) {
-    vec4 t = texel(vTexel);
+    vec2 at = vTexel;
+    if (vRadial.x > 0.0) {
+      at = vec2(radialPlace(vTexel, vRadial.y) * ${RAMP_TEXELS.toFixed(1)}, vRadial.z);
+    }
+
+    vec4 t = texel(at);
     if (t.a == 0.0) {
       finalColor = vec4(0.0);
       return;

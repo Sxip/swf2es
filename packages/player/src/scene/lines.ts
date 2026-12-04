@@ -361,11 +361,11 @@ export class LineCache {
         ? null
         : paint
           ? strokePart(data, a, b, c, d, paint)
-          : { geometry: data, paint: null, region: null, mesh: null };
+          : { geometry: data, paint: null, mesh: null };
       if (part) {
-        const { paint: painted, region, mesh } = part;
+        const { paint: painted, mesh } = part;
         pieces.push({
-          part: { paint: painted, region, mesh },
+          part: { paint: painted, mesh },
           handle: this.geometries.add(part.geometry),
         });
         vertices += part.geometry.positions.length / 2;

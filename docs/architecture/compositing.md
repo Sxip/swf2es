@@ -34,21 +34,19 @@ would take, nor one the last frame drew, whose draws its spans copy
 drawing no frames, so keeps eight. Linear light is
 `gradient-linear-color-transforms`. Where instances' transforms change
 every frame, each frame makes as many ramps, so they are made cheaply and
-kept where they cost the least: a linear gradient's ramp is a line texture
-(`Textures.addLine`), which the backend keeps as a line of one texture
-of lines, 256 wide as a ramp is, and which is read on its line through
-its row (`Rows.line`) as a texture of its own would be read. It is held,
-drawn and let go of by its id as any texture, so the rule above holds
-for it unchanged; but the lines a frame set are uploaded together, and
-all of them share one of the fill program's slots, where a texture each
-ended a run as they ran out. A
-radial one's texture is sampled smoothed, which a cell of a larger texture
-would round otherwise at its texels' edges, so it stays a texture of its
-own; one let go of is filled again rather than deleted for one made anew,
-and the ramp entries its texels take, which no colour changes, are kept
-for its region's other transforms. In linear RGB, sRGB is looked up both
-ways rather than raised to a power for each channel of each entry: the
-same bytes, a cell of linear light computed only where a byte ends in it.
+kept where they cost the least: every gradient's ramp, linear or radial,
+is a line texture (`Textures.addLine`), which the backend keeps as a
+line of one texture of lines, 256 wide as a ramp is, and which is read
+on its line through its row (`Rows.line`) as a texture of its own would
+be read, a radial one's at the place the fill program finds for each
+fragment. It is held, drawn and let go of by its id as any texture, so
+the rule above holds for it unchanged; but the lines a frame set are
+uploaded together, and all of them share one of the fill program's
+slots, where a texture each ended a run as they ran out. One let go of
+is filled again rather than deleted for one made anew. In linear RGB,
+sRGB is looked up both ways rather than raised to a power for each
+channel of each entry: the same bytes, a cell of linear light computed
+only where a byte ends in it.
 
 A filtered object is the exception: adl colours the bitmap its filters
 make, the glow and the shadow too, not what they are run on. Its

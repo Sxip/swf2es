@@ -273,10 +273,7 @@ function makeSrgbCells(): Int16Array {
   return cells;
 }
 
-/** The most texels a radial gradient's texture has a side; a larger region is sampled more coarsely. */
-export const RADIAL_MAX = 512;
-
-/** A region of a shape, in its pixels: where a radial gradient's texture covers. */
+/** A region of a shape, in its pixels: where radialPixels computes a radial gradient. */
 export interface Region {
   x: number;
   y: number;
@@ -285,10 +282,11 @@ export interface Region {
 }
 
 /**
- * A radial gradient over `region` of the shape, `columns` by `rows` texels,
- * as premultiplied ARGB: each texel the ramp's entry at its top left
- * corner, where Flash samples a pixel, so that a texel of an unscaled
- * shape is its pixel exactly. `m` maps the gradient square to the shape.
+ * A radial gradient over `region` of the shape, `columns` by `rows` pixels,
+ * as premultiplied ARGB: each the ramp's entry at its top left corner, where
+ * Flash samples a pixel. `m` maps the gradient square to the shape. The fill
+ * program finds the same place for each fragment (programs.ts, radialPlace);
+ * this is the reference its numbers are held to, adl's.
  */
 export function radialPixels(
   colors: Uint32Array,
@@ -299,36 +297,7 @@ export function radialPixels(
   columns: number,
   rows: number,
 ): Uint32Array {
-  const indices = radialIndices(m, focal, spread, region, columns, rows);
-  const out = new Uint32Array(indices.length);
-
-  for (let i = 0; i < indices.length; i++) {
-    out[i] = colors[indices[i]];
-  }
-
-  return out;
-}
-
-/**
- * Where a place comes to no entry, as a matrix near collapsing the plane can
- * take it, which radialPixels makes clear: one past the ramp.
- */
-export const NO_ENTRY = 256;
-
-/**
- * The ramp's entry each texel of radialPixels takes (NO_ENTRY for none):
- * what a gradient's colours do not change, kept to make its texture under
- * another colour transform taken into its stops without finding them again.
- */
-export function radialIndices(
-  m: { a: number; b: number; c: number; d: number; tx: number; ty: number },
-  focal: number,
-  spread: number,
-  region: Region,
-  columns: number,
-  rows: number,
-): Uint16Array {
-  const out = new Uint16Array(columns * rows);
+  const out = new Uint32Array(columns * rows);
   const f = Math.max(-1, Math.min(1, focal));
   // The inverse, from the shape to the unit circle (the square is 819.2 a half side); a matrix
   // that collapses the plane, its determinant taken as infinite, takes every point to the centre.
@@ -337,12 +306,12 @@ export function radialIndices(
   const ib = -m.b / det / 819.2;
   const ic = -m.c / det / 819.2;
   const id = m.a / det / 819.2;
+
   for (let j = 0; j < rows; j++) {
     for (let i = 0; i < columns; i++) {
       const x = region.x + (i * region.width) / columns - m.tx;
       const y = region.y + (j * region.height) / rows - m.ty;
-      const k = index(place(ia * x + ic * y, ib * x + id * y, f), spread);
-      out[j * columns + i] = k >= 0 && k < 256 ? k : NO_ENTRY;
+      out[j * columns + i] = colors[index(place(ia * x + ic * y, ib * x + id * y, f), spread)];
     }
   }
 
