@@ -7,6 +7,7 @@ import {
   index,
   radialPixels,
   ramp,
+  srgbTable,
   transformedStops,
   transformsStops,
 } from "../../../../packages/player/dist/display/gradients.js";
@@ -144,4 +145,113 @@ test("a colour transform clamping a stop is taken into the stops, which the ramp
   assert.deepEqual(transformedStops(fade, ct(1, -128)), stops([0, 0x7f0000ff], [255, 0x000000ff]));
   assert.equal(ramp(transformedStops(fade, ct(1, -128)), false)[128] >>> 24, 63);
   assert.deepEqual(transformedStops(fade, ct(2, -128)), stops([0, 0xff0000ff], [255, 0x000000ff]));
+});
+
+/** The ramp as it was first written, a pow for each channel of each entry in linear RGB. */
+function plainRamp(list: { ratio: number; color: number }[], linearRgb: boolean): Uint32Array {
+  const toLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const toSrgb = (l: number) => (l <= 0.0031308 ? 12.92 * l : 1.055 * l ** (1 / 2.4) - 0.055);
+  const channel = (a: number, b: number, f: number, shift: number, light: boolean) => {
+    const x = (a >>> shift) & 0xff;
+    const y = (b >>> shift) & 0xff;
+    if (!light) {
+      return Math.floor(x + (y - x) * f);
+    }
+
+    return Math.floor(255 * toSrgb((1 - f) * toLinear(x / 255) + f * toLinear(y / 255)));
+  };
+  const entry = (a: number, b: number, f: number) => {
+    const alpha = channel(a, b, f, 24, false);
+    const r = (channel(a, b, f, 16, linearRgb) * (alpha + 1)) >> 8;
+    const g = (channel(a, b, f, 8, linearRgb) * (alpha + 1)) >> 8;
+    const bl = (channel(a, b, f, 0, linearRgb) * (alpha + 1)) >> 8;
+    return ((alpha << 24) | (r << 16) | (g << 8) | bl) >>> 0;
+  };
+  const out = new Uint32Array(256);
+  let at = 0;
+  for (; at <= list[0].ratio && at < 256; at++) {
+    out[at] = entry(list[0].color, list[0].color, 0);
+  }
+
+  for (let k = 1; k < list.length; k++) {
+    const from = list[k - 1];
+    const to = list[k];
+    for (; at <= to.ratio && at < 256; at++) {
+      out[at] = entry(from.color, to.color, (at - from.ratio) / (to.ratio - from.ratio));
+    }
+  }
+
+  const last = list[list.length - 1].color;
+  for (; at < 256; at++) {
+    out[at] = entry(last, last, 0);
+  }
+
+  return out;
+}
+
+test("a ramp spanned with its sRGB looked up is the one each pow gives, entry for entry", () => {
+  // A small generator of its own, so that a failure names the case it fails on.
+  let seed = 1;
+  const next = () => {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    return seed >>> 8;
+  };
+  const scratch = new Uint32Array(256);
+  for (let n = 0; n < 4000; n++) {
+    const count = 1 + (next() % 5);
+    const list = Array.from({ length: count }, () => ({
+      ratio: next() % 256,
+      color: ((next() << 8) | (next() & 0xff)) >>> 0,
+    }));
+    // Mostly in order, as a SWF's are; some going back.
+    if (n % 4 !== 0) {
+      list.sort((a, b) => a.ratio - b.ratio);
+    }
+
+    for (const linearRgb of [false, true]) {
+      assert.deepEqual(
+        ramp(list, linearRgb, scratch),
+        plainRamp(list, linearRgb),
+        `case ${n}, ${linearRgb ? "linear" : "sRGB"}: ${JSON.stringify(list)}`,
+      );
+    }
+  }
+
+  // A channel from every fifth byte to every byte and back across the whole ramp, in linear light.
+  for (let x = 0; x < 256; x += 5) {
+    for (let y = 0; y < 256; y++) {
+      const list = stops(
+        [0, (0xff000000 | (x << 16) | (y << 8) | x) >>> 0],
+        [255, (0xff000000 | (y << 16) | (x << 8) | y) >>> 0],
+      );
+      assert.deepEqual(ramp(list, true, scratch), plainRamp(list, true), `${x} to ${y}`);
+    }
+  }
+});
+
+test("each cell of linear light's sRGB table is the byte pow gives across it, at both its ends", () => {
+  // As toSrgb only rises, a cell's byte at its low end and at the last double below its high
+  // end is its byte throughout: every input the table answers is proved.
+  const toSrgb = (l: number) => (l <= 0.0031308 ? 12.92 * l : 1.055 * l ** (1 / 2.4) - 0.055);
+  const byte = (l: number) => Math.floor(255 * toSrgb(l));
+  const below = (x: number) => {
+    const f = new Float64Array([x]);
+    new BigUint64Array(f.buffer)[0] -= 1n;
+    return f[0];
+  };
+  const cells = srgbTable();
+  let looked = 0;
+  for (let c = 0; c < cells.length; c++) {
+    if (cells[c] < 0) {
+      continue;
+    }
+
+    looked++;
+    const low = c / cells.length;
+    const high = below((c + 1) / cells.length);
+    assert.equal(byte(low), cells[c], `cell ${c} at ${low}`);
+    assert.equal(byte(high), cells[c], `cell ${c} at ${high}`);
+  }
+
+  assert.ok(looked > cells.length * 0.9, `${looked} of ${cells.length} cells looked up`);
 });

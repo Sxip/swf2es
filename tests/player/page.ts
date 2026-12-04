@@ -916,6 +916,13 @@ function meter(gl: WebGL2RenderingContext): { read(): Record<string, number> } {
     }
   });
   wrap(gl, "texSubImage2D", () => add("texUploads"));
+  // A texture made with its pixels uploads them too, as a gradient's made each frame does; one
+  // made empty, to be drawn or cleared into, uploads nothing.
+  wrap(gl, "texImage2D", (args) => {
+    if ((args.length >= 9 ? args[8] : args[5]) != null) {
+      add("texUploads");
+    }
+  });
   // Pixels brought back from the GPU, each a wait for it to finish; the
   // bench's own wait, a single pixel, is not the player's.
   wrap(gl, "readPixels", (args) => {

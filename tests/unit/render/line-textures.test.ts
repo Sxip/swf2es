@@ -1,0 +1,156 @@
+// Line textures (Textures.addLine): ramps kept as lines of one texture, drawn on their line by
+// their row, and sharing one of the fill program's units.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { ROW_FLOATS, Rows } from "../../../packages/render/dist/rows.js";
+import { LINE_TEXELS, Textures } from "../../../packages/render/dist/textures.js";
+import { Draws } from "../../../packages/render/dist/webgl/draws.js";
+import { GpuTextures } from "../../../packages/render/dist/webgl/gpu-textures.js";
+import { FILL_TEXTURES } from "../../../packages/render/dist/webgl/programs.js";
+
+/** As many lines as the lines' texture has room for at most. */
+const LINES_MOST = 2048;
+
+const ramp = () => new Uint8Array(LINE_TEXELS * 4);
+
+test("a line texture is a ramp on a line of its own, 256 by 1, and a texture added is on none", () => {
+  const textures = new Textures();
+  const a = textures.addLine(ramp());
+  const b = textures.addLine(ramp());
+  const own = textures.add(2, 2, new Uint8Array(16));
+  assert.ok(a && b);
+  assert.equal(textures.lineOf(a.id), 0);
+  assert.equal(textures.lineOf(b.id), 1);
+  assert.equal(textures.lineOf(own.id), -1);
+  assert.equal(textures.get(a.id)?.width, LINE_TEXELS);
+  assert.equal(textures.get(a.id)?.height, 1);
+  assert.equal(textures.lines, 2);
+});
+
+test("lines run out at the lines' texture's height, and one let go of is given again", () => {
+  const textures = new Textures();
+  const handles = Array.from({ length: LINES_MOST }, () => textures.addLine(ramp()));
+  assert.ok(handles.every((h) => h !== null));
+  assert.equal(textures.addLine(ramp()), null);
+
+  const freed = handles[100];
+  assert.ok(freed);
+  const line = textures.lineOf(freed.id);
+  textures.remove(freed.id);
+  const again = textures.addLine(ramp());
+  assert.ok(again);
+  assert.equal(textures.lineOf(again.id), line);
+  assert.equal(textures.lines, LINES_MOST);
+});
+
+test("a lost context lets every line go, to be given again from the first free", () => {
+  const textures = new Textures();
+  for (let i = 0; i < 5; i++) {
+    textures.addLine(ramp());
+  }
+
+  textures.lost();
+  const lines = Array.from({ length: 5 }, () => {
+    const h = textures.addLine(ramp());
+    assert.ok(h);
+    return textures.lineOf(h.id);
+  });
+  assert.deepEqual([...lines].sort(), [0, 1, 2, 3, 4]);
+  assert.ok(textures.addLine(ramp()));
+});
+
+test("a row's line is read on its centre, and a row made anew reads none", () => {
+  const rows = new Rows();
+  const places = Float64Array.of(1, 0, 0, 1, 0, 0);
+  const row = rows.addPlaced(places, 0, null);
+  rows.line(row, 7);
+  assert.equal(rows.data[row * ROW_FLOATS + 6], 7.5);
+
+  const next = rows.addPlaced(places, 0, null);
+  assert.equal(rows.data[next * ROW_FLOATS + 6], 0);
+});
+
+test("the backend keeps the lines in one texture, which every line's id names and none deletes", () => {
+  const created: object[] = [];
+  const deleted: object[] = [];
+  const uploads: { call: string; height: number; offset: number }[] = [];
+  const gl = {
+    TEXTURE_2D: 1,
+    RGBA8: 2,
+    RGBA: 3,
+    UNSIGNED_BYTE: 4,
+    createTexture: () => {
+      const t = {};
+      created.push(t);
+      return t;
+    },
+    deleteTexture: (t: object) => deleted.push(t),
+    texImage2D: (...args: unknown[]) =>
+      uploads.push({ call: "image", height: args[4] as number, offset: 0 }),
+    texSubImage2D: (...args: unknown[]) =>
+      uploads.push({ call: "sub", height: args[5] as number, offset: args[9] as number }),
+  } as unknown as ConstructorParameters<typeof GpuTextures>[0];
+  const state = {
+    bindTexture() {},
+    activeTexture() {},
+    dropTexture() {},
+  } as unknown as ConstructorParameters<typeof GpuTextures>[1];
+  const gpu = new GpuTextures(gl, state);
+  const textures = new Textures();
+  const a = textures.addLine(ramp());
+  const b = textures.addLine(ramp());
+  assert.ok(a && b);
+  const before = created.length;
+  gpu.uploadTextures(textures, () => {});
+  // The lines' texture made once, with room for 32 lines, uploaded whole.
+  assert.equal(created.length, before + 1);
+  assert.equal(gpu.textures[a.id], gpu.textures[b.id]);
+  assert.deepEqual(uploads, [{ call: "image", height: 32, offset: 0 }]);
+
+  // One line set again: its line alone, from its offset.
+  uploads.length = 0;
+  textures.set(b.id, LINE_TEXELS, 1, ramp());
+  gpu.uploadTextures(textures, () => {});
+  assert.deepEqual(uploads, [{ call: "sub", height: 1, offset: LINE_TEXELS * 4 }]);
+
+  // A line let go of leaves the texture to the others.
+  textures.remove(a.id);
+  gpu.uploadTextures(textures, () => {});
+  assert.ok(!deleted.includes(gpu.textures[b.id] as object));
+});
+
+test("line textures share one of the fill program's units, so that they never end a run", () => {
+  // The run's slots alone: what runSlot reads and writes.
+  const lines = {};
+  const textures: (object | null)[] = [];
+  const draws = Object.assign(Object.create(Draws.prototype), {
+    gpu: { textures },
+    runUnits: 0,
+    unitNext: 0,
+    unitIds: new Int32Array(FILL_TEXTURES).fill(-1),
+    unitSampling: new Int32Array(FILL_TEXTURES),
+  }) as { runSlot(id: number, sampling: number): number };
+  // Ids 0 to 99 lines, 100 on textures of their own.
+  for (let id = 0; id < 100; id++) {
+    textures[id] = lines;
+  }
+
+  for (let id = 100; id < 100 + FILL_TEXTURES; id++) {
+    textures[id] = {};
+  }
+
+  const lineSlot = draws.runSlot(0, 0);
+  assert.ok(lineSlot > 0);
+  for (let id = 1; id < 100; id++) {
+    assert.equal(draws.runSlot(id, 0), lineSlot);
+  }
+
+  // The other units still free for textures of their own, past them the run ends.
+  for (let id = 100; id < 100 + FILL_TEXTURES - 1; id++) {
+    assert.ok(draws.runSlot(id, 0) > 0);
+  }
+
+  assert.equal(draws.runSlot(100 + FILL_TEXTURES - 1, 0), 0);
+  // A line sampled another way, as another spread wraps it, takes a unit of its own.
+  assert.equal(draws.runSlot(5, 1), 0);
+});

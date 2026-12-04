@@ -95,9 +95,10 @@ order, an entry a drawable or a boundary:
   snapping, hairline strokes). Textured fills are geometries too, their
   texels in the vertices.
 - **Rows:** a row is an object's concatenated transform and colour
-  transform (`rows.ts`: the linear part, the translation, the colour
-  transform's multipliers and offsets), four texels of a float texture
-  uploaded once a frame.
+  transform (`rows.ts`: the linear part, the translation, the line a
+  ramp kept as a line texture is read on, the colour transform's
+  multipliers and offsets), four texels of a float texture uploaded once
+  a frame.
 - **Boundaries:** push and pop of a filter layer, a blend layer, a mask
   (its drawing between push and use), a scroll rectangle's clip, and a
   kept layer (`cacheAsBitmap`, or a filter's output kept while its object
@@ -406,7 +407,8 @@ with the context:
   first used.
 - **Runs** (`draws.ts`): consecutive fills are one multi-draw of the
   atlas's index ranges (`WEBGL_multi_draw`, up to 256 draws a call) for
-  as long as their textures fit the fill program's eight units, each draw
+  as long as their textures fit the fill program's eight units (line
+  textures, `Textures.addLine`, all one texture there, share one), each draw
   reading its row, its texture's unit and whether it snaps by
   `gl_DrawID` from an integer texture. The table is prepared and uploaded
   before drawing the frame, so that later runs do not overwrite data earlier
