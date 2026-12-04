@@ -18,6 +18,7 @@ import {
   blendFillFragment,
   fillFragment,
   fillVertex,
+  radialBlendFillFragment,
   radialFillFragment,
   stageFillFragment,
   TABLE_ENTRIES,
@@ -542,15 +543,16 @@ test("only the stage fill program finds the stage's pixel, so the fill program's
   assert.equal(stageFillFragment.includes("gl_FragCoord"), true);
 });
 
-test("only the radial fill programs find a radial gradient's place, so plain fills never pay for it", () => {
+test("only the radial fill programs find a radial gradient's place, so plain fills never pay for it, blended or not", () => {
   for (const vertex of [fillVertex(true), fillVertex(false, true), fillVertex(false)]) {
     assert.equal(vertex.includes("vRadial"), false);
   }
 
   assert.equal(fillFragment.includes("radialPlace"), false);
+  assert.equal(blendFillFragment.includes("radialPlace"), false);
   assert.equal(fillVertex(true, true, false, true).includes("vRadial"), true);
   // Each draws a radial gradient's fill: in runs, straight in a blend mode, or on the stage's pixel.
-  for (const fragment of [radialFillFragment, blendFillFragment, stageFillFragment]) {
+  for (const fragment of [radialFillFragment, radialBlendFillFragment, stageFillFragment]) {
     assert.equal(fragment.includes("radialPlace(vTexel"), true);
   }
 });

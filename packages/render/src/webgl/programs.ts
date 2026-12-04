@@ -823,17 +823,18 @@ ${BLEND_FRONT}}
 /**
  * A fill drawn straight onto what is below it in a blend mode, where its
  * layer would hold it alone (a flat fill, GeometryData.flat): its pixel as
- * radialFillFragment has it, then as compositeFragment composites its layer's,
- * coloured by the layer's row (uLayerRow, -1 for none) and blended by uMode.
+ * fillFragment, or with `radial` radialFillFragment, has it, then as
+ * compositeFragment composites its layer's, coloured by the layer's row
+ * (uLayerRow, -1 for none) and blended by uMode.
  */
-export const blendFillFragment = `#version 300 es
+const blendFillFragmentOf = (radial: boolean) => `#version 300 es
 precision highp float;
 in vec4 vColor;
 in vec2 vTexel;
 flat in vec4 vMul;
 flat in vec4 vAdd;
 flat in int vSlot;
-flat in vec3 vRadial;
+${radial ? "flat in vec3 vRadial;" : ""}
 uniform sampler2D uTextures[${FILL_TEXTURES}];
 uniform sampler2D uBack;
 uniform highp sampler2D uRows;
@@ -852,7 +853,7 @@ ${slotTexel}
   return t;
 }
 
-${radialPlace}
+${radial ? radialPlace : ""}
 
 void main(void) {
   vec4 front = vec4(0.0);
@@ -860,7 +861,7 @@ void main(void) {
   bool clear = false;
   if (vSlot != 0) {
     vec2 at = vTexel;
-${radialAt}
+${radial ? radialAt : ""}
     vec4 t = texel(at);
     clear = t.a == 0.0;
     fill = clear ? fill : vec4(t.rgb / t.a * vColor.rgb, t.a * vColor.a);
@@ -874,3 +875,15 @@ ${radialAt}
 ${layerColor("uLayerRow")}
 ${BLEND_FRONT}}
 `;
+
+/**
+ * The blend program's fragment shader, for every fill drawn straight in a
+ * blend mode but a radial gradient's (radialBlendFillFragment). A program of
+ * its own, as fillFragment is: the radial path in it, though no fill took
+ * it, made SwiftShader's frames of 500 shapes in blend modes 3 % longer
+ * (bench.ts --blends 500).
+ */
+export const blendFillFragment = blendFillFragmentOf(false);
+
+/** The radial blend program's, for a radial gradient's fill drawn straight in a blend mode. */
+export const radialBlendFillFragment = blendFillFragmentOf(true);
