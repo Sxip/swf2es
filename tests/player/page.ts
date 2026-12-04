@@ -1123,7 +1123,15 @@ function installCensus(view: RenderView): Census {
   const textures = censusField<unknown[]>(censusField<object>(backend, "gpu"), "textures");
   const compositor = censusField<Record<string, unknown>>(backend, "compositor");
   const masks = censusField<Record<string, unknown>>(v, "masks");
-  for (const name of ["plain", "radial", "blendProgram", "mesh", "glyphProgram", "stageProgram"]) {
+  for (const name of [
+    "plain",
+    "radial",
+    "blend",
+    "radialBlend",
+    "mesh",
+    "glyphProgram",
+    "stageProgram",
+  ]) {
     censusField(draws, name);
   }
 
@@ -1245,7 +1253,8 @@ function installCensus(view: RenderView): Census {
   // vertex array or another.
   let program = gl.getParameter(gl.CURRENT_PROGRAM) as unknown;
   let vertexArray = gl.getParameter(gl.VERTEX_ARRAY_BINDING) as unknown;
-  // The fill programs, plain and radial (webgl/draws.ts, FillProgram), which draw fills alike.
+  // The fill programs, plain and radial (webgl/draws.ts, FillProgram), which draw fills alike, and
+  // the blend programs (BlendProgram), plain and radial, which draw one blended straight.
   const fillProgram = (name: string) =>
     (draws[name] as { program: unknown } | null)?.program ?? Number.NaN;
   const path = (by: number) => {
@@ -1254,7 +1263,7 @@ function installCensus(view: RenderView): Census {
         ? vertexArray === batches.vertexArray
           ? "path.merged"
           : "path.single"
-        : program === draws.blendProgram
+        : program === fillProgram("blend") || program === fillProgram("radialBlend")
           ? "path.blended"
           : program === draws.mesh
             ? "path.mesh"

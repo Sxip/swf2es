@@ -45,6 +45,7 @@ import {
   OUTLINE_UNIT,
   RUN_MOST,
   RUN_UNIT,
+  radialBlendFillFragment,
   radialFillFragment,
   SNAP_BIT,
   stageFillFragment,
@@ -74,6 +75,17 @@ interface FillProgram {
   lastRow: number;
   base: number;
   viewed: number;
+}
+
+/** A blend program (drawBlended) and where it takes its uniforms. */
+interface BlendProgram {
+  program: WebGLProgram;
+  row: WebGLUniformLocation | null;
+  view: WebGLUniformLocation | null;
+  unit: WebGLUniformLocation | null;
+  mode: WebGLUniformLocation | null;
+  layerRow: WebGLUniformLocation | null;
+  back: WebGLUniformLocation | null;
 }
 
 /** What the backend calls of WEBGL_multi_draw. */
@@ -152,18 +164,15 @@ export class Draws {
   private stageUnitLocation: WebGLUniformLocation | null = null;
   private stageLocation: WebGLUniformLocation | null = null;
   /**
-   * The fill program that blends a fill straight onto what is below it
-   * (drawBlended), a draw a call, and where it takes what the fill program
-   * does and the blend's mode, its layer's row and where the copy of what
-   * is below lies.
+   * The fill programs that blend a fill straight onto what is below it
+   * (drawBlended), a draw a call, taking what the fill program does and the
+   * blend's mode, its layer's row and where the copy of what is below lies:
+   * the plain one, and the radial one for a radial gradient's fill, linked
+   * as one is first drawn from radialBlendPending, begun with the rest.
    */
-  private blendProgram!: WebGLProgram;
-  private blendRowLocation: WebGLUniformLocation | null = null;
-  private blendViewLocation: WebGLUniformLocation | null = null;
-  private blendUnitLocation: WebGLUniformLocation | null = null;
-  private blendModeLocation: WebGLUniformLocation | null = null;
-  private blendLayerRowLocation: WebGLUniformLocation | null = null;
-  private blendBackLocation: WebGLUniformLocation | null = null;
+  private blend!: BlendProgram;
+  private radialBlend: BlendProgram | null = null;
+  private radialBlendPending: PendingProgram | null = null;
   /** WEBGL_multi_draw, which draws a run of fills alike a call (drawEntries), where there is. */
   private multi: MultiDraw | null = null;
   /**
@@ -268,7 +277,7 @@ export class Draws {
     // All begun before any is asked after, so that a driver that compiles on threads of its own
     // (KHR_parallel_shader_compile) compiles them at once.
     const fill = beginProgram(gl, fillVertex(this.multi !== null, true), fillFragment);
-    const blend = beginProgram(gl, fillVertex(false, false, false, true), blendFillFragment);
+    const blend = beginProgram(gl, fillVertex(false, false), blendFillFragment);
     const mesh = beginProgram(gl, meshVertex, meshFragment);
     const glyphs = beginProgram(gl, glyphsVertex, glyphsFragment);
     let program: WebGLProgram;
@@ -292,6 +301,12 @@ export class Draws {
       radialFillFragment,
     );
     this.radial = null;
+    this.radialBlendPending = beginProgram(
+      gl,
+      fillVertex(false, false, false, true),
+      radialBlendFillFragment,
+    );
+    this.radialBlend = null;
     this.views = 0;
     this.unitIds.fill(-1);
     // The context's own, gone with it, or not made yet.
@@ -307,20 +322,7 @@ export class Draws {
 
     this.plain = this.fillProgram(program);
     this.fill = this.plain;
-    this.blendProgram = endProgram(gl, blend);
-    this.blendRowLocation = gl.getUniformLocation(this.blendProgram, "uRow");
-    this.blendViewLocation = gl.getUniformLocation(this.blendProgram, "uView");
-    this.blendUnitLocation = gl.getUniformLocation(this.blendProgram, "uUnit");
-    this.blendModeLocation = gl.getUniformLocation(this.blendProgram, "uMode");
-    this.blendLayerRowLocation = gl.getUniformLocation(this.blendProgram, "uLayerRow");
-    this.blendBackLocation = gl.getUniformLocation(this.blendProgram, "uBackOffset");
-    this.state.useProgram(this.blendProgram);
-    gl.uniform1i(gl.getUniformLocation(this.blendProgram, "uRows"), 0);
-    gl.uniform1i(gl.getUniformLocation(this.blendProgram, "uBack"), BACK_UNIT);
-    gl.uniform1iv(
-      gl.getUniformLocation(this.blendProgram, "uTextures"),
-      Array.from({ length: FILL_TEXTURES }, (_, k) => FILL_UNIT + k),
-    );
+    this.blend = this.blendProgram(endProgram(gl, blend));
     this.mesh = endProgram(gl, mesh);
     this.meshRowLocation = gl.getUniformLocation(this.mesh, "uRow");
     this.meshViewLocation = gl.getUniformLocation(this.mesh, "uView");
@@ -347,6 +349,43 @@ export class Draws {
   }
 
   /** Fill program `program` linked, in use: its samplers told their units, its uniforms found. */
+  /** A blend program of `program`, its samplers told their units. */
+  private blendProgram(program: WebGLProgram): BlendProgram {
+    const gl = this.gl;
+    this.state.useProgram(program);
+    gl.uniform1i(gl.getUniformLocation(program, "uRows"), 0);
+    gl.uniform1i(gl.getUniformLocation(program, "uBack"), BACK_UNIT);
+    gl.uniform1iv(
+      gl.getUniformLocation(program, "uTextures"),
+      Array.from({ length: FILL_TEXTURES }, (_, k) => FILL_UNIT + k),
+    );
+    return {
+      program,
+      row: gl.getUniformLocation(program, "uRow"),
+      view: gl.getUniformLocation(program, "uView"),
+      unit: gl.getUniformLocation(program, "uUnit"),
+      mode: gl.getUniformLocation(program, "uMode"),
+      layerRow: gl.getUniformLocation(program, "uLayerRow"),
+      back: gl.getUniformLocation(program, "uBackOffset"),
+    };
+  }
+
+  /**
+   * The radial blend program, linked as first drawn with: from
+   * radialBlendPending, or begun again where its link failed, as radialFill.
+   */
+  private radialBlendProgram(): BlendProgram {
+    if (!this.radialBlend) {
+      const pending =
+        this.radialBlendPending ??
+        beginProgram(this.gl, fillVertex(false, false, false, true), radialBlendFillFragment);
+      this.radialBlendPending = null;
+      this.radialBlend = this.blendProgram(endProgram(this.gl, pending));
+    }
+
+    return this.radialBlend;
+  }
+
   private fillProgram(program: WebGLProgram): FillProgram {
     const gl = this.gl;
     this.state.useProgram(program);
@@ -665,17 +704,15 @@ export class Draws {
   ): void {
     const gl = this.gl;
     const state = this.state;
-    state.useProgram(this.blendProgram);
+    const blend = scene.sampler[i] & RADIAL_FILL ? this.radialBlendProgram() : this.blend;
+    state.useProgram(blend.program);
     state.bindTexture(0, this.gpu.rowsTexture);
-    gl.uniform4fv(this.blendViewLocation, this.view);
-    gl.uniform1f(this.blendUnitLocation, this.unit);
+    gl.uniform4fv(blend.view, this.view);
+    gl.uniform1f(blend.unit, this.unit);
     // Its pixel alone where GL's blending computes the mode (readsBelow).
-    gl.uniform1i(
-      this.blendModeLocation,
-      (reads ? mode : NORMAL) + (fresh ? FRESH : 0) + below * BELOW_STEP,
-    );
-    gl.uniform1i(this.blendLayerRowLocation, layerRow);
-    gl.uniform2i(this.blendBackLocation, backX, backY);
+    gl.uniform1i(blend.mode, (reads ? mode : NORMAL) + (fresh ? FRESH : 0) + below * BELOW_STEP);
+    gl.uniform1i(blend.layerRow, layerRow);
+    gl.uniform2i(blend.back, backX, backY);
     this.gatherRun(scene, i, i + 1, false);
     if (this.runCount === 0) {
       return;
@@ -689,7 +726,7 @@ export class Draws {
       }
     }
 
-    gl.uniform1i(this.blendRowLocation, this.runRows[0]);
+    gl.uniform1i(blend.row, this.runRows[0]);
     setModeBlend(gl, state, reads ? -1 : mode);
     gl.drawElements(gl.TRIANGLES, this.runCounts[0], gl.UNSIGNED_INT, this.runOffsets[0]);
   }
@@ -1232,6 +1269,15 @@ export class Draws {
       gl.deleteShader(this.radialPending.vertex);
       gl.deleteShader(this.radialPending.fragment);
       this.radialPending = null;
+    }
+
+    gl.deleteProgram(this.blend.program);
+    gl.deleteProgram(this.radialBlend?.program ?? null);
+    if (this.radialBlendPending) {
+      gl.deleteProgram(this.radialBlendPending.program);
+      gl.deleteShader(this.radialBlendPending.vertex);
+      gl.deleteShader(this.radialBlendPending.fragment);
+      this.radialBlendPending = null;
     }
 
     gl.deleteProgram(this.stageProgram);
