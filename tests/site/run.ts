@@ -7,7 +7,8 @@
 // load play, a URL the browser may not fetch
 // says why, the report link carries the SWF's facts and the errors, the
 // licences are there, the home page sends the player's old links to it, the
-// compatibility page shows its figures, and the guide's pages are there with
+// compatibility page shows its figures, the home page shows the release and the
+// same figures and plays its demo, and the guide's pages are there with
 // every link within the site leading somewhere. It leaves a screenshot in
 // tests/site/out/site.png.
 //
@@ -18,6 +19,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { benchmarks } from "../../apps/site/benchmarks.ts";
 import { readGuide } from "../../apps/site/guide.ts";
 import { cases } from "../player/cases.ts";
 import { withPage } from "../player/chrome.ts";
@@ -1234,9 +1236,9 @@ async function check(): Promise<void> {
           "the licences are there",
           async () => {
             const found = await value<number[]>(
-              `Promise.all(['notices/', 'licenses/MPL-2.0.txt', 'licenses/ruffle-MIT.txt', 'licenses/libtess2-SGI.txt', 'licenses/jxrlib-BSD-2-Clause.txt', 'player/swf2es.js', 'player/worker.js'].map((u) => fetch(${JSON.stringify(base)} + u).then((r) => r.status)))`,
+              `Promise.all(['notices/', 'licenses/MPL-2.0.txt', 'licenses/ruffle-MIT.txt', 'licenses/libtess2-SGI.txt', 'licenses/jxrlib-BSD-2-Clause.txt', 'licenses/geist-OFL-1.1.txt', 'licenses/geist-mono-OFL-1.1.txt', 'player/swf2es.js', 'player/worker.js'].map((u) => fetch(${JSON.stringify(base)} + u).then((r) => r.status)))`,
             );
-            assert.deepEqual(found, [200, 200, 200, 200, 200, 200, 200]);
+            assert.deepEqual(found, [200, 200, 200, 200, 200, 200, 200, 200, 200]);
             const notices = await value<string>(`fetch("${base}notices/").then((r) => r.text())`);
             assert.match(notices, /Mozilla Public License/);
             assert.match(notices, /packages\/runtime\/src\/avm2\/numbers\.ts/);
@@ -1245,6 +1247,7 @@ async function check(): Promise<void> {
             assert.match(notices, /github\.com\/swf2es\/avmplus\/tree\/[0-9a-f]{40}/);
             assert.match(notices, /licenses\/libtess2-SGI\.txt/);
             assert.match(notices, /licenses\/jxrlib-BSD-2-Clause\.txt/);
+            assert.match(notices, /licenses\/geist-OFL-1\.1\.txt/);
             assert.doesNotMatch(notices, /\{\{/);
           },
         ],
@@ -1293,6 +1296,103 @@ async function check(): Promise<void> {
                 `${file} is not in the repository`,
               );
             }
+          },
+        ],
+        [
+          "the home page shows the release and the repository's figures, and plays its demo",
+          async () => {
+            await send("Page.navigate", { url: base });
+            await until(
+              `location.pathname === ${JSON.stringify(new URL(base).pathname)} && document.readyState === 'complete'`,
+            );
+            const page = await value<{
+              release: string;
+              figures: string[];
+              compatibility: string[];
+              races: number[];
+              ratios: string[];
+              title: string;
+              ogTitle: string;
+              description: string;
+              tagline: string;
+              otherTitle: string;
+            }>(
+              `(async () => {
+                const compatibility = new DOMParser().parseFromString(
+                  await (await fetch(${JSON.stringify(`${base}compatibility/`)})).text(), "text/html");
+                const texts = (root, selector) =>
+                  [...root.querySelectorAll(selector)].map((e) => e.textContent.trim());
+                return {
+                  release: document.querySelector(".hero .release").textContent,
+                  figures: texts(document, "#standing .figure"),
+                  compatibility: texts(compatibility, ".stat .figure"),
+                  races: ["avm2", "avm1"].map((id) => document.querySelectorAll("#race-" + id + " li").length),
+                  ratios: texts(document, "#speed .ratio"),
+                  title: document.title,
+                  ogTitle: document.querySelector("meta[property='og:title']")?.content,
+                  description: document.querySelector("meta[name=description]")?.content,
+                  tagline: document.querySelector(".hero .tagline").textContent.trim(),
+                  otherTitle: compatibility.title,
+                };
+              })()`,
+            );
+            const { version } = JSON.parse(
+              readFileSync(`${root}packages/swf2es/package.json`, "utf8"),
+            );
+            assert.match(page.release, new RegExp(`swf2es ${version.replaceAll(".", "\\.")}`));
+            // Its tab names the site once, with what it is, not Starlight's "swf2es | swf2es"; the
+            // other pages keep "Page | swf2es".
+            assert.notEqual(page.title, "swf2es | swf2es");
+            assert.equal(page.title.split("swf2es").length, 2, `${page.title} repeats the name`);
+            assert.ok(page.title.length > "swf2es".length + 4, `${page.title} says nothing more`);
+            assert.equal(page.ogTitle, page.title);
+            assert.equal(page.description, page.tagline);
+            assert.match(page.otherTitle, /^Compatibility \| swf2es$/);
+            // The compatibility page's own figures, worked out from the same baselines.
+            assert.equal(page.figures.length, 3);
+            assert.deepEqual(page.figures, page.compatibility);
+            // Every AS3 benchmark's total and AVM1's sections, each a ratio, from docs/benchmarks.md.
+            const published = benchmarks(root);
+            assert.deepEqual(page.races, [published.avm2.length, published.avm1.length]);
+            assert.ok(page.races[1] > 0, "no AVM1 sections");
+            assert.deepEqual(
+              page.ratios,
+              [...published.avm2, ...published.avm1].map((race) => `${race.ratio}×`),
+            );
+            for (const ratio of page.ratios) {
+              assert.match(ratio, /^\d+(\.\d+)?×$/);
+            }
+
+            // Its landmarks each have a name of their own, and the race's tabs take Home and End.
+            const keys = await value<{ navs: string[][]; end: string; home: string }>(
+              `(async () => {
+                // Here, and on a page with Starlight's sidebar and contents.
+                const other = new DOMParser().parseFromString(
+                  await (await fetch(${JSON.stringify(`${base}compatibility/`)})).text(), "text/html");
+                const names = (root) => [...root.querySelectorAll("nav")].map((n) =>
+                  n.getAttribute("aria-label") ?? n.getAttribute("aria-labelledby"));
+                const navs = [names(document), names(other)];
+                const tabs = [...document.querySelectorAll("#speed [role=tab]")];
+                const press = (key) => {
+                  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+                  return document.querySelector("#speed [aria-selected=true]").id;
+                };
+                tabs[0].focus();
+                const end = press("End");
+                const home = press("Home");
+                return { navs, end, home };
+              })()`,
+            );
+            for (const navs of keys.navs) {
+              assert.equal(new Set(navs).size, navs.length, `${navs} repeat`);
+            }
+            assert.deepEqual([keys.end, keys.home], ["tab-avm1", "tab-avm2"]);
+
+            // Its demo plays through the browser build the player page uses.
+            await value("document.querySelector('#demo .start')?.click()");
+            await until(
+              "!!customElements.get('swf2es-player') && !!document.querySelector('#demo swf2es-player') && document.querySelector('#demo .status').textContent === 'playing'",
+            );
           },
         ],
         [
