@@ -2,7 +2,9 @@
 // walks over dense and holey Arrays, Vectors, Dictionaries and objects
 // before and after them, inside them and around them: what each walk goes
 // through and the values it reads, as the elements, keys and names change
-// during it. avmshell keeps such an Array's elements, or those past its
+// during it: holes filled and elements deleted, the length changed, an
+// Array turned sparse or dense, enumerable names on the prototypes, and
+// the last index there is. avmshell keeps such an Array's elements, or those past its
 // dense start, in a hashtable it walks in the table's order, so what a
 // walk over one goes through is traced sorted.
 import flash.utils.Dictionary;
@@ -247,3 +249,322 @@ for each (v in o)
 }
 
 trace("object", seen.length >= 3, seen.indexOf(1) >= 0, seen.indexOf(2) >= 0, sortedValues(o));
+
+var inner:String;
+
+// A dense Array longer than 1,024 that turns scattered during a walk, each
+// step after a walk over another Array, so that none goes on from the last:
+// its first twenty elements deleted, then an element written far past its
+// end. avmshell moves such an Array's elements into its hashtable at that
+// write, and its walk goes on from the same position there, past elements
+// it had not reached; so what the walk goes through from there is traced
+// only as whether it reached the far element and the last one.
+var turning:Array = dense(1100);
+seen = [];
+for (k in turning)
+{
+	inner = keys(small);
+	if (k == 50)
+	{
+		for (h = 0; h < 20; h++)
+		{
+			delete turning[h];
+		}
+	}
+
+	seen.push(k);
+}
+
+trace("start deleted in", seen.length, seen[0], seen[50], seen[51], seen[seen.length - 1]);
+turning = dense(1100);
+seen = [];
+for each (v in turning)
+{
+	inner = values(small);
+	if (v == 50)
+	{
+		for (h = 0; h < 20; h++)
+		{
+			delete turning[h];
+		}
+	}
+
+	seen.push(v);
+}
+
+trace("start deleted each", seen.length, seen[0], seen[50], seen[51], seen[seen.length - 1]);
+turning = dense(1100);
+seen = [];
+for (k in turning)
+{
+	inner = keys(small);
+	if (k == 50)
+	{
+		for (h = 0; h < 20; h++)
+		{
+			delete turning[h];
+		}
+
+		turning[200000] = "far";
+	}
+
+	seen.push(k);
+}
+
+trace("turned scattered in", seen[0], seen[50], seen.indexOf(200000) >= 0, seen.indexOf(1099) >= 0, turning.length);
+turning = dense(1100);
+seen = [];
+for each (v in turning)
+{
+	inner = values(small);
+	if (v == 50)
+	{
+		for (h = 0; h < 20; h++)
+		{
+			delete turning[h];
+		}
+
+		turning[200000] = "far";
+	}
+
+	seen.push(v);
+}
+
+trace("turned scattered each", seen[0], seen[50], seen.indexOf("far") >= 0, seen.indexOf(1099) >= 0);
+
+// The other way: a scattered Array filled in densely during a walk.
+var filling:Array = spread(5, 3000, 0);
+seen = [];
+for (k in filling)
+{
+	inner = keys(small);
+	if (seen.length == 0)
+	{
+		for (h = 0; h < 1100; h++)
+		{
+			if (!(h in filling))
+			{
+				filling[h] = "d" + h;
+			}
+		}
+	}
+
+	seen.push(k);
+}
+
+var originals:int = 0;
+for (h = 0; h < 5; h++)
+{
+	originals += seen.indexOf(h * 3000) >= 0 ? 1 : 0;
+}
+
+trace("turned dense in", originals, seen.length >= 5, filling.length);
+filling = spread(5, 3000, 0);
+seen = [];
+for each (v in filling)
+{
+	inner = values(small);
+	if (seen.length == 0)
+	{
+		for (h = 0; h < 1100; h++)
+		{
+			if (!(h in filling))
+			{
+				filling[h] = "d" + h;
+			}
+		}
+	}
+
+	seen.push(v);
+}
+
+originals = 0;
+for (h = 0; h < 5; h++)
+{
+	originals += seen.indexOf(h) >= 0 ? 1 : 0;
+}
+
+trace("turned dense each", originals, seen.length >= 5);
+
+// Holes filled during a walk: right after the element a step gave, far
+// ahead of it, and behind it.
+var holes:Array = spread(6, 10000, 0);
+seen = [];
+for (k in holes)
+{
+	if (k == 20000)
+	{
+		holes[20001] = "next";
+		holes[45000] = "ahead";
+		holes[5] = "behind";
+	}
+
+	seen.push(k);
+}
+
+trace("filled in", sorted(seen));
+holes = spread(6, 10000, 0);
+seen = [];
+for each (v in holes)
+{
+	if (v == 2)
+	{
+		holes[20001] = "next";
+		holes[45000] = "ahead";
+		holes[5] = "behind";
+	}
+
+	seen.push(v);
+}
+
+trace("filled each", sorted(seen));
+
+// Its length changed during a walk: an element pushed, the length raised,
+// and the length cut.
+var pushed:Array = spread(4, 50000, 0);
+seen = [];
+for (k in pushed)
+{
+	if (seen.length == 0)
+	{
+		pushed.push("pushed");
+	}
+
+	seen.push(k);
+}
+
+trace("pushed", sorted(seen), pushed.length);
+var lengthened:Array = spread(4, 50000, 0);
+seen = [];
+for each (v in lengthened)
+{
+	if (seen.length == 0)
+	{
+		lengthened.length = 400000;
+	}
+
+	seen.push(v);
+}
+
+trace("lengthened", sorted(seen), lengthened.length);
+var cut:Array = spread(6, 50000, 0);
+seen = [];
+for (k in cut)
+{
+	if (seen.length == 0)
+	{
+		cut.length = 120000;
+	}
+
+	seen.push(k);
+}
+
+trace("cut", seen.length >= 1, seen.length <= 6, sortedKeys(cut), cut.length);
+
+// Walks inside walks over the same scattered Array, the inner for-in
+// leaving off at the outer one's index.
+var same:Array = spread(5, 7000, 0);
+var pairs:Array = [];
+for (k in same)
+{
+	var met:int = 0;
+	for (var j:* in same)
+	{
+		met++;
+		if (j == k)
+		{
+			break;
+		}
+	}
+
+	pairs.push(k + ":" + (met >= 1 && met <= 5));
+}
+
+trace("same inside", sorted(pairs));
+var sums:Array = [];
+for each (v in same)
+{
+	sums.push(v + ":" + sortedValues(same));
+}
+
+trace("same each inside", sorted(sums));
+
+// for-in deleting during the walk: the element a step gave, and one ahead.
+var deleting:Array = spread(8, 10000, 0);
+seen = [];
+for (k in deleting)
+{
+	seen.push(k);
+	delete deleting[k];
+	if (k == 20000)
+	{
+		delete deleting[60000];
+	}
+}
+
+var given:Boolean = true;
+for (h = 0; h < 6; h++)
+{
+	given = given && seen.indexOf(h * 10000) >= 0;
+}
+
+trace("deleted in", given, seen.length >= 7, seen.length <= 8, keys(deleting) == "");
+
+// The last index there is.
+var last:Array = [];
+last[4294967294] = "last";
+last[3] = "three";
+last[4294967295] = "name";
+trace("last", sortedKeys(last), sortedValues(last), last.length);
+
+// A dense start then far elements, changed during the walk.
+headed = dense(20);
+headed[5000] = "a";
+headed[9000] = "b";
+seen = [];
+for (k in headed)
+{
+	if (k == 3)
+	{
+		delete headed[4];
+		headed[7000] = "c";
+		headed[9000] = "B";
+		delete headed[5000];
+	}
+
+	seen.push(k);
+}
+
+trace("headed in", sorted(seen));
+headed = dense(20);
+headed[5000] = "a";
+headed[9000] = "b";
+seen = [];
+for each (v in headed)
+{
+	if (v === 3)
+	{
+		delete headed[4];
+		headed[7000] = "c";
+		headed[9000] = "B";
+		delete headed[5000];
+	}
+
+	seen.push(v);
+}
+
+trace("headed each", sorted(seen));
+
+// Enumerable names on the prototypes, after the elements.
+Array.prototype.extra = "extra";
+var proto:Array = spread(3, 40000, 0);
+trace("array prototype", sortedKeys(proto), sortedValues(proto));
+delete Array.prototype.extra;
+Extended.prototype.inherited = "inherited";
+var subclassed:Extended = new Extended();
+subclassed[0] = "x";
+subclassed[80000] = "y";
+subclassed[160000] = "z";
+trace("subclass prototype", sortedKeys(subclassed), sortedValues(subclassed));
+delete Extended.prototype.inherited;
+trace("prototypes gone", sortedKeys(proto), sortedKeys(subclassed));
