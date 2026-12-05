@@ -148,7 +148,8 @@ through the matrix into a texture of the bitmap's size and reads it back
 synchronously, as WebGL's readPixels allows, to composite as a bitmap
 source is; without a renderer, as in node, drawing a display object is
 not supported. The snapshot renders only the object's bounds through
-the matrix, a pixel wider, within the clip and the bitmap, so its cost is
+the matrix, a pixel wider and as far as its filters and those of what it
+holds pad them, within the clip and the bitmap, so its cost is
 the object's size, not the bitmap's; at 4 × 4 samples a pixel averaged
 down, as Flash covers edges at its high quality (`drawWithQuality` takes
 1, 2 or 4 for low, medium and high), in a pass of the stage's view of
