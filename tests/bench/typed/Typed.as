@@ -5,8 +5,9 @@ package
 	// with parameters typed as classes, interfaces and numbers, given
 	// instances of the class itself, of a subclass, and null; calls through
 	// an interface, of one class and of several; calls of a base's method
-	// through super, and of its setter and getter three classes deep; and
-	// constructors with class-typed parameters.
+	// through super, and of its setter and getter three classes deep;
+	// constructors with class-typed parameters; and a walk up a tree whose
+	// every step is `parent || maskee`, a value joined of two branches.
 	public class Vec
 	{
 		public var x:Number;
@@ -161,6 +162,27 @@ class Pictured extends Framed
 	{
 		super.skin = value;
 	}
+}
+class Linked
+{
+	public var parent:Holder;
+	public var maskee:Linked;
+	public var frame:int = -1;
+	public function touch(frame:int):int
+	{
+		var steps:int = 0;
+		var p:Linked = parent || maskee;
+		while (p && p.frame != frame)
+		{
+			p.frame = frame;
+			steps++;
+			p = p.parent || p.maskee;
+		}
+		return steps;
+	}
+}
+class Holder extends Linked
+{
 }
 final class Counter
 {
@@ -318,6 +340,23 @@ time("superGetter", function():*
 		for (var i:int = 0; i < N * 3; i++)
 		{
 			s += p.skin.y;
+		}
+		return s;
+	});
+
+time("joined", function():*
+	{
+		var top:Holder = new Holder();
+		var middle:Holder = new Holder();
+		middle.parent = top;
+		var mask:Linked = new Linked();
+		mask.parent = middle;
+		var leaf:Linked = new Linked();
+		leaf.maskee = mask;
+		var s:int = 0;
+		for (var i:int = 0; i < N * 3; i++)
+		{
+			s += leaf.touch(i);
 		}
 		return s;
 	});
