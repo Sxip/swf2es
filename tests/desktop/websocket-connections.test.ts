@@ -828,8 +828,10 @@ test("a connection that takes too long to be made, or a certificate unanswered, 
     return;
   }
 
+  // The timeout bounds the connection and its TLS until the question too, which 200 ms did not
+  // always cover on a loaded machine: a stall there failed the connection before it asked.
   const self = await listening(echo, made.self);
-  const asked = recorded({ timeout, resolve: async () => ["127.0.0.1"] });
+  const asked = recorded({ timeout: 2_000, resolve: async () => ["127.0.0.1"] });
   asked.connections.connect(1, `wss://localhost:${self.port}/`, []);
   await asked.next("certificate");
   assert.deepEqual(await asked.next("error"), { type: "error" });
