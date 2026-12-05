@@ -324,6 +324,11 @@ directly, the setter's argument coerced at the call site. A write of a
 const, or of an accessor with no setter, is no code at all: avmplus' JIT
 drops it without an error, where its interpreter, which runs the static
 initializers, throws ReferenceError 1074, as `rt.setSuper` does there.
+avmshell interprets other methods too, which throw there the same and
+are not modelled, their writes dropped here: one whose frame is too large
+for the JIT to be tried on (`CodegenLIR::jitWillFail`, over about 2,048
+entries), one its JIT failed on, and one under OSR until it is compiled,
+which the oracle's avmshell has off.
 Any other name, a method's among them, goes by name through `rt.getSuper`
 and `rt.setSuper`.
 
