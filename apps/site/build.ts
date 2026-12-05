@@ -1,5 +1,5 @@
 // Assembles the site into apps/site/dist/site/, a static directory GitHub Pages serves as it is,
-// at /swf2es/: Astro builds the pages (astro/: the home page, the player, the guide from
+// at SITE_BASE (facts.ts): Astro builds the pages (astro/: the home page, the player, the guide from
 // docs/guide.md and the licences) around what this stages in dist/public/ first: the browser
 // build (packages/swf2es/dist/, builtin.abc and playerglobal inside it) in player/, the player
 // page's script bundled in app/ (bundle.ts), the demo SWFs, the licence texts and the service
@@ -133,6 +133,13 @@ copyFileSync(
   join(root, "packages/native/LICENSE.third-party"),
   join(licenses, "native-third-party.txt"),
 );
+// The site's typefaces, Geist and Geist Mono, which the pages serve, each with its notice.
+for (const font of ["geist", "geist-mono"]) {
+  copyFileSync(
+    join(here, `node_modules/@fontsource-variable/${font}/LICENSE`),
+    join(licenses, `${font}-OFL-1.1.txt`),
+  );
+}
 // Ruffle's MIT terms are the MIT licence's, under Ruffle's copyright, as its files give it.
 writeFileSync(
   join(licenses, "ruffle-MIT.txt"),

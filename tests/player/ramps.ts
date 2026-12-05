@@ -2,7 +2,8 @@
 // webgl/ramps.ts) against rampOf, the CPU's, on random records: byte for
 // byte, as both work in the same integers. Random stops, sorted and not,
 // some of no width, running back or behind where the ramp has got to, in
-// sRGB and linear light, and edges: one stop, sixteen, all at 0 or 255.
+// sRGB and linear light, and edges: one stop, sixteen, all at 0 or 255;
+// then fixed lines at the extremes of the shader's division.
 // The lines are built as runs of random lengths, given in a shuffled order,
 // with lines left out between some, which must keep what they held. --gpu
 // runs them on the machine's GPU, not software GL.
@@ -29,9 +30,38 @@ const { value, exception } = await withPage(
     const rand = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32);
     const byte = () => Math.floor(rand() * 256);
 
-    const LINES = 1500;
+    // Fixed lines after the random ones, none left out, at the integers' extremes, where the
+    // shader's float quotient is furthest from a whole number's margin: a span 255 wide whose
+    // channels go 0 to 255 and back (every remainder, n = ±255 * 255); spans carried on past
+    // their end at a width of 1 to entry 255 (n = ±255 * 255 at w = 1); a step of -1 over 255
+    // (a quotient of -1 at j = 1); spans 1 wide side by side; each in sRGB and linear light.
+    const FIXED = [
+      [[0, 255], [[0, 255, 0, 255], [255, 0, 255, 0]]],
+      [[0, 255], [[255, 0, 255, 0], [0, 255, 0, 255]]],
+      [[253, 0, 1], [[9, 9, 9, 9], [0, 0, 0, 0], [255, 255, 255, 255]]],
+      [[253, 0, 1], [[9, 9, 9, 9], [255, 255, 255, 255], [0, 0, 0, 0]]],
+      [[252, 0, 1], [[9, 9, 9, 9], [0, 255, 0, 255], [255, 0, 255, 0]]],
+      [[254, 0, 1], [[9, 9, 9, 9], [255, 0, 255, 0], [0, 255, 0, 255]]],
+      [[0, 255], [[1, 128, 255, 1], [0, 127, 254, 0]]],
+      [Array.from({ length: RAMP_STOPS }, (_, i) => i),
+        Array.from({ length: RAMP_STOPS }, (_, i) => (i % 2 ? [0, 255, 0, 255] : [255, 0, 255, 0]))],
+      [[0, 0, 1, 2, 3], [[0, 0, 0, 0], [255, 255, 255, 255], [0, 0, 0, 0], [255, 255, 255, 255], [7, 7, 7, 7]]],
+    ];
+    const RANDOM = 1500;
+    const LINES = RANDOM + FIXED.length * 2;
     const records = new Uint8Array(LINES * RAMP_BYTES);
-    for (let line = 0; line < LINES; line++) {
+    for (let k = 0; k < FIXED.length * 2; k++) {
+      const [ratios, colors] = FIXED[k >> 1];
+      const r = records.subarray((RANDOM + k) * RAMP_BYTES, (RANDOM + k + 1) * RAMP_BYTES);
+      r[RAMP_COUNT] = ratios.length;
+      r[RAMP_LINEAR] = k & 1;
+      for (let i = 0; i < ratios.length; i++) {
+        r[RAMP_RATIOS + i] = ratios[i];
+        r.set(colors[i], RAMP_COLORS + i * 4);
+      }
+    }
+
+    for (let line = 0; line < RANDOM; line++) {
       const r = records.subarray(line * RAMP_BYTES, (line + 1) * RAMP_BYTES);
       const kind = line % 8;
       const count = kind === 0 ? 1 : kind === 1 ? RAMP_STOPS : 1 + Math.floor(rand() * RAMP_STOPS);
@@ -83,8 +113,8 @@ const { value, exception } = await withPage(
     const runs = [];
     const left = new Uint8Array(LINES);
     for (let line = 0; line < LINES; ) {
-      if (rand() < 0.2) {
-        const gap = Math.min(LINES - line, 1 + Math.floor(rand() * 5));
+      if (line < RANDOM && rand() < 0.2) {
+        const gap = Math.min(RANDOM - line, 1 + Math.floor(rand() * 5));
         left.fill(1, line, line + gap);
         line += gap;
         continue;

@@ -9,18 +9,18 @@ modules that loads from a CDN, with nothing to install or build. A page
 that has a bundler installs `@swf2es/web` instead.
 
 ```html
-<script type="module" src="https://unpkg.com/swf2es@0.1.46"></script>
+<script type="module" src="https://unpkg.com/swf2es@0.1.47"></script>
 
 <swf2es-player src="movie.swf" width="800" height="600"></swf2es-player>
 ```
 
-jsDelivr serves it too, at `https://cdn.jsdelivr.net/npm/swf2es@0.1.46`.
+jsDelivr serves it too, at `https://cdn.jsdelivr.net/npm/swf2es@0.1.47`.
 The module exports what `@swf2es/web` does. To call it, import it from the
 same URL, so that the page has one copy:
 
 ```html
 <script type="module">
-  import { configure, watchFlash } from "https://unpkg.com/swf2es@0.1.46";
+  import { configure, watchFlash } from "https://unpkg.com/swf2es@0.1.47";
 
   // Optional: compiled modules are kept in IndexedDB for the next visit in
   // 64 MiB by default; a large game may want more, and `cache: false` keeps none.
@@ -43,14 +43,14 @@ database for it, while the page's other players keep theirs.
 `watchFlash` also lists Flash Player's plug-in in `navigator.plugins`,
 for the page's scripts that look for Flash before they write its tags
 (`watchFlash(document, { plugin: false })` leaves it out; the
-[guide](https://swf2es.github.io/swf2es/docs/#replace-the-flash-tags-on-an-existing-page)
+[guide](https://swf2es.dev/docs/#replace-the-flash-tags-on-an-existing-page)
 says when to). A module runs only once the page has been read, after
 such a script that looks as it loads, as swfobject does; for that one,
 load `dist/plugin.js`, a classic script that lists the plug-in alone
 (1.8 KB), before it, in each frame that looks:
 
 ```html
-<script src="https://unpkg.com/swf2es@0.1.46/dist/plugin.js" crossorigin></script>
+<script src="https://unpkg.com/swf2es@0.1.47/dist/plugin.js" crossorigin></script>
 <script src="swfobject.js"></script>
 ```
 
@@ -71,7 +71,7 @@ Name a version in the URL. Until 1.0, a minor release (0.2) may change
 what a page sees, so pin at least the minor version: unpkg's
 `swf2es@0.1` takes 0.1's fixes as they are released, and redirects to the
 exact version, whose files the page then loads together. On jsDelivr, pin
-the exact version (`swf2es@0.1.46`): it serves a range without
+the exact version (`swf2es@0.1.47`): it serves a range without
 redirecting, so the files the main one loads later would come from
 whatever version the range names by then.
 
@@ -92,7 +92,7 @@ A page with a CSP needs, in `script-src`:
   code that draws and decodes;
 - `'unsafe-eval'`, for the JavaScript the SWF's ActionScript is compiled
   to. Without it, only modules compiled ahead of time play: see
-  [Compile ahead of time](https://swf2es.github.io/swf2es/docs/#compile-ahead-of-time).
+  [Compile ahead of time](https://swf2es.dev/docs/#compile-ahead-of-time).
 
 and, for Flash Workers, `worker-src` with the CDN's origin and `blob:`: a
 browser starts a worker only on a script of the page's origin, so swf2es
@@ -125,7 +125,7 @@ is, anywhere, and load `dist/swf2es.js` from it: its files find one
 another by relative URL. Serve `.wasm` as `application/wasm`. From
 another origin, send `Access-Control-Allow-Origin` as a CDN does.
 
-The [guide](https://swf2es.github.io/swf2es/docs/) covers the element's
+The [guide](https://swf2es.dev/docs/) covers the element's
 attributes and options, workers, sockets, files and ExternalInterface.
 
 Apache-2.0 with the notices of what it bundles from elsewhere

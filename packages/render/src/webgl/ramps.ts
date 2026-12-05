@@ -51,7 +51,10 @@ void main(void) {
 /**
  * Each texel the entry of its line's ramp at its column, as rampOf finds it:
  * the stop's colour, or the span's c0 + floor(d * j / w) in integers, the
- * colour channels back through TO_SRGB in linear light, premultiplied.
+ * colour channels back through TO_SRGB in linear light, premultiplied. The
+ * ratios are read four a fetch, as the walk comes to them, and the quotient
+ * is found in floats and put right by its remainder: a fetch for each stop
+ * and four integer divisions an entry took SwiftShader a quarter more.
  */
 export const RAMP_FRAGMENT = `#version 300 es
 precision highp float;
@@ -61,17 +64,8 @@ uniform highp usampler2D uSrgb;
 out vec4 finalColor;
 int line;
 
-int ratioOf(int i) {
-  uvec4 t = texelFetch(uRecords, ivec2(${RAMP_RATIOS / 4} + (i >> 2), line), 0);
-  return int(t[i & 3]);
-}
-
 ivec4 colorOf(int i) {
   return ivec4(texelFetch(uRecords, ivec2(${RAMP_COLORS / 4} + i, line), 0));
-}
-
-int floorDiv(int n, int w) {
-  return n >= 0 ? n / w : -((w - 1 - n) / w);
 }
 
 int srgb(int l) {
@@ -84,7 +78,8 @@ void main(void) {
   uvec4 head = texelFetch(uRecords, ivec2(0, line), 0);
   int count = int(head[${RAMP_COUNT}]);
   bool linear = head[${RAMP_LINEAR}] != 0u;
-  int from = ratioOf(0);
+  uvec4 ratios = texelFetch(uRecords, ivec2(${RAMP_RATIOS / 4}, line), 0);
+  int from = int(ratios.x);
   ivec4 c;
   if (k <= from) {
     c = colorOf(0);
@@ -98,7 +93,11 @@ void main(void) {
         break;
       }
 
-      int to = ratioOf(i);
+      if ((i & 3) == 0) {
+        ratios = texelFetch(uRecords, ivec2(${RAMP_RATIOS / 4} + (i >> 2), line), 0);
+      }
+
+      int to = int(ratios[i & 3]);
       w = to - from;
       int end = w <= 0 ? at : max(at, min(to, 255));
       if (k <= end) {
@@ -118,16 +117,24 @@ void main(void) {
       if (w > 0) {
         ivec4 d = colorOf(span) - x;
         int j = k - from;
-        c = ivec4(
-          x.r + floorDiv(d.r * j, w),
-          x.g + floorDiv(d.g * j, w),
-          x.b + floorDiv(d.b * j, w),
-          x.a + floorDiv(d.a * j, w)) & 255;
+        // floor(n / w) exactly: n is within 255 * 255 of 0, so (n + 0.5) / w is
+        // at least 0.5 / w from a whole number, which a division up to about 16 ULP
+        // out cannot cross; the remainder puts the quotient right on a GPU that
+        // divides worse.
+        ivec4 n = d * j;
+        ivec4 q = ivec4(floor((vec4(n) + 0.5) / float(w)));
+        ivec4 r = n - q * w;
+        q += ivec4(greaterThanEqual(r, ivec4(w))) - ivec4(lessThan(r, ivec4(0)));
+        c = (x + q) & 255;
       }
     }
   }
 
-  ivec3 rgb = linear ? ivec3(srgb(c.r), srgb(c.g), srgb(c.b)) : c.rgb;
+  ivec3 rgb = c.rgb;
+  if (linear) {
+    rgb = ivec3(srgb(c.r), srgb(c.g), srgb(c.b));
+  }
+
   rgb = (rgb * (c.a + 1)) >> 8;
   finalColor = vec4(vec3(rgb), float(c.a)) / 255.0;
 }

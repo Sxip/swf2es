@@ -72,6 +72,7 @@ const types: Record<string, string> = {
   ".css": "text/css",
   ".svg": "image/svg+xml",
   ".json": "application/json",
+  ".txt": "text/plain; charset=utf-8",
   ".map": "application/json",
   ".wasm": "application/wasm",
 };
@@ -120,14 +121,16 @@ const ISOLATION_HEADERS = {
  * Start serving on a free port of the loopback interface; `extra` mounts
  * more directories, as the corpus runner's SWFs, `csp` is the page's
  * Content-Security-Policy, if it has one, and its workers' scripts', and `isolated` false serves a
- * page that is not cross-origin isolated.
+ * page that is not cross-origin isolated. A directory mounted at `/`, as the demo site at its
+ * own domain's root, is served alone, as the player tests' page and mounts would hide its own.
  */
 export async function serve(
   extra: [string, string][] = [],
   csp?: string,
   isolated = true,
 ): Promise<{ server: Server; url: string }> {
-  const served = [...extra, ...mounts];
+  const alone = extra.some(([prefix]) => prefix === "/");
+  const served = alone ? extra : [...extra, ...mounts];
   const isolation = isolated ? ISOLATION_HEADERS : {};
   const server = createServer((request, response) => {
     let path: string;
@@ -140,7 +143,7 @@ export async function serve(
       return;
     }
 
-    if (path === "/") {
+    if (path === "/" && !alone) {
       response.writeHead(200, {
         "content-type": "text/html",
         ...isolation,
@@ -150,7 +153,7 @@ export async function serve(
       return;
     }
 
-    const inWorker = path.startsWith(`${WORKER}/`);
+    const inWorker = !alone && path.startsWith(`${WORKER}/`);
     if (inWorker) {
       path = path.slice(WORKER.length);
     }

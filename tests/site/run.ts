@@ -1,5 +1,5 @@
 // The demo site (apps/site) in headless Chrome, built as GitHub Pages gets
-// it and served under /swf2es/ as Pages serves it, without the headers its
+// it and served under SITE_BASE as Pages serves it, without the headers its
 // service worker adds to isolate it, which it is then: a first visit loads the
 // browser build in a few files and shows its loading until the first frame, a
 // demo by ?swf= plays and traces, a SWF's workers share a Mutex and memory, a key's uncaught
@@ -7,18 +7,24 @@
 // load play, a URL the browser may not fetch
 // says why, the report link carries the SWF's facts and the errors, the
 // licences are there, the home page sends the player's old links to it, the
-// compatibility page shows its figures, and the guide's pages are there with
+// compatibility page shows its figures, the home page shows the release and the
+// same figures and plays its demo, and the guide's pages are there with
 // every link within the site leading somewhere. It leaves a screenshot in
 // tests/site/out/site.png.
 //
 //   node tests/site/run.ts            build the site, then check it
 //   node tests/site/run.ts --serve    build it and serve it to look at, until ^C
+//
+// SITE_BASE=/swf2es/ builds and checks it under a path, as GitHub Pages serves a site that has
+// no domain of its own; by default it is at the root, as on its own.
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { readGuide } from "../../apps/site/guide.ts";
+import { benchmarks } from "../../apps/site/benchmarks.ts";
+import { BASE } from "../../apps/site/facts.ts";
+import { fenced, readGuide } from "../../apps/site/guide.ts";
 import { cases } from "../player/cases.ts";
 import { withPage } from "../player/chrome.ts";
 import { compileScripts } from "../player/scripts.ts";
@@ -105,17 +111,14 @@ const here = fileURLToPath(new URL(".", import.meta.url));
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const site = `${root}apps/site/dist/site/`;
 const out = `${here}out/`;
-const mounts: [string, string][] = [["/swf2es/", site]];
+const mounts: [string, string][] = [[BASE, site]];
 
-// Under /swf2es/, as GitHub Pages serves it, whatever SITE_BASE says.
-execFileSync(process.execPath, [`${root}apps/site/build.ts`], {
-  stdio: "inherit",
-  env: { ...process.env, SITE_BASE: "/swf2es/" },
-});
+// Under BASE, which the build reads from the same SITE_BASE.
+execFileSync(process.execPath, [`${root}apps/site/build.ts`], { stdio: "inherit" });
 
 if (process.argv.includes("--serve")) {
   const { url } = await serve(mounts, undefined, false);
-  console.log(`the site: ${url}swf2es/`);
+  console.log(`the site: ${url}${BASE.slice(1)}`);
 } else {
   await check();
 }
@@ -210,7 +213,7 @@ async function check(): Promise<void> {
         await until("document.readyState === 'complete'");
       };
 
-      const base = (await value<string>("location.origin")).concat("/swf2es/");
+      const base = (await value<string>("location.origin")).concat(BASE);
       await send("Emulation.setDeviceMetricsOverride", {
         width: 1000,
         height: 1100,
@@ -290,7 +293,7 @@ async function check(): Promise<void> {
             });
             await send("Network.clearBrowserCache");
             await send("Network.enable");
-            await send("Network.setBlockedURLs", { urls: ["*/swf2es/player/swf2es.js"] });
+            await send("Network.setBlockedURLs", { urls: [`*${BASE}player/swf2es.js`] });
             try {
               await send("Page.navigate", { url: `${base}play/` });
               await until(
@@ -318,7 +321,7 @@ async function check(): Promise<void> {
                 body: Buffer.from('throw new Error("broken on purpose");').toString("base64"),
               });
             });
-            await send("Fetch.enable", { patterns: [{ urlPattern: "*/swf2es/app/main.js" }] });
+            await send("Fetch.enable", { patterns: [{ urlPattern: `*${BASE}app/main.js` }] });
             try {
               await send("Page.navigate", { url: `${base}play/` });
               await until(
@@ -342,11 +345,11 @@ async function check(): Promise<void> {
                   if (document.readyState !== "interactive") return;
                   const status = () => document.getElementById("status").textContent;
                   const fail = (filename) => dispatchEvent(new ErrorEvent("error", { filename }));
-                  fail("https://elsewhere.example/swf2es/app/main.js");
+                  fail("https://elsewhere.example${BASE}app/main.js");
                   fail(location.origin + "/elsewhere/app/main.js");
-                  fail(location.origin + "/swf2es/app/deeper/main.js");
+                  fail(location.origin + "${BASE}app/deeper/main.js");
                   globalThis.foreignStatus = status();
-                  fail(location.origin + "/swf2es/player/chunks/0123456789abcdef.js");
+                  fail(location.origin + "${BASE}player/chunks/0123456789abcdef.js");
                   globalThis.chunkStatus = status();
                   globalThis.chunkProgressHidden = document.getElementById("loading-progress").hidden;
                 });`,
@@ -454,11 +457,11 @@ async function check(): Promise<void> {
             assert.ok(urls.size <= 30, `${urls.size} files:\n${[...urls].join("\n")}`);
             assert.ok(requests <= 60, `${requests} requests for ${urls.size} files`);
             assert.ok(
-              [...urls].some((u) => u.endsWith("/swf2es/player/swf2es.js")),
+              [...urls].some((u) => u.endsWith(`${BASE}player/swf2es.js`)),
               "the page did not load the browser build",
             );
             assert.ok(
-              ![...urls].some((u) => u.includes("/swf2es/modules/")),
+              ![...urls].some((u) => u.includes(`${BASE}modules/`)),
               "the page loaded the packages' modules",
             );
             // A label caught before its text is parsed is empty.
@@ -507,7 +510,7 @@ async function check(): Promise<void> {
             );
             for (const [, name, href] of links) {
               assert.match(name, /^[\w-]+\.swf$/);
-              assert.ok(href.endsWith(`/swf2es/demos/${name}`), href);
+              assert.ok(href.endsWith(`${BASE}demos/${name}`), href);
               const response = await value<number>(
                 `fetch(${JSON.stringify(href)}).then((r) => r.status)`,
               );
@@ -1234,9 +1237,9 @@ async function check(): Promise<void> {
           "the licences are there",
           async () => {
             const found = await value<number[]>(
-              `Promise.all(['notices/', 'licenses/MPL-2.0.txt', 'licenses/ruffle-MIT.txt', 'licenses/libtess2-SGI.txt', 'licenses/jxrlib-BSD-2-Clause.txt', 'player/swf2es.js', 'player/worker.js'].map((u) => fetch(${JSON.stringify(base)} + u).then((r) => r.status)))`,
+              `Promise.all(['notices/', 'licenses/MPL-2.0.txt', 'licenses/ruffle-MIT.txt', 'licenses/libtess2-SGI.txt', 'licenses/jxrlib-BSD-2-Clause.txt', 'licenses/geist-OFL-1.1.txt', 'licenses/geist-mono-OFL-1.1.txt', 'player/swf2es.js', 'player/worker.js'].map((u) => fetch(${JSON.stringify(base)} + u).then((r) => r.status)))`,
             );
-            assert.deepEqual(found, [200, 200, 200, 200, 200, 200, 200]);
+            assert.deepEqual(found, [200, 200, 200, 200, 200, 200, 200, 200, 200]);
             const notices = await value<string>(`fetch("${base}notices/").then((r) => r.text())`);
             assert.match(notices, /Mozilla Public License/);
             assert.match(notices, /packages\/runtime\/src\/avm2\/numbers\.ts/);
@@ -1245,18 +1248,19 @@ async function check(): Promise<void> {
             assert.match(notices, /github\.com\/swf2es\/avmplus\/tree\/[0-9a-f]{40}/);
             assert.match(notices, /licenses\/libtess2-SGI\.txt/);
             assert.match(notices, /licenses\/jxrlib-BSD-2-Clause\.txt/);
+            assert.match(notices, /licenses\/geist-OFL-1\.1\.txt/);
             assert.doesNotMatch(notices, /\{\{/);
           },
         ],
         [
           "the home page sends the player's old links to it, and notices.html to the licences",
           async () => {
-            await redirected("index.html?swf=demos%2Fbounce.swf", "/swf2es/play/");
+            await redirected("index.html?swf=demos%2Fbounce.swf", `${BASE}play/`);
             assert.equal(await value<string>("location.search"), "?swf=demos%2Fbounce.swf");
             await until(playing("bounce.swf"));
 
             // The licences' old page sends its links on too.
-            await redirected("notices.html", "/swf2es/notices/");
+            await redirected("notices.html", `${BASE}notices/`);
             assert.match(
               await value<string>("document.querySelector('h1').textContent"),
               /Licences/,
@@ -1296,6 +1300,103 @@ async function check(): Promise<void> {
           },
         ],
         [
+          "the home page shows the release and the repository's figures, and plays its demo",
+          async () => {
+            await send("Page.navigate", { url: base });
+            await until(
+              `location.pathname === ${JSON.stringify(new URL(base).pathname)} && document.readyState === 'complete'`,
+            );
+            const page = await value<{
+              release: string;
+              figures: string[];
+              compatibility: string[];
+              races: number[];
+              ratios: string[];
+              title: string;
+              ogTitle: string;
+              description: string;
+              tagline: string;
+              otherTitle: string;
+            }>(
+              `(async () => {
+                const compatibility = new DOMParser().parseFromString(
+                  await (await fetch(${JSON.stringify(`${base}compatibility/`)})).text(), "text/html");
+                const texts = (root, selector) =>
+                  [...root.querySelectorAll(selector)].map((e) => e.textContent.trim());
+                return {
+                  release: document.querySelector(".hero .release").textContent,
+                  figures: texts(document, "#standing .figure"),
+                  compatibility: texts(compatibility, ".stat .figure"),
+                  races: ["avm2", "avm1"].map((id) => document.querySelectorAll("#race-" + id + " li").length),
+                  ratios: texts(document, "#speed .ratio"),
+                  title: document.title,
+                  ogTitle: document.querySelector("meta[property='og:title']")?.content,
+                  description: document.querySelector("meta[name=description]")?.content,
+                  tagline: document.querySelector(".hero .tagline").textContent.trim(),
+                  otherTitle: compatibility.title,
+                };
+              })()`,
+            );
+            const { version } = JSON.parse(
+              readFileSync(`${root}packages/swf2es/package.json`, "utf8"),
+            );
+            assert.match(page.release, new RegExp(`swf2es ${version.replaceAll(".", "\\.")}`));
+            // Its tab names the site once, with what it is, not Starlight's "swf2es | swf2es"; the
+            // other pages keep "Page | swf2es".
+            assert.notEqual(page.title, "swf2es | swf2es");
+            assert.equal(page.title.split("swf2es").length, 2, `${page.title} repeats the name`);
+            assert.ok(page.title.length > "swf2es".length + 4, `${page.title} says nothing more`);
+            assert.equal(page.ogTitle, page.title);
+            assert.equal(page.description, page.tagline);
+            assert.match(page.otherTitle, /^Compatibility \| swf2es$/);
+            // The compatibility page's own figures, worked out from the same baselines.
+            assert.equal(page.figures.length, 3);
+            assert.deepEqual(page.figures, page.compatibility);
+            // Every AS3 benchmark's total and AVM1's sections, each a ratio, from docs/benchmarks.md.
+            const published = benchmarks(root);
+            assert.deepEqual(page.races, [published.avm2.length, published.avm1.length]);
+            assert.ok(page.races[1] > 0, "no AVM1 sections");
+            assert.deepEqual(
+              page.ratios,
+              [...published.avm2, ...published.avm1].map((race) => `${race.ratio}×`),
+            );
+            for (const ratio of page.ratios) {
+              assert.match(ratio, /^\d+(\.\d+)?×$/);
+            }
+
+            // Its landmarks each have a name of their own, and the race's tabs take Home and End.
+            const keys = await value<{ navs: string[][]; end: string; home: string }>(
+              `(async () => {
+                // Here, and on a page with Starlight's sidebar and contents.
+                const other = new DOMParser().parseFromString(
+                  await (await fetch(${JSON.stringify(`${base}compatibility/`)})).text(), "text/html");
+                const names = (root) => [...root.querySelectorAll("nav")].map((n) =>
+                  n.getAttribute("aria-label") ?? n.getAttribute("aria-labelledby"));
+                const navs = [names(document), names(other)];
+                const tabs = [...document.querySelectorAll("#speed [role=tab]")];
+                const press = (key) => {
+                  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+                  return document.querySelector("#speed [aria-selected=true]").id;
+                };
+                tabs[0].focus();
+                const end = press("End");
+                const home = press("Home");
+                return { navs, end, home };
+              })()`,
+            );
+            for (const navs of keys.navs) {
+              assert.equal(new Set(navs).size, navs.length, `${navs} repeat`);
+            }
+            assert.deepEqual([keys.end, keys.home], ["tab-avm1", "tab-avm2"]);
+
+            // Its demo plays through the browser build the player page uses.
+            await value("document.querySelector('#demo .start')?.click()");
+            await until(
+              "!!customElements.get('swf2es-player') && !!document.querySelector('#demo swf2es-player') && document.querySelector('#demo .status').textContent === 'playing'",
+            );
+          },
+        ],
+        [
           "the guide's pages are there, and every link within the site leads somewhere",
           async () => {
             const crawled = await value<{ pages: [string, string][]; broken: string[] }>(
@@ -1303,18 +1404,18 @@ async function check(): Promise<void> {
             );
             assert.deepEqual(crawled.broken, []);
             const titles = new Map(crawled.pages);
-            const guide = readGuide(root, "/swf2es/", "");
+            const guide = readGuide(root, BASE, "");
             for (const page of guide) {
-              assert.equal(titles.get(`/swf2es/${page.id}/`), page.title, `${page.id} is missing`);
+              assert.equal(titles.get(`${BASE}${page.id}/`), page.title, `${page.id} is missing`);
             }
 
-            const first = `/swf2es/${guide[0].id}/`;
+            const first = `${BASE}${guide[0].id}/`;
             for (const path of [
-              "/swf2es/",
-              "/swf2es/play/",
-              "/swf2es/notices/",
+              BASE,
+              `${BASE}play/`,
+              `${BASE}notices/`,
               first,
-              "/swf2es/compatibility/",
+              `${BASE}compatibility/`,
             ]) {
               assert.ok(titles.has(path), `${path} is not linked from the site`);
             }
@@ -1325,6 +1426,99 @@ async function check(): Promise<void> {
                 `fetch(${JSON.stringify(`${base}docs/`)}).then((r) => r.text())`,
               );
               assert.match(docs, new RegExp(`http-equiv="refresh" content="0;url=${first}"`));
+            }
+          },
+        ],
+        [
+          "llms.txt indexes the guide as llmstxt.org lays it out, llms-full.txt has it whole, and their links lead somewhere",
+          async () => {
+            const get = async (path: string) => {
+              const response = await fetch(`${base}${path}`);
+              assert.equal(response.status, 200, `${path}: ${response.status}`);
+              return {
+                type: response.headers.get("content-type") ?? "",
+                text: await response.text(),
+              };
+            };
+            // The site's address, as its pages name themselves: llms.txt's links are whole.
+            const home = (await get("")).text;
+            const site = /<link rel="canonical" href="([^"]+)"/.exec(home)?.[1] ?? "";
+            assert.match(site, /^https:\/\/.+\/$/);
+            const index = await get("llms.txt");
+            const whole = await get("llms-full.txt");
+            assert.match(index.type, /^text\/plain/);
+            assert.match(whole.type, /^text\/plain/);
+
+            // A title, a summary in a quote, prose, then lists of links, each under its heading.
+            const lines = index.text.trimEnd().split("\n");
+            assert.equal(lines[0], "# swf2es");
+            assert.equal(lines[1], "");
+            assert.match(lines[2], /^> \S/);
+            const headings = lines.filter((line) => line.startsWith("#"));
+            assert.deepEqual(headings, ["# swf2es", "## Guide", "## Optional"]);
+            const lists = lines.slice(lines.indexOf("## Guide"));
+            const entries: { title: string; url: string; notes: string }[] = [];
+            for (const line of lists.filter((l) => l !== "" && !l.startsWith("## "))) {
+              const entry = /^- \[([^\]]+)\]\((\S+)\)(?:: (.+))?$/.exec(line);
+              assert.ok(entry, `not a list entry: ${line}`);
+              entries.push({ title: entry[1], url: entry[2], notes: entry[3] ?? "" });
+            }
+
+            // The guide's pages in order, each with a sentence of its own.
+            const guide = readGuide(root, BASE, "");
+            const listed = entries.slice(0, guide.length);
+            assert.deepEqual(
+              listed.map(({ title, url }) => [title, url]),
+              guide.map((page) => [page.title, `${site}${page.id}/`]),
+            );
+            for (const { title, notes } of listed) {
+              assert.ok(notes.length > 0, `${title} has no summary`);
+            }
+
+            // The whole guide: every page under its title and address, split by rules.
+            assert.ok(whole.text.startsWith(`# ${guide[0].title}\n`));
+            for (const page of guide) {
+              assert.ok(
+                whole.text.includes(`\nFrom ${site}${page.id}/\n`),
+                `${page.id} is missing`,
+              );
+            }
+            assert.equal(whole.text.split("\n---\n").length, guide.length);
+            // Each page's sections under its # title, from ## down, no level skipped.
+            const wholeLines = whole.text.split("\n");
+            const inCode = fenced(wholeLines);
+            let level = 0;
+            for (const [i, line] of wholeLines.entries()) {
+              const marks = inCode[i] ? null : /^(#{1,6}) /.exec(line);
+              if (marks) {
+                const next = marks[1].length;
+                assert.ok(next === 1 || next <= level + 1, `"${line}" skips a level`);
+                level = next;
+              }
+            }
+
+            // Every link of both, the site's at this server and with their headings there.
+            const links = [
+              ...entries.map(({ url }) => url),
+              ...[...whole.text.matchAll(/\]\(<?([^)\s>]+)>?\)/g)].map((m) => m[1]),
+            ];
+            const pages = new Map<string, string>();
+            for (const link of new Set(links)) {
+              assert.match(link, /^https:\/\//, `${link} is not a whole URL`);
+              if (!link.startsWith(site)) {
+                continue;
+              }
+
+              const [path, hash = ""] = link.slice(site.length).split("#");
+              if (!pages.has(path)) {
+                pages.set(path, (await get(path)).text);
+              }
+              if (hash !== "") {
+                assert.ok(
+                  pages.get(path)?.includes(`id="${decodeURIComponent(hash)}"`),
+                  `${link}: no heading ${hash}`,
+                );
+              }
             }
           },
         ],
@@ -1357,7 +1551,7 @@ async function check(): Promise<void> {
     false,
     {
       // As GitHub Pages serves it: with no headers that isolate it.
-      page: "swf2es/play/",
+      page: `${BASE.slice(1)}play/`,
       mounts,
       isolated: false,
       // A key's smooth scroll is an animation the compositor runs, and on a busy machine it can
