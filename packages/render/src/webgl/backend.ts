@@ -1,4 +1,5 @@
 import { GlState, linkProgram } from "@swf2es/context3d/device";
+import type { Backend, Target } from "../backend.js";
 import {
   CLEAR,
   COMPOSITE,
@@ -37,9 +38,9 @@ import { ProgramQueue } from "./precompile.js";
 import { LAYER_UNIT, TEXTURE_UNIT } from "./programs.js";
 import { RampBuilder } from "./ramps.js";
 import { Stage } from "./stage.js";
-import { type Layer, type Open, objectOf, type Target, TargetPool } from "./targets.js";
+import { type Layer, type Open, objectOf, TargetPool } from "./targets.js";
 
-export type { Target } from "./targets.js";
+export type { Target } from "../backend.js";
 
 /**
  * Executes a frame's commands on a WebGL 2 context it owns, through one
@@ -91,7 +92,7 @@ void main() {
   finalColor = vec4(o) / 255.0;
 }`;
 
-export class WebGLBackend {
+export class WebGLBackend implements Backend {
   readonly gl: WebGL2RenderingContext;
   readonly state: GlState;
   private readonly pool: TargetPool;
@@ -150,6 +151,32 @@ export class WebGLBackend {
   private ready = false;
   /** The failure work was last given up on for, the context not flagged lost (resume). */
   private fault: unknown = null;
+  /** The largest texture side the context makes (textureLimit). */
+  private limit: number;
+  /** Whether the backend made its context's canvas, and loses the context with itself (onCanvas). */
+  private owned = false;
+  /** What is told of the context's coming back (onRestore). */
+  private restoredListener: (() => void) | null = null;
+
+  /**
+   * A backend on a WebGL 2 context of `canvas`, made with `attributes`, or
+   * of a canvas of its own, whose context it then loses with itself
+   * (destroy). Throws where the browser gives no WebGL 2.
+   */
+  static onCanvas(
+    canvas: HTMLCanvasElement | undefined,
+    attributes: WebGLContextAttributes,
+  ): WebGLBackend {
+    const gl = (canvas ?? document.createElement("canvas")).getContext("webgl2", attributes);
+    if (!gl) {
+      throw new Error("the renderer needs WebGL 2");
+    }
+
+    const backend = new WebGLBackend(gl);
+    backend.owned = !canvas;
+
+    return backend;
+  }
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
@@ -192,6 +219,57 @@ export class WebGLBackend {
     } catch (e) {
       this.gaveUp(e);
     }
+
+    // None of a context made lost, till it is restored.
+    this.limit = (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number | null) ?? 0;
+
+    const canvas: EventTarget = gl.canvas;
+    canvas.addEventListener("webglcontextlost", this.contextLost);
+    canvas.addEventListener("webglcontextrestored", this.contextRestored);
+  }
+
+  /** A lost context is asked back, as Flash's player would have it, by preventing the default. */
+  private readonly contextLost = (event: Event) => {
+    event.preventDefault();
+  };
+
+  /** The context came back: told, for the backend to be restored (restore) by what holds it. */
+  private readonly contextRestored = () => {
+    this.restoredListener?.();
+  };
+
+  /** `listener` told when the context is restored, in place of any told before. */
+  onRestore(listener: () => void): void {
+    this.restoredListener = listener;
+  }
+
+  /** The canvas made `width` by `height` pixels, which its drawing buffer follows as it may. */
+  resize(width: number, height: number): void {
+    const canvas = this.gl.canvas;
+    canvas.width = width;
+    canvas.height = height;
+  }
+
+  /** Whether the context is lost, till the browser restores it. */
+  get lost(): boolean {
+    return this.gl.isContextLost();
+  }
+
+  /**
+   * The largest texture side the context makes: 0 for a context made lost,
+   * till it is restored, and the first context's after that.
+   */
+  get textureLimit(): number {
+    return this.limit;
+  }
+
+  /** The drawing buffer's size, which a browser may hold smaller than the canvas asks for. */
+  get targetWidth(): number {
+    return this.gl.drawingBufferWidth;
+  }
+
+  get targetHeight(): number {
+    return this.gl.drawingBufferHeight;
   }
 
   /**
@@ -260,16 +338,17 @@ export class WebGLBackend {
     // Lost again already: the atlas keeps the places and settling geometries of the context
     // before, naming ids Geometries.lost removed, till the next restore makes it anew (setUp).
     // Nothing reads them meanwhile, as no frame is drawn or planned while the context is lost.
-    if (this.gl.isContextLost()) {
-      return;
+    if (!this.gl.isContextLost()) {
+      try {
+        this.setUp();
+        this.made = this.ready = true;
+      } catch (e) {
+        this.gaveUp(e);
+      }
     }
 
-    try {
-      this.setUp();
-      this.made = this.ready = true;
-    } catch (e) {
-      this.gaveUp(e);
-    }
+    // Asked again only where the backend was made on a context lost already.
+    this.limit ||= (this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE) as number | null) ?? 0;
   }
 
   /**
@@ -553,6 +632,7 @@ export class WebGLBackend {
               open.height,
               target.resolution,
               open.object,
+              target.filterPixel,
             );
           }
 
@@ -1129,8 +1209,13 @@ export class WebGLBackend {
     this.gpu.uploadOutlines(data, count, epoch);
   }
 
-  /** What the backend made on the context, deleted. */
+  /** What the backend made on the context, deleted, and the context lost if its canvas is the backend's own. */
   destroy(): void {
+    const canvas: EventTarget = this.gl.canvas;
+    canvas.removeEventListener("webglcontextlost", this.contextLost);
+    canvas.removeEventListener("webglcontextrestored", this.contextRestored);
+    this.restoredListener = null;
+
     this.draws.destroy();
     this.atlas.destroy();
     this.compositor.destroy();
@@ -1160,6 +1245,9 @@ export class WebGLBackend {
     this.ramps.destroy();
     this.gpu.destroy();
     this.state.forget();
+    if (this.owned && !this.gl.isContextLost()) {
+      this.gl.getExtension("WEBGL_lose_context")?.loseContext();
+    }
   }
 
   /**
