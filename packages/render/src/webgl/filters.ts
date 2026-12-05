@@ -9,6 +9,7 @@ import {
   FLOATS,
   GLOW_PASS,
   GRADIENT_PASS,
+  HALVE_PASS,
   IVEC4S,
   KERNEL_PASS,
   type KernelObject,
@@ -194,8 +195,8 @@ export class FilterRunner<T extends FilterTarget> {
    * Chain `chain` of `filters` run over `input`'s first `width` by `height`
    * texels: the target its last pass drew into, `input` itself where none
    * changed it. Every other target, `input` too where it was replaced, goes
-   * back to the host. `object` is where the layer's object lies in it
-   * (planChain).
+   * back to the host. `object` is where the layer's object lies in it, and
+   * `pixel` its texels a side to a pixel its filters run at (planChain).
    */
   run(
     filters: Filters,
@@ -205,9 +206,21 @@ export class FilterRunner<T extends FilterTarget> {
     height: number,
     resolution: number,
     object: KernelObject | null = null,
+    pixel = 1,
   ): T {
     const plan = this.plan;
-    planChain(plan, filters, chain, width, height, resolution, this.hasTexture, this.links, object);
+    planChain(
+      plan,
+      filters,
+      chain,
+      width,
+      height,
+      resolution,
+      this.hasTexture,
+      this.links,
+      object,
+      pixel,
+    );
     return this.execute(plan, input);
   }
 
@@ -465,6 +478,8 @@ export class FilterRunner<T extends FilterTarget> {
         return this.use("convolution", shaders.CONVOLUTION);
       case DISPLACE_PASS:
         return this.use("displacement", shaders.DISPLACE);
+      case HALVE_PASS:
+        return this.use("copy", COPY);
     }
 
     throw new Error(`no filter pass ${id}`);

@@ -553,6 +553,7 @@ export class WebGLBackend {
               open.height,
               target.resolution,
               open.object,
+              target.filterPixel ?? 1,
             );
           }
 
