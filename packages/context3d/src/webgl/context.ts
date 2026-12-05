@@ -1668,7 +1668,8 @@ export class WebGLContext3D implements Context3D {
   /**
    * A program whose conditionals read samplers at level 0 alone, held to the samplers' state:
    * one that now filters between mip levels or is anisotropic has it linked again to read
-   * them so, once, and it stays so whatever their state comes to.
+   * them so, once, and it stays so whatever their state comes to. One that does not link so
+   * is not tried again.
    */
   private relinkForSamplerStates(state: ProgramState): void {
     let mask = 0;

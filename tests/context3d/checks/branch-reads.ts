@@ -37,7 +37,7 @@ function branch(flags: number, one = false): Uint8Array {
  * A program whose conditionals read samplers at level 0 alone draws by its samplers' state
  * all the same: where one set after the program is selected filters between mip levels or
  * is anisotropic, the program is linked again to read that sampler so, once, its uniforms
- * kept and the program it replaces deleted.
+ * kept and the program it replaces deleted. Uploaded again as it is, it stays so.
  */
 export async function branchReads() {
   const owned = create();
@@ -120,16 +120,25 @@ export async function branchReads() {
     c.setSampler(0, "clamp", "linear", "miplinear");
     draw("mips beside it", "ffffff00", "ff00ff00", 6);
 
+    // The same program uploaded again keeps reading those samplers so: one link, not one
+    // at the upload and another at the draw that finds their states again.
+    two.upload(vertex, branch(0x10000000));
+    c.setSampler(0, "clamp", "linear", "miplinear");
+    c.setSampler(1, "clamp", "anisotropic4x", "mipnone");
+    draw("the same program uploaded again", "ffffff00", "ff00ff00", 7);
+    c.setSampler(0, "clamp", "linear", "mipnone");
+    draw("and without mips", "ffffff00", "ffff0000", 7);
+
     // Its constants are sent again to the program that replaces it.
     const one = c.createProgram();
     one.upload(vertex, branch(0, true));
     c.setProgram(one);
     c.setTexture(1, null);
-    draw("one sampler", "ff0000ff", "ffff0000", 7);
+    draw("one sampler", "ff0000ff", "ffff0000", 8);
     c.setSampler(0, "clamp", "nearest", "mipnearest");
-    draw("one sampler with mips", "ff0000ff", "ff00ff00", 8);
+    draw("one sampler with mips", "ff0000ff", "ff00ff00", 9);
     c.setConstants("fragment", 1, [0, 1, 1, 1], 1);
-    draw("a constant after it", "ff00ffff", "ff00ff00", 8);
+    draw("a constant after it", "ff00ffff", "ff00ff00", 9);
 
     // A program that declares mips, anisotropy or ignoresampler never reads level 0 alone.
     c.setTexture(1, textures[1]);
@@ -148,6 +157,27 @@ export async function branchReads() {
       draw(`flags ${flags.toString(16)} without`, "ffffff00", "ffff0000", linked);
       program.dispose();
     }
+
+    // One that does not link to read a sampler so is not compiled again at every draw: the
+    // draw that asked fails, and those after it go on reading level 0.
+    const failing = c.createProgram();
+    failing.upload(vertex, branch(0));
+    c.setProgram(failing);
+    c.setSampler(0, "clamp", "nearest", "mipnearest");
+    const status = gl.getProgramParameter.bind(gl);
+    gl.getProgramParameter = (program, name) => name !== gl.LINK_STATUS && status(program, name);
+    const tried = links + 1;
+    let refused = false;
+    try {
+      c.draw(indices, 0, 2);
+    } catch {
+      refused = true;
+    }
+    gl.getProgramParameter = status;
+    check(refused, "a program that did not link again drew all the same");
+    draw("after a link that failed", "ffffff00", "ffff0000", tried);
+    draw("and again", "ffffff00", "ffff0000", tried);
+    failing.dispose();
 
     two.dispose();
     one.dispose();

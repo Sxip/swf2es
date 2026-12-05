@@ -19,7 +19,10 @@ export interface ProgramState {
   samplersSet: boolean;
   /** The samplers its conditionals read at level 0 alone (ShaderSource.level). */
   level: number;
-  /** What it was translated from, while a sampler state may yet ask for another translation. */
+  /**
+   * What it was translated from, where a sampler state may yet ask for another translation
+   * or has asked for one, which the same program uploaded again keeps.
+   */
   agal: ProgramSource | null;
   vertexVersions: Float64Array;
   fragmentVersions: Float64Array;
@@ -33,7 +36,10 @@ interface ProgramSource {
   vertex: ShaderSource;
   fragment: Uint8Array;
   profile: Profile;
-  /** The samplers already read with derivatives though their flags ask for none. */
+  /**
+   * The samplers read with derivatives though their flags ask for none, and those it was
+   * tried with, whether or not that linked.
+   */
   derivatives: number;
 }
 
@@ -52,7 +58,13 @@ export function uploadProgram(
 ): void {
   // Translate both before allocating anything on the GPU.
   const vs = translate(vertex, "vertex", profile);
-  const fs = translate(fragment, "fragment", profile);
+  // The fragment program it already is keeps the samplers its draws found with mip levels or
+  // anisotropy: an engine that uploads its programs again and again links each once, not
+  // once here and once more at its next draw.
+  const kept = state.agal;
+  const same = kept !== null && kept.profile === profile && equal(kept.fragment, fragment);
+  const derivatives = same ? kept.derivatives : 0;
+  const fs = translate(fragment, "fragment", profile, derivatives);
   for (let i = 0; i < fs.varyings.length; i++) {
     if (fs.varyings[i] & ~(vs.varyings[i] ?? 0)) {
       throw new Context3DError(
@@ -72,9 +84,24 @@ export function uploadProgram(
 
   install(gl, state, vs, fs);
   // The bytes are the caller's, which may write them again.
-  state.agal = fs.level
-    ? { vertex: vs, fragment: fragment.slice(), profile, derivatives: 0 }
-    : null;
+  state.agal =
+    fs.level || derivatives
+      ? { vertex: vs, fragment: same ? kept.fragment : fragment.slice(), profile, derivatives }
+      : null;
+}
+
+function equal(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 /**
@@ -94,14 +121,14 @@ export function deriveSamplers(
 
   const derivatives = agal.derivatives | mask;
   const fs = translate(agal.fragment, "fragment", agal.profile, derivatives);
-  install(gl, state, agal.vertex, fs);
+  // Before it is linked: one that does not link is not compiled again at every draw, and
+  // goes on reading level 0.
   agal.derivatives = derivatives;
-  if (!fs.level) {
-    state.agal = null;
-  }
+  state.level &= ~mask;
+  install(gl, state, agal.vertex, fs);
 }
 
-/** `state` as the program of `vs` and `fs`, linked; unchanged if they do not link. */
+/** `state` as the program of `vs` and `fs`, linked; the program it was if they do not link. */
 function install(
   gl: WebGL2RenderingContext,
   state: ProgramState,
