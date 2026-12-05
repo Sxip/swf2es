@@ -225,15 +225,7 @@ pub fn typeAt(bd: *BodyDecoder, pc: u32, opcode: Op, a: u32, b: u32, scope: u32)
         .applytype => return bd.popPush(a +% 1, .any, .{ .not_null = true }),
         .callsuper, .callsupervoid => return p.callSuper(bd, opcode, a, b),
         .getsuper => return p.getSuper(bd, a),
-        .setsuper => {
-            const n = try p.propertyDepth(bd, a, 2);
-
-            const obj = bd.peek(n);
-            _ = try p.coerceSuper(bd, obj);
-
-            try bd.checkNull(obj);
-            return;
-        },
+        .setsuper => return p.setSuper(bd, a),
         .constructsuper => {
             const obj = bd.peek(a +% 1);
             const base = try p.coerceSuper(bd, obj);
