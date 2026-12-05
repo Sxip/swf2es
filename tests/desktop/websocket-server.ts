@@ -219,13 +219,13 @@ export async function webSocketServer(
     sockets.add(socket);
     socket.on("close", () => sockets.delete(socket));
   };
-  // Every connection, TLS's before its handshake: one not yet upgraded would keep close() waiting.
+  // Every connection as it comes, a TLS one as its TCP socket, whose destruction ends the TLS
+  // socket over it: close() ends those not yet upgraded as well as those that were.
   server.on("connection", keep);
   server.on("request", (_request, response) => {
     response.writeHead(426, { Connection: "close" }).end();
   });
   server.on("upgrade", (request: IncomingMessage, socket: Duplex) => {
-    keep(socket);
     serve(socket, request, handlers);
   });
   await new Promise<void>((done) => server.listen(port, host, done));

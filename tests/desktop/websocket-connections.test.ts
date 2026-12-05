@@ -53,8 +53,18 @@ function test(name: string, fn: (t: TestContext) => void | Promise<void>): void 
  */
 const opened: (() => unknown)[] = [];
 afterEach(async () => {
+  // Each in turn, the connections before their servers; one that throws skips none of the rest.
+  const errors: unknown[] = [];
   for (const close of opened.splice(0).reverse()) {
-    await close();
+    try {
+      await close();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+
+  if (errors.length > 0) {
+    throw new AggregateError(errors, "closing what the case opened failed");
   }
 });
 
@@ -62,6 +72,7 @@ afterEach(async () => {
 async function listening(...args: Parameters<typeof webSocketServer>) {
   const server = await webSocketServer(...args);
   opened.push(() => server.close());
+
   return server;
 }
 
@@ -69,6 +80,7 @@ async function listening(...args: Parameters<typeof webSocketServer>) {
 async function proxying(...args: Parameters<typeof testProxy>) {
   const proxy = await testProxy(...args);
   opened.push(() => proxy.close());
+
   return proxy;
 }
 
@@ -86,6 +98,7 @@ async function silentServer(): Promise<{ port: number; held: Socket[] }> {
 
     return new Promise((done) => server.close(done));
   });
+
   return { port: (server.address() as AddressInfo).port, held };
 }
 
