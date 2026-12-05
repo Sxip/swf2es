@@ -83,7 +83,7 @@ export function bindContextMenu(
       caption: aboutCaption(player.build),
       enabled: true,
       separatorBefore: own.length === 0 && group > 0,
-      select: () => window?.open("https://swf2es.github.io/swf2es/", "_blank", "noopener"),
+      select: () => window?.open("https://swf2es.dev/", "_blank", "noopener"),
     });
     present(items, keyboard, event.clientX, event.clientY);
   };
