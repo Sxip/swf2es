@@ -118,6 +118,7 @@ node tests/context3d/oracle.ts --bestresolution
 node tests/context3d/oracle.ts --profiles
 node tests/context3d/oracle.ts --agalprofiles
 node tests/context3d/oracle.ts --agalstandard
+node tests/context3d/oracle.ts --branchtextures
 node tests/context3d/oracle.ts --textureformats
 node tests/context3d/oracle.ts --multipletargets
 # Requires a reference driver that implements pixel-shader predication:

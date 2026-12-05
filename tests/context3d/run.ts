@@ -66,6 +66,7 @@ const scripts = compileScripts(
     "Profiles",
     "AGALProfiles",
     "AGALStandard",
+    "BranchTextures",
     "TextureFormats",
     "MultipleTargets",
   ].map((name) => ({
@@ -126,6 +127,7 @@ for (const name of [
   "Profiles",
   "AGALProfiles",
   "AGALStandard",
+  "BranchTextures",
   "TextureFormats",
   "MultipleTargets",
 ]) {
@@ -141,6 +143,7 @@ for (const name of [
     name === "Profiles" ||
     name === "AGALProfiles" ||
     name === "AGALStandard" ||
+    name === "BranchTextures" ||
     name === "TextureFormats" ||
     name === "MultipleTargets" ||
     name === "RenderTargets" ||
@@ -447,6 +450,7 @@ if (!process.argv.includes("--build-only")) {
         "Profiles",
         "AGALProfiles",
         "AGALStandard",
+        "BranchTextures",
         "TextureFormats",
         "MultipleTargets",
       ]) {
