@@ -5,7 +5,8 @@ package
 	// with parameters typed as classes, interfaces and numbers, given
 	// instances of the class itself, of a subclass, and null; calls through
 	// an interface, of one class and of several; calls of a base's method
-	// through super; and constructors with class-typed parameters.
+	// through super, and of its setter and getter three classes deep; and
+	// constructors with class-typed parameters.
 	public class Vec
 	{
 		public var x:Number;
@@ -123,6 +124,42 @@ class Weighted extends Vec
 	override public function dot(v:Vec):Number
 	{
 		return super.dot(v) * 2;
+	}
+}
+class Plain
+{
+	private var _skin:Vec;
+	public function get skin():Vec
+	{
+		return _skin;
+	}
+	public function set skin(value:Vec):void
+	{
+		_skin = value;
+	}
+}
+class Framed extends Plain
+{
+	public var sets:int = 0;
+	override public function get skin():Vec
+	{
+		return super.skin;
+	}
+	override public function set skin(value:Vec):void
+	{
+		sets++;
+		super.skin = value;
+	}
+}
+class Pictured extends Framed
+{
+	override public function get skin():Vec
+	{
+		return super.skin;
+	}
+	override public function set skin(value:Vec):void
+	{
+		super.skin = value;
 	}
 }
 final class Counter
@@ -257,6 +294,30 @@ time("superCall", function():*
 		for (var i:int = 0; i < N; i++)
 		{
 			s += a.dot(b);
+		}
+		return s;
+	});
+
+time("superSetter", function():*
+	{
+		var p:Pictured = new Pictured();
+		var a:Vec = new Vec(1, 2);
+		var b:Vec3 = new Vec3(3, 4);
+		for (var i:int = 0; i < N * 3; i++)
+		{
+			p.skin = i & 1 ? a : b;
+		}
+		return p.sets + p.skin.x;
+	});
+
+time("superGetter", function():*
+	{
+		var p:Pictured = new Pictured();
+		p.skin = new Vec(1, 2);
+		var s:Number = 0;
+		for (var i:int = 0; i < N * 3; i++)
+		{
+			s += p.skin.y;
 		}
 		return s;
 	});

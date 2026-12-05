@@ -316,6 +316,17 @@ directly, `sup.$it.proto.$b<id>.call(this, ...)` (`$m<id>` for a method
 with no entry for bound calls). Any other count, and a name bound to
 anything else, goes by name through `rt.callSuper`, as before.
 
+`getsuper` and `setsuper` are bound the same way, as avmplus' JIT binds
+them: a name the base class binds to a slot is read as a field, and a var
+written as one, its value coerced to the slot's type; a getter that takes
+no arguments, and a setter that takes one, is the base's method called
+directly, the setter's argument coerced at the call site. A write of a
+const, or of an accessor with no setter, is no code at all: avmplus' JIT
+drops it without an error, where its interpreter, which runs the static
+initializers, throws ReferenceError 1074, as `rt.setSuper` does there.
+Any other name, a method's among them, goes by name through `rt.getSuper`
+and `rt.setSuper`.
+
 A class's instance initializer has the two entries too, under the same
 rule, and the runtime keeps the second as `$binit` beside `$init`.
 `super(...)`, whose arguments the verifier coerces to the base's
