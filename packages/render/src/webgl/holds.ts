@@ -1,4 +1,5 @@
 import type { GlState } from "@swf2es/context3d/device";
+import type { Target } from "../backend.js";
 import {
   type Commands,
   HELD,
@@ -26,7 +27,6 @@ import {
   layerSide,
   type Open,
   objectOf,
-  type Target,
   type TargetPool,
 } from "./targets.js";
 

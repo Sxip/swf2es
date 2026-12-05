@@ -1,0 +1,170 @@
+// What the player's view asks of whatever executes its commands
+// (docs/renderer.md, "The backend"): WebGL 2's backend now, and one that
+// draws on the CPU later (docs/cpu-raster.md). No GPU types, no DOM: the
+// view reaches its backend through this alone, so that it reads nothing of
+// a context itself.
+import type { Commands } from "./commands.js";
+import type { Filters } from "./filters.js";
+import type { Geometries } from "./geometry.js";
+import type { Keeps } from "./keeps.js";
+import type { Rows } from "./rows.js";
+import type { SceneList } from "./scene.js";
+import type { Textures } from "./textures.js";
+
+/** Where a frame is drawn: the target's size in pixels, and how stage pixels map onto it. */
+export interface Target {
+  width: number;
+  height: number;
+  /** Target pixels a stage pixel, and where the stage's origin lies on the target. */
+  scale: number;
+  x: number;
+  y: number;
+  /** Target pixels a unit of the target's own, which filters read their input's size in. */
+  resolution: number;
+  /**
+   * Target pixels a side of a pixel of Flash's, which a mesh's texture is
+   * read once in: a pixel of the screen, or a BitmapData's draw's sample.
+   */
+  pixel: number;
+}
+
+/**
+ * A backend: it executes a frame's commands over the registries the view
+ * fills, draws them into BitmapData's stores and 3D objects' bitmaps, and
+ * reads, fills and copies the stores' textures. The texture ids it takes
+ * are the `Textures` registry's.
+ */
+export interface Backend {
+  /**
+   * Samples a pixel the stage and its layers are drawn with, 1 for none:
+   * Flash's anti-aliasing by the quality, as the host sets it.
+   */
+  samples: number;
+  /**
+   * Whether what it draws on is lost (a WebGL context), till it is
+   * restored: nothing is drawn, read or filled meanwhile.
+   */
+  readonly lost: boolean;
+  /**
+   * Whether frames wait (resume): what it draws on was lost and is not
+   * back yet, or work was given up on as lost before that was known.
+   */
+  readonly stale: boolean;
+  /**
+   * The largest texture side it makes, which a draw's bitmap and a
+   * filtered layer's padding must fit: 0 for one made lost, till restored.
+   */
+  readonly textureLimit: number;
+  /**
+   * The size in pixels the stage's frames are drawn at (execute): a
+   * canvas's drawing buffer, which a browser may hold smaller than asked.
+   */
+  readonly targetWidth: number;
+  readonly targetHeight: number;
+  /** Whether a stale backend draws again; it may throw the failure it gave up on. */
+  resume(): boolean;
+  /**
+   * What it draws on came back after it was lost: everything made again,
+   * the geometries and textures it lost given back to their registries.
+   */
+  restore(geometries: Geometries): void;
+  /** A stage's frame drawn: what the geometries added and removed first, then the commands. */
+  execute(
+    commands: Commands,
+    scene: SceneList,
+    rows: Rows,
+    geometries: Geometries,
+    textures: Textures,
+    filters: Filters,
+    keeps: Keeps,
+    target: Target,
+  ): void;
+  /**
+   * The commands drawn at `samples` times the size of a `width` by `height`
+   * bitmap a side, halved till a sample a pixel, and read back:
+   * premultiplied RGBA bytes, a row at a time from the top.
+   */
+  snapshot(
+    commands: Commands,
+    scene: SceneList,
+    rows: Rows,
+    geometries: Geometries,
+    textures: Textures,
+    filters: Filters,
+    keeps: Keeps,
+    target: Target,
+    width: number,
+    height: number,
+    samples: number,
+  ): Uint8Array;
+  /**
+   * The commands drawn as `snapshot` draws them, then composited source
+   * over into texture `id` at (x, y), where they stay; `opaque` for an
+   * opaque store's texture. Drawn `margin` pixels wider each way, only what
+   * lies within composited. Whether it was drawn.
+   */
+  drawIntoTexture(
+    commands: Commands,
+    scene: SceneList,
+    rows: Rows,
+    geometries: Geometries,
+    textures: Textures,
+    filters: Filters,
+    keeps: Keeps,
+    target: Target,
+    width: number,
+    height: number,
+    samples: number,
+    id: number,
+    x: number,
+    y: number,
+    opaque: boolean,
+    margin?: number,
+  ): boolean;
+  /** Texture `id`'s `width` by `height` texels read back, premultiplied RGBA; null where it cannot. */
+  readTexture(id: number, width: number, height: number): Uint8Array | null;
+  /** Texture `id`'s rectangle cleared to `pixel`, premultiplied ARGB; whether it was. */
+  fillTexture(
+    textures: Textures,
+    id: number,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    pixel: number,
+  ): boolean;
+  /** Texture `from`'s rectangle copied to (dx, dy) of texture `to`; whether it was. */
+  copyTexture(
+    textures: Textures,
+    from: number,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    to: number,
+    dx: number,
+    dy: number,
+  ): boolean;
+  /**
+   * A 3D object's bitmap drawn (PLANE): the commands drawn as `snapshot`
+   * draws them, and kept as kept output `keep` (Keeps).
+   */
+  drawPlane(
+    keep: number,
+    commands: Commands,
+    scene: SceneList,
+    rows: Rows,
+    geometries: Geometries,
+    textures: Textures,
+    filters: Filters,
+    keeps: Keeps,
+    target: Target,
+    width: number,
+    height: number,
+    samples: number,
+  ): void;
+  /** Advanced text's outlines, the first `count` floats of `data`, as of `epoch`. */
+  uploadOutlines(data: Float32Array, count: number, epoch: number): void;
+  /** What it made, let go of. */
+  destroy(): void;
+}

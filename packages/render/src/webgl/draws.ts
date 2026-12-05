@@ -5,6 +5,7 @@ import {
   linkProgram,
   type PendingProgram,
 } from "@swf2es/context3d/device";
+import type { Target } from "../backend.js";
 import { type Commands, RUN, STENCIL_POP, STENCIL_PUSH } from "../commands.js";
 import { FILL_SHADER, type Filters } from "../filters.js";
 import { fillKernel, kernelImagesFit } from "../kernel-shaders.js";
@@ -52,7 +53,7 @@ import {
   TABLE_UNIT,
   TEXTURE_UNIT,
 } from "./programs.js";
-import { framebufferOf, type Open, type Target, type TargetPool } from "./targets.js";
+import { framebufferOf, type Open, type TargetPool } from "./targets.js";
 
 /**
  * A bit of a run's units (runUnits) above theirs: one of its fills is a
