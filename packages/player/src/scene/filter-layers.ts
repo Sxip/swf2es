@@ -326,9 +326,13 @@ export class FilterLayers {
     const records = o.filters;
     const units = unitsOf(filterUnits, scale);
     const kept = this.filterPlans.get(o);
-    // A draw for BitmapData plans at its own units, leaving the stage's plans be.
+    // A draw for BitmapData plans at its own units, leaving the stage's plans be: the stage's
+    // only where it is of these filters at these units, as a draw of what the stage shows as it
+    // is finds it. Filters set since the stage's last frame are not the ones it planned.
     if (drawing) {
-      return kept?.units === units
+      return kept &&
+        kept.units === units &&
+        (kept.records === records || sameFilterRecords(records, kept.records))
         ? kept.plan
         : planFilters(records, units, Number.POSITIVE_INFINITY, kept?.plan ?? null);
     }
