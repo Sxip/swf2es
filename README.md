@@ -28,7 +28,9 @@ It needs Node 22.18 or later; the first run downloads Electron, about
 **Status:**
 - **ActionScript 3** runs as avmshell runs it: 97.9% of Tamarin's
   acceptance tests match it ([coverage](docs/coverage.md)).
-- **AVM1** (ActionScript 1 and 2) runs, compiled to JavaScript as well.
+- **ActionScript 1 and 2** run compiled to JavaScript the same way, with
+  AVM1's timelines, clips, buttons, text fields and loads, checked against
+  Flash Player on Ruffle's AVM1 tests ([AVM1](docs/avm1.md)).
 - **The player** covers the display list and timeline, shapes, morphs,
   text, bitmaps, filters, blend modes, sound, input, loading, sockets,
   workers, ExternalInterface and Pixel Bender (`ShaderJob`, shader
