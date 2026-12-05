@@ -14,19 +14,19 @@ export const AVMPLUS = "https://github.com/swf2es/avmplus";
 /** as3pb, whose benchmark is a demo, at the commit its submodule is at. */
 export const AS3PB = "https://github.com/33TU/as3pb";
 
-const trimmed = (process.env.SITE_BASE ?? "/swf2es/").replace(/^\/+|\/+$/g, "");
+const trimmed = (process.env.SITE_BASE ?? "/").replace(/^\/+|\/+$/g, "");
 /**
- * The path the site is served under: SITE_BASE, by default /swf2es/, where
+ * The path the site is served under: SITE_BASE, by default the root of its own domain, where
  * GitHub Pages serves it and the tests do. Always with its slashes, "/" at a root.
  */
 export const BASE = trimmed ? `/${trimmed}/` : "/";
 
 /**
- * The origin the site is served from: SITE_ORIGIN, by default GitHub Pages'. With BASE it makes
- * the site's address, which llms.txt and the canonical links give whole; the move to the
- * site's own domain changes both.
+ * The origin the site is served from: SITE_ORIGIN, by default its own domain, which GitHub
+ * Pages serves. With BASE it makes the site's address, which llms.txt and the canonical links
+ * give whole.
  */
-export const ORIGIN = (process.env.SITE_ORIGIN ?? "https://swf2es.github.io").replace(/\/+$/, "");
+export const ORIGIN = (process.env.SITE_ORIGIN ?? "https://swf2es.dev").replace(/\/+$/, "");
 
 function head(cwd: string): string {
   try {

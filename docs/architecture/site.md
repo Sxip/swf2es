@@ -1,7 +1,7 @@
 # The demo site
 
 `apps/site` is the static site published by `.github/workflows/pages.yml`
-from `main` to https://swf2es.github.io/swf2es/: a player for the SWFs
+from `main` to https://swf2es.dev/: a player for the SWFs
 people open, the guide, and how compatible swf2es is. Astro builds it, Starlight frames each page
 (header, search, sidebar, light and dark themes), and a static host is all
 it needs. Its pages, under the base path:
@@ -70,9 +70,9 @@ it needs. Its pages, under the base path:
 - `/notices/` — the licences, below. `notices.html`, their old address,
   sends its links on.
 
-The base path is `SITE_BASE`, by default `/swf2es/`, as Pages serves it.
-Its origin is `SITE_ORIGIN`, by default `https://swf2es.github.io`; with the base
-it makes the site's address, which `llms.txt` and the canonical links give whole.
+The base path is `SITE_BASE`, by default `/`, as Pages serves it on the
+site's own domain. Its origin is `SITE_ORIGIN`, by default `https://swf2es.dev`;
+with the base it makes the site's address, which `llms.txt` and the canonical links give whole.
 `facts.ts` reads them once, with what the pages show of the build (its
 commit, the avmplus commit, the files under each licence),
 and the pages take them, and the compatibility page's figures, through
@@ -130,7 +130,9 @@ the pages, with Pagefind's index for the search, into
   zlib, the LZMA SDK and jxrlib.
 
 `tests/site/run.ts`, part of `pnpm test`, builds the site and checks it in
-Chrome under `/swf2es/`: the player's checks, the old addresses, and that
-every page of the guide renders and every link within the site leads
-somewhere, and that the compatibility page shows figures above zero and
-links only to files the repository has. `--serve` serves it to look at.
+Chrome under `SITE_BASE`, `/` by default (`SITE_BASE=/swf2es/` checks it under
+a path, as GitHub Pages serves a site without a domain of its own): the
+player's checks, the old addresses, and that every page of the guide renders
+and every link within the site leads somewhere, and that the compatibility
+page shows figures above zero and links only to files the repository has.
+`--serve` serves it to look at.
