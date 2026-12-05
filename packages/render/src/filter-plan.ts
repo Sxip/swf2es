@@ -37,6 +37,8 @@ export const DISPLACE_PASS = 9;
 export const KERNEL_PASS = 10;
 /** The input at half its size each way, each texel the mean of the four it covers. */
 export const HALVE_PASS = 11;
+/** The input over a frame a whole number of times its size, each texel that of the one it lies in. */
+export const BACK_PASS = 12;
 
 /**
  * How a uniform's values are set: one to four floats, an array of vec4s, a
@@ -279,6 +281,7 @@ export function planChain(
   let w = width;
   let h = height;
   let within = object;
+
   for (let k = pixel; k > 1; k /= 2) {
     w = Math.ceil(w / 2);
     h = Math.ceil(h / 2);
@@ -315,8 +318,7 @@ export function planChain(
 
   if (pixel > 1) {
     const out = plan.slot(width, height);
-    plan.pass(KERNEL_PASS, plan.result, w, h, out, width, height).kernel = PIXELS_BACK;
-    plan.uniform("uDown", 3, pixel, 0, 0);
+    plan.pass(BACK_PASS, plan.result, w, h, out, width, height);
     plan.result = out;
   }
 }

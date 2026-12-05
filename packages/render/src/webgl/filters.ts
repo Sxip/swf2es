@@ -1,5 +1,6 @@
 import { type GlState, linkProgram } from "@swf2es/context3d/device";
 import {
+  BACK_PASS,
   BEVEL_PASS,
   BOX_PASS,
   CONVOLUTION_PASS,
@@ -120,9 +121,24 @@ void main(void) {
   finalColor = texture(uTexture, vTextureCoord);
 }`;
 
+/**
+ * The input over a frame a whole number of times its size (BACK_PASS): each
+ * texel that of the one it lies in, read at its centre, which a linear read
+ * gives as it is.
+ */
+const BACK = `in vec2 vTextureCoord;
+out vec4 finalColor;
+uniform sampler2D uTexture;
+uniform vec4 uInputPixel;
+void main(void) {
+  vec2 texel = floor(vTextureCoord * uInputPixel.xy) + 0.5;
+  finalColor = texture(uTexture, texel * uInputPixel.zw);
+}`;
+
 /** Every pass a chain may run, by name, and its fragment shader: all linked ahead (ProgramQueue). */
 const PASSES: readonly (readonly [string, string])[] = [
   ["copy", COPY],
+  ["back", BACK],
   ["box", shaders.BOX],
   ["shrink", shaders.SHRINK],
   ["readBack", shaders.READ_BACK],
@@ -480,6 +496,8 @@ export class FilterRunner<T extends FilterTarget> {
         return this.use("displacement", shaders.DISPLACE);
       case HALVE_PASS:
         return this.use("copy", COPY);
+      case BACK_PASS:
+        return this.use("back", BACK);
     }
 
     throw new Error(`no filter pass ${id}`);

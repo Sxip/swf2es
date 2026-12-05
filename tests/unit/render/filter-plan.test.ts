@@ -3,12 +3,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  BACK_PASS,
   BOX_PASS,
   FilterPlan,
   GLOW_PASS,
   HALVE_PASS,
   INPUT_BLUR,
-  KERNEL_PASS,
   MATRIX_PASS,
   NO_BLUR,
   planChain,
@@ -23,7 +23,6 @@ import {
   Filters,
   GLOW,
 } from "../../../packages/render/dist/filters.js";
-import { PIXELS_BACK } from "../../../packages/render/dist/kernel-shaders.js";
 
 /** The plan's passes as [program, input, output, blurred] each. */
 function passes(plan: FilterPlan): number[][] {
@@ -144,7 +143,7 @@ test("a draw's layer of 4 samples a pixel is halved to its pixels, filtered ther
     [BOX_PASS, 2, 4, NO_BLUR],
     [BOX_PASS, 4, 3, NO_BLUR],
     [MATRIX_PASS, 3, 5, NO_BLUR],
-    [KERNEL_PASS, 5, 6, NO_BLUR],
+    [BACK_PASS, 5, 6, NO_BLUR],
   ]);
   const sizes = plan.passes
     .slice(0, plan.count)
@@ -164,11 +163,10 @@ test("a draw's layer of 4 samples a pixel is halved to its pixels, filtered ther
   const names = plan.uniformName.slice(blur.first, blur.end);
   assert.deepEqual(names, ["uDirection", "uWidth"]);
   assert.equal(plan.values[plan.uniformAt[blur.first + 1]], 4);
+  // Drawn back by a pass of its own, which is told nothing: its sizes say how many times over.
   const back = plan.passes[5];
-  assert.equal(back.kernel, PIXELS_BACK);
-  assert.equal(plan.uniformName[back.first], "uDown");
-  const at = plan.uniformAt[back.first];
-  assert.deepEqual([...plan.values.subarray(at, at + 3)], [4, 0, 0]);
+  assert.equal(back.kernel, null);
+  assert.equal(back.end, back.first);
 });
 
 test("a chain that changes nothing still leaves a draw's layer as its pixels", () => {
@@ -178,7 +176,7 @@ test("a chain that changes nothing still leaves a draw's layer as its pixels", (
   planChain(plan, filters, filters.close(), 40, 32, 1, () => true, undefined, null, 2);
   assert.deepEqual(passes(plan), [
     [HALVE_PASS, 0, 1, NO_BLUR],
-    [KERNEL_PASS, 1, 2, NO_BLUR],
+    [BACK_PASS, 1, 2, NO_BLUR],
   ]);
   assert.equal(plan.result, 2);
 });
