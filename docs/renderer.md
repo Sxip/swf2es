@@ -393,9 +393,9 @@ canvas's size, its context's lost and restored events, and losing a
 context of its own canvas as it is destroyed; `RenderViewOptions`'
 `backend` gives another instead, and such a view has no canvas, so that
 `canvas`, `gl` and `bindPointer` throw (a node unit test,
-`view-backend.test.ts`, draws through one that records what it is
-given). `webgl/backend.ts` runs a frame's commands through parts of a file each,
-which it owns and makes again with the context:
+`tests/unit/player/scene/view.test.ts`, draws through one that records
+what it is given). `webgl/backend.ts` runs a frame's commands through
+parts of a file each, which it owns and makes again with the context:
 
 - **Programs** (`programs.ts`): the fill program (fills, bitmaps and
   colour transforms, by row) and its variant for the rare fill that
