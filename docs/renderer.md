@@ -381,9 +381,14 @@ context, where a BitmapData's newest pixels may live only on the GPU.
 ### The backend
 
 The backend (`@swf2es/render/webgl`) executes a command buffer, and is
-the only code that calls WebGL. `webgl/backend.ts` runs a frame's
-commands through parts of a file each, which it owns and makes again
-with the context:
+the only code that calls WebGL. The view holds it as a `Backend`, the
+core's interface of what a view asks of a backend (`backend.ts`):
+drawing a frame, a BitmapData's draw and a 3D object's bitmap; reading,
+filling and copying textures; restoring and resuming after a loss; and
+the largest texture side, whether the context is lost and the drawing
+buffer's size, so that the view reads nothing of the context itself.
+`webgl/backend.ts` runs a frame's commands through parts of a file each,
+which it owns and makes again with the context:
 
 - **Programs** (`programs.ts`): the fill program (fills, bitmaps and
   colour transforms, by row) and its variant for the rare fill that

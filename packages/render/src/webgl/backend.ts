@@ -1,4 +1,5 @@
 import { GlState, linkProgram } from "@swf2es/context3d/device";
+import type { Backend, Target } from "../backend.js";
 import {
   CLEAR,
   COMPOSITE,
@@ -37,9 +38,9 @@ import { ProgramQueue } from "./precompile.js";
 import { LAYER_UNIT, TEXTURE_UNIT } from "./programs.js";
 import { RampBuilder } from "./ramps.js";
 import { Stage } from "./stage.js";
-import { type Layer, type Open, objectOf, type Target, TargetPool } from "./targets.js";
+import { type Layer, type Open, objectOf, TargetPool } from "./targets.js";
 
-export type { Target } from "./targets.js";
+export type { Target } from "../backend.js";
 
 /**
  * Executes a frame's commands on a WebGL 2 context it owns, through one
@@ -91,7 +92,7 @@ void main() {
   finalColor = vec4(o) / 255.0;
 }`;
 
-export class WebGLBackend {
+export class WebGLBackend implements Backend {
   readonly gl: WebGL2RenderingContext;
   readonly state: GlState;
   private readonly pool: TargetPool;
@@ -150,6 +151,8 @@ export class WebGLBackend {
   private ready = false;
   /** The failure work was last given up on for, the context not flagged lost (resume). */
   private fault: unknown = null;
+  /** The largest texture side the context makes (textureLimit). */
+  private limit: number;
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
@@ -192,6 +195,31 @@ export class WebGLBackend {
     } catch (e) {
       this.gaveUp(e);
     }
+
+    // None of a context made lost, till it is restored.
+    this.limit = (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number | null) ?? 0;
+  }
+
+  /** Whether the context is lost, till the browser restores it. */
+  get lost(): boolean {
+    return this.gl.isContextLost();
+  }
+
+  /**
+   * The largest texture side the context makes: 0 for a context made lost,
+   * till it is restored, and the first context's after that.
+   */
+  get textureLimit(): number {
+    return this.limit;
+  }
+
+  /** The drawing buffer's size, which a browser may hold smaller than the canvas asks for. */
+  get targetWidth(): number {
+    return this.gl.drawingBufferWidth;
+  }
+
+  get targetHeight(): number {
+    return this.gl.drawingBufferHeight;
   }
 
   /**
@@ -260,16 +288,17 @@ export class WebGLBackend {
     // Lost again already: the atlas keeps the places and settling geometries of the context
     // before, naming ids Geometries.lost removed, till the next restore makes it anew (setUp).
     // Nothing reads them meanwhile, as no frame is drawn or planned while the context is lost.
-    if (this.gl.isContextLost()) {
-      return;
+    if (!this.gl.isContextLost()) {
+      try {
+        this.setUp();
+        this.made = this.ready = true;
+      } catch (e) {
+        this.gaveUp(e);
+      }
     }
 
-    try {
-      this.setUp();
-      this.made = this.ready = true;
-    } catch (e) {
-      this.gaveUp(e);
-    }
+    // Asked again only where the backend was made on a context lost already.
+    this.limit ||= (this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE) as number | null) ?? 0;
   }
 
   /**

@@ -5,6 +5,7 @@ import { type ColorTransform, IDENTITY, type Matrix } from "@swf2es/format";
 import { Tessellator } from "@swf2es/native/render";
 import {
   ALPHA_MASK,
+  type Backend,
   BLEND,
   BLEND_NAMES,
   blendsDirect,
@@ -216,7 +217,7 @@ export class RenderView implements Drawer {
   private width: number;
   private height: number;
   private stageQuality = "HIGH";
-  private readonly backend: WebGLBackend;
+  private readonly backend: Backend;
   private readonly tessellator: FillTessellator;
   /** Whether the view made its canvas, whose context it then loses with itself. */
   private readonly ownCanvas: boolean;
@@ -244,8 +245,6 @@ export class RenderView implements Drawer {
   private readonly masks: Masks;
   private readonly filterLayers: FilterLayers;
   private readonly planes: Planes;
-  /** The largest texture side the context makes, which a filtered layer's padding must fit. */
-  private textureLimit: number;
   /** The outlines' store kept while the view is (text/saffron.ts, holdSegments), let go of with it. */
   private readonly releaseOutlines = holdSegments();
   /** The walk's depth, and a colour transform a depth, which a concatenation there is made in. */
@@ -366,7 +365,7 @@ export class RenderView implements Drawer {
         ? new DisplayBitmaps(
             this.textures,
             {
-              textureLimit: () => this.textureLimit,
+              textureLimit: () => this.backend.textureLimit,
               draw: (o, m, x, y, width, height, samples, zoom, id, opaque, margin) =>
                 this.drawTexels(o, m, x, y, width, height, samples, zoom, id, opaque, margin),
               stage: () => this.walkedTop,
@@ -396,8 +395,6 @@ export class RenderView implements Drawer {
     this.backend = new WebGLBackend(gl);
     this.samples = options.samples ?? 1;
     this.checked = options.checked ?? RenderView.checkSpans;
-    // None of a context made lost, till it is restored.
-    this.textureLimit = (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number | null) ?? 0;
 
     this.lineCache = new LineCache(this.geometries, this.tessellator);
     this.counts = this.lineCache.counts;
@@ -426,7 +423,6 @@ export class RenderView implements Drawer {
     this.backend.restore(this.geometries);
     this.textures.lost();
     this.keeps.lost();
-    this.textureLimit ||= (this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE) as number | null) ?? 0;
   };
 
   /**
@@ -538,12 +534,11 @@ export class RenderView implements Drawer {
       }
     }
 
-    return !this.gl.isContextLost() && !this.backend.stale;
+    return !this.backend.lost && !this.backend.stale;
   }
 
   /** The numbers a render draws from, besides its root and its quality, in `to`. */
   private inputsInto(to: Float64Array): Float64Array {
-    const gl = this.gl;
     to[0] = this.scale;
     to[1] = this.screenScale ?? -1;
     to[2] = this.background;
@@ -551,8 +546,8 @@ export class RenderView implements Drawer {
     to[4] = this.resolution;
     to[5] = this.canvas.width;
     to[6] = this.canvas.height;
-    to[7] = gl.drawingBufferWidth;
-    to[8] = gl.drawingBufferHeight;
+    to[7] = this.backend.targetWidth;
+    to[8] = this.backend.targetHeight;
     to[9] = this.backend.samples;
     to[10] = this.viewX;
     to[11] = this.viewY;
@@ -578,7 +573,7 @@ export class RenderView implements Drawer {
     // Nothing to draw into while the context is lost, and nothing walked: what changed meanwhile
     // is drawn once it is back. Nor while a backend that gave up on a frame before the browser
     // said the context was lost waits to see whether it was (WebGLBackend.resume).
-    if (this.gl.isContextLost()) {
+    if (this.backend.lost) {
       return;
     }
 
@@ -599,8 +594,8 @@ export class RenderView implements Drawer {
 
     // The drawing buffer, which a browser may hold smaller than the canvas asks for.
     const target = this.target;
-    target.width = this.gl.drawingBufferWidth;
-    target.height = this.gl.drawingBufferHeight;
+    target.width = this.backend.targetWidth;
+    target.height = this.backend.targetHeight;
     target.scale = this.scale * this.resolution;
     target.resolution = this.resolution;
     // A pixel of the screen, where the host says what that is (screenScale).
@@ -1527,7 +1522,7 @@ export class RenderView implements Drawer {
         this.resolution,
         this.scale,
         this.drawRoot !== null,
-        this.textureLimit,
+        this.backend.textureLimit,
       );
       this.scene.padLayer(layer, fitted.padding, fitted.solid);
       this.scene.layerEnd(mode, layerRow, this.filterLayers.chainOf(fitted, this.filters));
@@ -1892,7 +1887,7 @@ export class RenderView implements Drawer {
       return false;
     }
 
-    const { samples, texels } = bitmapScale(quad.width, quad.height, this.textureLimit);
+    const { samples, texels } = bitmapScale(quad.width, quad.height, this.backend.textureLimit);
     const width = Math.max(1, Math.ceil(quad.width * texels));
     const height = Math.max(1, Math.ceil(quad.height * texels));
     // Let go of on the first frame it is not drawn: one not drawn on the frame before is drawn
@@ -2115,8 +2110,8 @@ export class RenderView implements Drawer {
     if (
       store.disposed ||
       store.holdsAlpha ||
-      Math.max(store.width, store.height) > this.textureLimit ||
-      this.gl.isContextLost()
+      Math.max(store.width, store.height) > this.backend.textureLimit ||
+      this.backend.lost
     ) {
       return false;
     }
@@ -2212,7 +2207,7 @@ export class RenderView implements Drawer {
     opaque: boolean,
     margin: number,
   ): boolean {
-    if (this.gl.isContextLost()) {
+    if (this.backend.lost) {
       return false;
     }
 
@@ -2268,11 +2263,12 @@ export class RenderView implements Drawer {
   ): T | null {
     // As many samples as a texture holds, halved as BitmapData.draw's are.
     let n = Math.max(1, samples);
-    while (n > 1 && Math.max(width, height) * n > this.textureLimit) {
+    const limit = this.backend.textureLimit;
+    while (n > 1 && Math.max(width, height) * n > limit) {
       n /= 2;
     }
 
-    if (width <= 0 || height <= 0 || Math.max(width, height) > this.textureLimit) {
+    if (width <= 0 || height <= 0 || Math.max(width, height) > limit) {
       return null;
     }
 
@@ -2449,7 +2445,7 @@ export class RenderView implements Drawer {
     this.parts.destroy();
     this.releaseOutlines();
     this.ownTessellator?.dispose();
-    if (this.ownCanvas && !this.gl.isContextLost()) {
+    if (this.ownCanvas && !this.backend.lost) {
       this.gl.getExtension("WEBGL_lose_context")?.loseContext();
     }
   }
