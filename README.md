@@ -7,9 +7,9 @@ AS3 and AS1/2 alike, to JavaScript, so the browser's own JIT runs it, and
 draws them with a WebGL 2 renderer of its own. Fills, lines and BitmapData
 filters are computed in WebAssembly: Zig, with libtess2 for the fills.
 
-**Try it** at https://swf2es.github.io/swf2es/play/: open or drop a SWF (it
+**Try it** at https://swf2es.dev/play/: open or drop a SWF (it
 is read in your browser, never uploaded), or play a demo. The site has the
-[guide](https://swf2es.github.io/swf2es/docs/) too. For Stage3D SWFs,
+[guide](https://swf2es.dev/docs/) too. For Stage3D SWFs,
 select **Stage3D** in the player controls.
 
 **On your desktop**, the app plays a local SWF or one by its URL, and AIR

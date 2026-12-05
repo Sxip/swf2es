@@ -43,7 +43,7 @@ database for it, while the page's other players keep theirs.
 `watchFlash` also lists Flash Player's plug-in in `navigator.plugins`,
 for the page's scripts that look for Flash before they write its tags
 (`watchFlash(document, { plugin: false })` leaves it out; the
-[guide](https://swf2es.github.io/swf2es/docs/#replace-the-flash-tags-on-an-existing-page)
+[guide](https://swf2es.dev/docs/#replace-the-flash-tags-on-an-existing-page)
 says when to). A module runs only once the page has been read, after
 such a script that looks as it loads, as swfobject does; for that one,
 load `dist/plugin.js`, a classic script that lists the plug-in alone
@@ -92,7 +92,7 @@ A page with a CSP needs, in `script-src`:
   code that draws and decodes;
 - `'unsafe-eval'`, for the JavaScript the SWF's ActionScript is compiled
   to. Without it, only modules compiled ahead of time play: see
-  [Compile ahead of time](https://swf2es.github.io/swf2es/docs/#compile-ahead-of-time).
+  [Compile ahead of time](https://swf2es.dev/docs/#compile-ahead-of-time).
 
 and, for Flash Workers, `worker-src` with the CDN's origin and `blob:`: a
 browser starts a worker only on a script of the page's origin, so swf2es
@@ -125,7 +125,7 @@ is, anywhere, and load `dist/swf2es.js` from it: its files find one
 another by relative URL. Serve `.wasm` as `application/wasm`. From
 another origin, send `Access-Control-Allow-Origin` as a CDN does.
 
-The [guide](https://swf2es.github.io/swf2es/docs/) covers the element's
+The [guide](https://swf2es.dev/docs/) covers the element's
 attributes and options, workers, sockets, files and ExternalInterface.
 
 Apache-2.0 with the notices of what it bundles from elsewhere

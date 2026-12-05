@@ -44,7 +44,7 @@ as swfobject does, `watchFlash` also lists Flash Player's plug-in,
 `{ plugin: true }`. A script that looks before `watchFlash` runs needs
 `installFlashPlugin` first, from `@swf2es/web/plugin` in a classic script
 ahead of it. The
-[guide](https://swf2es.github.io/swf2es/docs/#replace-the-flash-tags-on-an-existing-page)
+[guide](https://swf2es.dev/docs/#replace-the-flash-tags-on-an-existing-page)
 says how, and when to leave the plug-in out: some libraries pick their
 SWF over HTML5 that works once they find Flash.
 
@@ -67,7 +67,7 @@ resolve them against each SWF's own URL. Like `base`, the attribute is
 read when a movie loads; `replaceFlash` carries `base` from a Flash tag
 but not `relativeurls`, which only `configure` sets for those players.
 
-The [guide](https://swf2es.github.io/swf2es/docs/) covers the element's
+The [guide](https://swf2es.dev/docs/) covers the element's
 attributes and options, workers, sockets, files, ExternalInterface and
 precompiled modules.
 

@@ -161,7 +161,8 @@ pnpm --filter @swf2es/site build   # the site (apps/site: Astro + Starlight; hom
                               # play/, the guide from docs/guide.md at docs/, licences) into
                               # apps/site/dist/site/, as GitHub Pages serves it (after pnpm
                               # build; ASC in the oracle's image)
-node tests/site/run.ts [--serve]   # the built site in Chrome under /swf2es/: the player's
+node tests/site/run.ts [--serve]   # the built site in Chrome under SITE_BASE (/ by default;
+                              # SITE_BASE=/swf2es/ for a site under a path): the player's
                               # checks, and every page and link of the guide; or served to look
                               # at (part of pnpm test)
 node tests/desktop/smoke.ts         # the desktop app in headless Electron: plays, draws, loads, a

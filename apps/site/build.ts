@@ -1,5 +1,5 @@
 // Assembles the site into apps/site/dist/site/, a static directory GitHub Pages serves as it is,
-// at /swf2es/: Astro builds the pages (astro/: the home page, the player, the guide from
+// at SITE_BASE (facts.ts): Astro builds the pages (astro/: the home page, the player, the guide from
 // docs/guide.md and the licences) around what this stages in dist/public/ first: the browser
 // build (packages/swf2es/dist/, builtin.abc and playerglobal inside it) in player/, the player
 // page's script bundled in app/ (bundle.ts), the demo SWFs, the licence texts and the service
