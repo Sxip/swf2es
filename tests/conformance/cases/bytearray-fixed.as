@@ -6,8 +6,11 @@
 // from what the ByteArray holds; a short read of each, which leaves the
 // position; classes below ByteArray, one that overrides some
 // of the methods and one that overrides none; the same calls through an
-// interface and on an untyped value; a null ByteArray; and the domain
-// memory read and written through its ByteArray.
+// interface and on an untyped value; a null ByteArray; the domain
+// memory read and written through its ByteArray; the bytes after compress,
+// uncompress, clear and a copy from and to themselves; a write at the last
+// position there is; and a class below ByteArray that a domain made later
+// loads, which the code compiled before it must still call.
 package
 {
 	import flash.utils.ByteArray;
@@ -369,6 +372,83 @@ package
 			out.push(hex(b));
 			return out.join(" | ");
 		}
+		// In place again after what replaces the bytes or moves them: compress and
+		// uncompress, clear, and the ByteArray's own bytes written to it and read into it.
+		public static function replaced(b:ByteArray):String
+		{
+			const out:Array = [];
+			b.length = 0;
+			for (var i:int = 0; i < 64; i++)
+			{
+				b.writeInt(7);
+			}
+			b.compress();
+			const packed:uint = b.length;
+			out.push(packed < 256, b.position == packed);
+			b.writeInt(0x0A0B0C0D);
+			out.push(b.length - packed, b.position - packed);
+			b.position = packed;
+			out.push(b.readInt());
+			b.length = packed;
+			b.uncompress();
+			out.push(b.length, b.position, b.readInt(), b.position);
+			b.position = b.length;
+			b.writeByte(5);
+			b.position = 252;
+			out.push(b.length, b.readInt(), b.readByte(), shortRead(b, 1));
+			b.clear();
+			out.push(b.length, b.position, shortRead(b, 5));
+			b.writeDouble(1.5);
+			b.writeByte(2);
+			b.position = 0;
+			out.push(b.readDouble(), b.readByte(), b.length);
+			b.length = 0;
+			b.writeInt(0x01020304);
+			b.writeBytes(b, 0, 4);
+			b.writeShort(0x0506);
+			out.push(hex(b));
+			b.position = 0;
+			b.readBytes(b, 8, 4);
+			out.push(hex(b), b.readInt());
+			b.position = 8;
+			out.push(b.readInt());
+			b.writeByte(9);
+			out.push(hex(b));
+			return out.join(" ");
+		}
+		// At the last position there is: a write would end past what a ByteArray can hold.
+		public static function farWrite(b:ByteArray, position:uint, which:int):String
+		{
+			b.length = 0;
+			b.writeInt(1);
+			b.position = position;
+			var result:String = "written";
+			try
+			{
+				switch (which)
+				{
+					case 0:
+						b.writeByte(1);
+						break;
+					case 1:
+						b.writeBoolean(true);
+						break;
+					case 2:
+						b.writeShort(1);
+						break;
+					case 3:
+						b.writeInt(1);
+						break;
+					default:
+						b.writeDouble(1);
+				}
+			}
+			catch (e:Error)
+			{
+				result = e.errorID + " " + e.name;
+			}
+			return result + " @" + b.position + "/" + b.length;
+		}
 		// A write gives nothing, in place or called.
 		public static function results(b:ByteArray):String
 		{
@@ -546,7 +626,30 @@ package
 		}
 	}
 }
+import avmplus.Domain;
 import flash.utils.ByteArray;
+
+// package late's class Late, a ByteArray that counts its calls of writeByte, which
+// writes one more, and of readInt, which negates: for a domain made as this runs.
+const LATE:String =
+	"10002e00020000000d0563616c6c730003696e74097772697465427974650772656164496e74044c" +
+	"617465046c617465094279746541727261790b666c6173682e7574696c7304766f69640576616c75" +
+	"65064f626a65637404160216071609000907010107010307010407010507020607030807010a0701" +
+	"0c050000000001070204800b00020500000000000000000000010506010004030100000201030321" +
+	"00010421000203000100010504000005010302000116d0305d01660175915d012b6101d0d12401a0" +
+	"4e0301470000020201000113d0305d01660175915d012b6101d04504009048000003000100000147" +
+	"0000040101000106d030d04900470000000301000312d030650060083060062a3058001d1d680547" +
+	"0000";
+
+function unhex(hex:String):ByteArray
+{
+	const b:ByteArray = new ByteArray();
+	for (var i:int = 0; i < hex.length; i += 2)
+	{
+		b.writeByte(parseInt(hex.substr(i, 2), 16));
+	}
+	return b;
+}
 
 function probe(name:String, f:Function):void
 {
@@ -619,6 +722,32 @@ for (var round:int = 0; round < 2; round++)
 		{
 			const masked:Masked = new Masked();
 			return Fixed.appends(bytes) + " || " + Fixed.appends(new ByteArray()) + " || " + Fixed.appends(new Tagged()) + " || " + Fixed.appends(masked) + " " + masked.calls;
+		});
+	probe("replaced", function():*
+		{
+			const masked:Masked = new Masked();
+			return Fixed.replaced(bytes) + " | " + Fixed.replaced(new Tagged()) + " | " + Fixed.replaced(masked) + " " + masked.calls;
+		});
+	for (var far:int = 0; far < 5; far++)
+	{
+		probe("far write " + far, function():*
+			{
+				return Fixed.farWrite(bytes, 0xFFFFFFFF, far) + " | " + Fixed.farWrite(bytes, 0xFFFFFFFC, far) + " | " + Fixed.farWrite(new Masked(), 0xFFFFFFFF, far);
+			});
+	}
+	probe("far read", function():*
+		{
+			bytes.length = 4;
+			bytes.position = 0xFFFFFFFF;
+			return Fixed.shortRead(bytes, 1) + " " + Fixed.shortRead(bytes, 5) + " " + Fixed.shortRead(bytes, 8);
+		});
+	probe("class loaded later", function():*
+		{
+			const domain:Domain = new Domain(Domain.currentDomain);
+			domain.loadBytes(unhex(LATE));
+			const Late:Class = domain.getClass("late.Late");
+			const late:ByteArray = new Late();
+			return Fixed.through(late) + " " + late["calls"] + " | " + Fixed.appends(late) + " " + late["calls"] + " | " + Fixed.ints(late, -2) + " " + late["calls"];
 		});
 	probe("subclass overriding", function():*
 		{

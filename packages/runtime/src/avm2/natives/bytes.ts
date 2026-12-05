@@ -79,6 +79,21 @@ export function fixedSizeNatives(natives: Method[]): void {
   }
 }
 
+/** A method on a prototype, by its dispatch id (traits.ts's methodKey). */
+const METHOD_KEY = /^\$m\d+$/;
+
+/** The value of the property `key` that `proto` has or inherits, an accessor's undefined. */
+function inherited(proto: object, key: string): unknown {
+  for (let p: object | null = proto; p !== null; p = Object.getPrototypeOf(p)) {
+    const own = Object.getOwnPropertyDescriptor(p, key);
+    if (own) {
+      return own.value;
+    }
+  }
+
+  return undefined;
+}
+
 /** By prototype, whether its objects have every fixed-size native a class above them has. */
 const unshadowed = new WeakMap<object, boolean>();
 
@@ -100,7 +115,9 @@ function hasFixedSize(owner: AsObject): boolean {
     whole = true;
     for (let p = proto; p !== null && whole; p = Object.getPrototypeOf(p)) {
       for (const key of Object.getOwnPropertyNames(p)) {
-        if (key.startsWith("$m") && fixedSize.has(p[key]) && proto[key] !== p[key]) {
+        // A method's key alone, and its value as a property holds it: an accessor is not run.
+        const native = METHOD_KEY.test(key) ? Object.getOwnPropertyDescriptor(p, key)?.value : null;
+        if (fixedSize.has(native) && inherited(proto, key) !== native) {
           whole = false;
           break;
         }
@@ -135,20 +152,20 @@ export class Bytes {
   position = 0;
   littleEndian = false;
   /**
-   * Whether a compiled module may read the bytes in place, as the
-   * fixed-size natives do: its owner's class overrides none of them. Such
-   * a module reads this field, `room`, `buffer`, `view`, `length`,
+   * Whether a compiled module may read and write the bytes in place, as
+   * the fixed-size natives do: its owner's class overrides none of them.
+   * Such a module reads this field, `room`, `buffer`, `view`, `length`,
    * `position` and `littleEndian` by name, and writes `position` and
    * `length`, which no tool sees it do: rename none of them without the
    * compiler's emit/objects/bytes.zig.
    */
   readonly direct: boolean;
   /**
-   * How far such a module may write in place, raising the length by
-   * storing it where it writes past it: the buffer's length where `direct`
-   * and the length is the field alone, which no worker shares, the domain
-   * memory is not told of, and nothing but the buffer bounds; else 0, and
-   * every write is the native's.
+   * How far a write past the length may go by storing the length alone,
+   * a module's in place or shortWrite's: the buffer's length where the
+   * length is the field alone, which no worker shares, the domain memory
+   * is not told of, and nothing but the buffer bounds; else 0, and such a
+   * write goes through extend.
    */
   room = 0;
   /** As ByteArray's constructor: ByteArray.defaultObjectEncoding when it is made. */
@@ -199,7 +216,7 @@ export class Bytes {
 
   /** `room`, after what it follows changed. */
   private settle(): void {
-    const plain = this.direct && this.shared === null && !this.subscribed && !this.bounded();
+    const plain = this.shared === null && !this.subscribed && !this.bounded();
     this.room = plain ? this.buffer.length : 0;
   }
 
@@ -211,23 +228,25 @@ export class Bytes {
 
   /** Its buffer replaced by `next`, its runtime's capacity count with it. */
   setBuffer(next: Uint8Array<ArrayBuffer>): void {
-    const { runtime, own } = this.capacity;
-    runtime.bytes += next.length - own.bytes;
-    own.bytes = next.length;
-    this.buffer = next;
-    this.view = new DataView(next.buffer);
-    this.settle();
+    this.use(next, new DataView(next.buffer));
   }
 
   /**
    * Bytes it did not make, all of them its own from now on and its length:
-   * `data`, read through `view` where they are not at the start of their
-   * memory.
+   * `data`, read through `view`, which a caller that has one already gives.
    */
-  wrap(data: Uint8Array, view = new DataView(data.buffer)): void {
-    this.buffer = data;
-    this.view = view;
+  wrap(data: Uint8Array, view = new DataView(data.buffer, data.byteOffset, data.byteLength)): void {
+    this.use(data, view);
     this.length = data.length;
+  }
+
+  /** `next`, read through `view`, as its buffer: its runtime's capacity count and `room` with it. */
+  private use(next: Uint8Array, view: DataView): void {
+    const { runtime, own } = this.capacity;
+    runtime.bytes += next.length - own.bytes;
+    own.bytes = next.length;
+    this.buffer = next;
+    this.view = view;
     this.settle();
   }
 
@@ -537,15 +556,21 @@ export class Bytes {
   /** As requestBytesForShortWrite: the offset of `n` bytes to write, the length grown to hold them. */
   shortWrite(n: number): number {
     const at = this.position;
-    if (at >= this.length || at + n > this.length) {
-      if (at + n > 0xffffffff) {
-        throw this.rt.error("flash.errors::MemoryError", 1000);
-      }
+    const end = at + n;
+    if (end > this.length) {
+      if (end <= this.room) {
+        // Raising the length is storing it, which is all extend would do.
+        this.length = end >>> 0;
+      } else {
+        if (end > 0xffffffff) {
+          throw this.rt.error("flash.errors::MemoryError", 1000);
+        }
 
-      this.extend(at + n);
+        this.extend(end);
+      }
     }
 
-    this.position = (at + n) >>> 0;
+    this.position = end >>> 0;
     return at;
   }
 

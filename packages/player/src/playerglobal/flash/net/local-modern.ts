@@ -148,7 +148,7 @@ export function readModernValues(rt: avm2.Runtime, data: Uint8Array<ArrayBuffer>
     bytes = avm2.bytesOf(rt, owner);
   }
 
-  bytes.wrap(data, new DataView(data.buffer, data.byteOffset, data.byteLength));
+  bytes.wrap(data);
   const reader = new MessageReader(rt, bytes);
   try {
     return reader.value().$a;

@@ -2,18 +2,20 @@
 // place where calls.zig's virtual finds a call bound to one: the bytes read
 // or written at the position, which moves past them, as the runtime's
 // native does (packages/runtime's natives/bytearray.ts): a read where the
-// bytes are all below the length, and a write where the buffer has the room
-// for them, the length raised to their end if they pass it. Anything else
-// is the call itself: a read past the length, which throws the EOFError, a
-// write the buffer has to grow for, and any by a receiver whose class
-// overrides one of the methods, which the runtime tells by its bytes'
-// `direct` (natives/bytes.ts, whose FIXED_SIZE names the table's rows: a
-// unit test holds the two together); a write too where raising the length
-// takes more than storing it, a worker sharing the bytes or they being the
-// domain memory, for which their `room` is none. The methods are the
-// table's rows, each with its size and its access; one that reads or
-// writes a length it finds as it goes (readUTF, readBytes, readObject and
-// the like) stays a call.
+// bytes are all below the length, and a write where they are, or where the
+// buffer has the room for them, the length then raised to their end.
+// Anything else is the call itself: a read past the length, which throws
+// the EOFError, a write the buffer has to grow for, and any by a receiver
+// whose class overrides one of the methods, which the runtime tells by its
+// bytes' `direct` (natives/bytes.ts, whose FIXED_SIZE names the table's
+// rows: a unit test holds the two together); a write past the length too
+// where raising the length takes more than storing it, a worker sharing
+// the bytes or they being the domain memory, for which their `room` is
+// none. The native's own write takes the room the same way, so that a
+// call appends as cheaply as a call can. The methods are the table's rows,
+// each with its size and its access; one that reads or writes a length it
+// finds as it goes (readUTF, readBytes, readObject and the like) stays a
+// call.
 const std = @import("std");
 const Error = std.mem.Allocator.Error;
 const domain_ = @import("../../link/domain.zig");
@@ -21,7 +23,6 @@ const Domain = domain_.Domain;
 const method_ = @import("../method.zig");
 const MethodEmitter = method_.MethodEmitter;
 const values = @import("../values.zig");
-const calls = @import("calls.zig");
 
 /// What a write is given, which its call site has converted already.
 const Takes = enum { nothing, number, boolean };
@@ -142,40 +143,66 @@ fn methodName(domain: *const Domain, t: u32, disp: u32) u32 {
     return domain_.URI_None;
 }
 
+/// A write's value is in the access and in the call. A text held for it
+/// longer than this is written once, bound to `$v`; a shorter one twice,
+/// which measured faster for a Boolean's and a uint's than binding it.
+const bind_over = 32;
+
 /// The call of row `k` on the receiver in `src`, by dispatch id `disp`:
-/// its bytes in `$y` and, where the runtime lets them be read or written
-/// in place and they are all there, the position in `$p` moved past them
-/// and the access, a write's after the length is at least their end, `$q`;
-/// else
-/// the call, which is the receiver's own method, and throws or grows as it
-/// does.
+/// its bytes in `$y` and, where the runtime has them direct and they are
+/// all there, the position in `$p` moved past them, to `$q` for a write,
+/// and the access; else the call, which is the receiver's own method, and
+/// throws or grows as it does. A read's bytes are there below the length;
+/// a write's too, or within the room, the length then raised to their
+/// end. A held text bound to `$v` is evaluated before the receiver is
+/// read, which a held text, pure, allows.
 pub fn inPlace(em: *MethodEmitter, k: i32, disp: u32, src: i32) Error!void {
     const out = &em.out;
     const access = &accesses[@intCast(k)];
     const writes = access.takes != .nothing;
+    const bound = writes and em.heldLength(src + 1) > bind_over;
     em.bytesInPlace = true;
-    try out.text("(($y = ");
-    try em.member(src);
-    try out.text(if (writes) ".$bytes) !== undefined" else ".$bytes) !== undefined && $y.direct === true");
-    try out.text(" && ($p = $y.position) + ");
-    try out.uint(access.size);
-    try out.text(if (writes) " <= $y.room" else " <= $y.length");
-    try out.text(if (writes) " ? ($y.position = $q = $p + " else " ? ($y.position = $p + ");
-    try out.uint(access.size);
-    try out.text(if (writes) ", $q > $y.length && ($y.length = $q), " else ", ");
+    try out.byte('(');
+    if (bound) {
+        try out.text("$v = ");
+        try em.reg(src + 1);
+        try out.text(", ");
+    }
 
-    try out.text(access.before);
+    try out.text("($y = ");
+    try em.member(src);
+    try out.text(".$bytes)?.direct === true && ");
     if (writes) {
-        // Read again by the call: a text held for it stays held.
-        try em.regAgain(src + 1);
+        try out.text("(($q = ($p = $y.position) + ");
+        try out.uint(access.size);
+        try out.text(") <= $y.length || $q <= $y.room && ($y.length = $q, true)) ? ($y.position = $q, ");
+        try out.text(access.before);
+        if (bound) {
+            try out.text("$v");
+        } else {
+            try em.regAgain(src + 1);
+        }
+
         try out.text(access.after);
+    } else {
+        try out.text("($p = $y.position) + ");
+        try out.uint(access.size);
+        try out.text(" <= $y.length ? ($y.position = $p + ");
+        try out.uint(access.size);
+        try out.text(", ");
+        try out.text(access.before);
     }
 
     try out.text(") : ");
     try em.read(src);
     try out.text(".$m");
     try out.uint(disp);
-    try out.text("(");
-    try calls.list(em, src + 1, if (writes) 1 else 0);
+    try out.byte('(');
+    if (bound) {
+        try out.text("$v");
+    } else if (writes) {
+        try em.reg(src + 1);
+    }
+
     try out.text("))");
 }
