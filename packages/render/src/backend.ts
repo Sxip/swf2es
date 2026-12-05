@@ -27,12 +27,12 @@ export interface Target {
    */
   pixel: number;
   /**
-   * Target pixels a side of a pixel its filters run at, where that is more
-   * than one: the samples of a draw into a bitmap at a texel a pixel, a
-   * power of two, whose filtered layers are halved to the bitmap's pixels
-   * before their chains run, as Flash filters them (planChain).
+   * Target pixels a side of a pixel its filters run at: 1, or the samples
+   * of a draw into a bitmap at a texel a pixel, a power of two, whose
+   * filtered layers are halved to the bitmap's pixels before their chains
+   * run, as Flash filters them (planChain).
    */
-  filterPixel?: number;
+  filterPixel: number;
 }
 
 /**

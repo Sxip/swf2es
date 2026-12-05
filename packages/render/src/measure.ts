@@ -399,6 +399,7 @@ export function filteredRect(
       whole !== NO_WHOLE &&
       coarseArea[2] > coarseArea[0] &&
       coarseArea[3] > coarseArea[1];
+
     for (let k = 0; k < 4; k++) {
       out[to + k] *= f;
       if (placed) {

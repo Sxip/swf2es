@@ -257,7 +257,7 @@ export class HeldLayers {
         this.gpu.hasTexture,
         this.filters.links,
         hold.object,
-        target.filterPixel ?? 1,
+        target.filterPixel,
       );
       hold.targets.length = plan.slots;
       hold.targets.fill(null, 1);
@@ -613,7 +613,7 @@ export class HeldLayers {
       hold.height,
       target.resolution,
       hold.object,
-      target.filterPixel ?? 1,
+      target.filterPixel,
     );
     const index = this.addPage(output, true);
     hold.result = this.slotOf(hold, 0, index, 0, 0, output.width, output.height);

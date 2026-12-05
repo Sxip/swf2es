@@ -2336,10 +2336,7 @@ export class RenderView implements Drawer {
       pixel: n,
       filterPixel: whole ? n : 1,
     };
-    if (whole) {
-      this.filterUnits = 1;
-    }
-
+    this.filterUnits = whole ? 1 : null;
     this.scale = n * zoom;
     this.resolution = 1;
     this.screenScale = zoom;
