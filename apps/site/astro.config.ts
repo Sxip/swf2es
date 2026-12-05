@@ -16,13 +16,13 @@ import {
   blob,
   build,
   mplFiles,
+  ORIGIN,
+  REPOSITORY,
   root,
   ruffleFiles,
   version,
 } from "./facts.ts";
-import { readGuide } from "./guide.ts";
-
-const REPOSITORY = "https://github.com/swf2es/swf2es";
+import { readGuide, rewriteLinks, topHeading } from "./guide.ts";
 
 /** A module the pages import as `id`, which exports `value` as JSON made at build time. */
 function virtual(id: string, value: unknown) {
@@ -49,6 +49,7 @@ const facts = virtual("virtual:swf2es/facts", {
   build,
   blob,
   version,
+  repository: REPOSITORY,
   avmplusSource: avmplus ? `${AVMPLUS}/tree/${avmplus}` : AVMPLUS,
   avmplusCommit: avmplus ? avmplus.slice(0, 12) : "its default branch",
   as3pbSource: as3pbCommit ? `${AS3PB}/tree/${as3pbCommit}` : AS3PB,
@@ -60,13 +61,34 @@ const scores = virtual("virtual:swf2es/compatibility", compatibility(root));
 /** The home page's figures against Flash Player (benchmarks.ts), from docs/benchmarks.md. */
 const races = virtual("virtual:swf2es/benchmarks", benchmarks(root));
 
+/** The site's address, from SITE_ORIGIN and SITE_BASE (facts.ts). */
+const SITE = new URL(BASE, ORIGIN).href;
+/**
+ * The guide for llms.txt and llms-full.txt (astro/pages/llms*.txt.ts), as virtual:swf2es/guide:
+ * its pages with their links made whole, as a file read away from the site needs them.
+ */
+const llms = virtual("virtual:swf2es/guide", {
+  site: SITE,
+  pages: readGuide(root, SITE, blob).map(({ id, title, summary, body }) => ({
+    id,
+    title,
+    summary,
+    // Its links whole, to a heading of the same page too, and its headings under its title:
+    // # the page's, ## its sections', as one file of pages has them.
+    body: topHeading(
+      rewriteLinks(body, (to) => (to.startsWith("#") ? `${SITE}${id}/${to}` : to)),
+      2,
+    ),
+  })),
+});
+
 export default defineConfig({
-  site: "https://swf2es.github.io",
+  site: ORIGIN,
   base: BASE,
   srcDir: "./astro",
   publicDir: "./dist/public",
   outDir: "./dist/site",
-  vite: { plugins: [facts, scores, races] },
+  vite: { plugins: [facts, scores, races, llms] },
   // Compressed, a line's break before a link was dropped with the space it stood for.
   compressHTML: false,
   // The guide starts at its first section, unless it has none: docs/ is then its only page.

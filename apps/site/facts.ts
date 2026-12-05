@@ -7,7 +7,9 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const root = fileURLToPath(new URL("../../", import.meta.url));
-const SOURCE = "https://github.com/swf2es/swf2es/blob/";
+/** The repository, which the pages link to (through virtual:swf2es/facts) and its files are on. */
+export const REPOSITORY = "https://github.com/swf2es/swf2es";
+const SOURCE = `${REPOSITORY}/blob/`;
 export const AVMPLUS = "https://github.com/swf2es/avmplus";
 /** as3pb, whose benchmark is a demo, at the commit its submodule is at. */
 export const AS3PB = "https://github.com/33TU/as3pb";
@@ -18,6 +20,13 @@ const trimmed = (process.env.SITE_BASE ?? "/swf2es/").replace(/^\/+|\/+$/g, "");
  * GitHub Pages serves it and the tests do. Always with its slashes, "/" at a root.
  */
 export const BASE = trimmed ? `/${trimmed}/` : "/";
+
+/**
+ * The origin the site is served from: SITE_ORIGIN, by default GitHub Pages'. With BASE it makes
+ * the site's address, which llms.txt and the canonical links give whole; the move to the
+ * site's own domain changes both.
+ */
+export const ORIGIN = (process.env.SITE_ORIGIN ?? "https://swf2es.github.io").replace(/\/+$/, "");
 
 function head(cwd: string): string {
   try {
