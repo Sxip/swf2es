@@ -6,7 +6,10 @@
 // null and undefined, an interface, which a common base does not
 // implement, int with int, uint, Number, Boolean and String, values
 // joined around a loop, an untyped local set again before it is read,
-// and one a handler reads after its try set it.
+// one a handler reads after its try set it, and one set on one path
+// alone, in a finally, by a closure and by for-in and for-each. A join is
+// converted too where it is passed as an argument, returned and stored
+// in a typed slot.
 package
 {
 	public interface Named
@@ -72,6 +75,7 @@ package
 	public class Joins
 	{
 		public var any:*;
+		public var held:Branch;
 		public function sameClass(n:Node):Node
 		{
 			const r:Node = n.maskee || n.twin;
@@ -358,6 +362,117 @@ package
 			const y:int = b;
 			return x + " " + y;
 		}
+		private function takeBranch(b:Branch):String
+		{
+			return "took " + b;
+		}
+		private function takeNamed(n:Named):String
+		{
+			return n == null ? "no one" : n.name;
+		}
+		private function takeInt(i:int):int
+		{
+			return i;
+		}
+		private function takeUint(u:uint):uint
+		{
+			return u;
+		}
+		// A join converted where it is passed, returned and stored.
+		public function argument(flag:Boolean, b:Branch, n:Node):String
+		{
+			return takeBranch(flag ? b : n);
+		}
+		public function argumentNamed(flag:Boolean, b:Branch, l:Leaf):String
+		{
+			return takeNamed(flag ? b : l);
+		}
+		public function argumentNamedOfBase(flag:Boolean, b:Branch, n:Node):String
+		{
+			return takeNamed(flag ? b : n);
+		}
+		public function argumentNumbers(flag:Boolean, x:Number):String
+		{
+			return takeInt(flag ? x : 1) + " " + takeUint(flag ? x : -1) + " " + takeInt(flag ? NaN : 3) + " " + takeInt(flag ? 2147483648.0 : 0);
+		}
+		public function returned(flag:Boolean, b:Branch, n:Node):Branch
+		{
+			return flag ? b : n;
+		}
+		public function stored(flag:Boolean, b:Branch, n:Node):String
+		{
+			held = flag ? b : n;
+			return "held " + held;
+		}
+		// An untyped local set again on one path alone, of a class and one below it.
+		public function ifElse(flag:Boolean, n:Node, b:Branch):Branch
+		{
+			var v:* = n;
+			if (flag)
+			{
+				v = b;
+			}
+			const r:Branch = v;
+			return r;
+		}
+		private function fail():void
+		{
+			throw new Error("failed");
+		}
+		public function inFinally(n:Node, s:Stone):String
+		{
+			var v:* = n;
+			var out:String = "";
+			try
+			{
+				try
+				{
+					v = s;
+					fail();
+				}
+				finally
+				{
+					const r:Node = v;
+					out += "finally " + r;
+				}
+			}
+			catch (e:Error)
+			{
+				out += "outer " + e.errorID;
+			}
+			return out;
+		}
+		// Set by a closure, and by a loop over an object's names and values.
+		public function captured(n:Node, s:Stone):String
+		{
+			var v:* = n;
+			const f:Function = function():void
+			{
+				v = s;
+			};
+			f();
+			const r:Node = v;
+			return "captured " + r;
+		}
+		public function forIn(n:Node):String
+		{
+			var v:* = n;
+			const o:Object = {a: 1};
+			for (v in o)
+			{
+			}
+			const r:Node = v;
+			return "for in " + r;
+		}
+		public function forEach(n:Node, values:Array):String
+		{
+			var v:* = n;
+			for each (v in values)
+			{
+			}
+			const r:Node = v;
+			return "for each " + r;
+		}
 	}
 }
 
@@ -500,6 +615,70 @@ for (var i:int = 0; i < 3; i++)
 			{
 				node.label = "node";
 			}
+		});
+	probe("argument " + i, function():*
+		{
+			return joins.argument(true, top, node) + ", " + joins.argument(false, top, null) + ", " + joins.argument(false, top, middle);
+		});
+	probe("argument wrong " + i, function():*
+		{
+			return joins.argument(false, top, node);
+		});
+	probe("argument of an interface " + i, function():*
+		{
+			return [joins.argumentNamed(true, top, leaf), joins.argumentNamed(false, top, leaf), joins.argumentNamed(false, top, null), joins.argumentNamedOfBase(true, top, node), joins.argumentNamedOfBase(false, top, middle)].join(", ");
+		});
+	probe("argument of an interface wrong " + i, function():*
+		{
+			return joins.argumentNamedOfBase(false, top, node);
+		});
+	probe("argument numbers " + i, function():*
+		{
+			return joins.argumentNumbers(true, 2.75) + " | " + joins.argumentNumbers(false, 2.75) + " | " + joins.argumentNumbers(true, -3.5);
+		});
+	probe("returned " + i, function():*
+		{
+			return joins.returned(true, top, node) + " " + joins.returned(false, top, middle) + " " + joins.returned(false, top, null);
+		});
+	probe("returned wrong " + i, function():*
+		{
+			return joins.returned(false, top, node);
+		});
+	probe("stored " + i, function():*
+		{
+			return joins.stored(true, top, node) + ", " + joins.stored(false, top, middle) + ", " + joins.stored(false, top, null);
+		});
+	probe("stored wrong " + i, function():*
+		{
+			return joins.stored(false, top, node);
+		});
+	probe("if else " + i, function():*
+		{
+			return joins.ifElse(true, node, top) + " " + joins.ifElse(false, middle, top) + " " + joins.ifElse(false, null, top);
+		});
+	probe("if else wrong " + i, function():*
+		{
+			return joins.ifElse(false, node, top);
+		});
+	probe("finally " + i, function():*
+		{
+			return joins.inFinally(node, stone);
+		});
+	probe("captured " + i, function():*
+		{
+			return joins.captured(node, stone);
+		});
+	probe("for in " + i, function():*
+		{
+			return joins.forIn(node);
+		});
+	probe("for each " + i, function():*
+		{
+			return joins.forEach(node, []) + ", " + joins.forEach(node, [1, leaf]) + ", " + joins.forEach(node, [leaf, null]);
+		});
+	probe("for each wrong " + i, function():*
+		{
+			return joins.forEach(node, [leaf, stone]);
 		});
 	probe("handler " + i, function():*
 		{

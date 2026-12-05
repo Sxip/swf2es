@@ -4,7 +4,10 @@
 // const; a setter's argument converted, or refused; a base in another ABC,
 // native accessors and a slot; and the names nothing is bound for. A write
 // of a const or of an accessor with no setter is dropped without an error,
-// as avmplus' JIT drops it.
+// as avmplus' JIT drops it, though its value is still evaluated, for what
+// it does or throws. An accessor in a namespace of its own, a protected one
+// of a class in another package, and a name known only as the method runs,
+// which is looked up then and still refused (1074).
 package
 {
 	public class Texture
@@ -270,9 +273,110 @@ package
 		}
 	}
 }
+package far
+{
+	public namespace custom = "http://example.com/custom";
+
+	public class Origin
+	{
+		public const fixed:int = 1;
+		public var plain:Number = 1;
+		public var log:Array = [];
+		protected var kept:String = "kept";
+		public function get readOnly():String
+		{
+			log.push("Origin.readOnly get");
+			return "read only";
+		}
+		protected function get guarded():String
+		{
+			return "guarded " + log.length;
+		}
+		protected function set guarded(value:String):void
+		{
+			log.push("Origin.guarded " + value);
+		}
+		custom function get own():String
+		{
+			return "custom own";
+		}
+		custom function set own(value:String):void
+		{
+			log.push("Origin.custom::own " + value);
+		}
+		public function get number():Number
+		{
+			return 3;
+		}
+		public function set number(value:Number):void
+		{
+			log.push("Origin.number " + value);
+		}
+	}
+}
+package near
+{
+	import far.Origin;
+	import far.custom;
+
+	use namespace custom;
+
+	public class Branch extends Origin
+	{
+		public var count:int = 0;
+		private function bump():String
+		{
+			count++;
+			log.push("bump " + count);
+			return "v" + count;
+		}
+		public function get side():String
+		{
+			count += 10;
+			return "side";
+		}
+		private function boom():String
+		{
+			throw new Error("boom");
+		}
+		// Dropped writes: their values are evaluated all the same.
+		public function dropSide():String
+		{
+			super.readOnly = bump();
+			super.readOnly = side;
+			super.fixed = bump();
+			var i:int = 4;
+			super.readOnly = i++;
+			return count + " " + i + " | " + log.join("; ");
+		}
+		public function dropThrows():String
+		{
+			super.readOnly = boom();
+			return "no";
+		}
+		public function protectedAcross(value:*):String
+		{
+			super.guarded = value;
+			return super.guarded + " " + super.kept + " | " + log.join("; ");
+		}
+		public function customNamespace(value:*):String
+		{
+			super.own = value;
+			super.custom::own = value + "q";
+			return super.own + " " + super.custom::own + " | " + log.join("; ");
+		}
+		public function runtimeName(name:String, value:*):String
+		{
+			super[name] = value;
+			return super[name] + " | " + log.join("; ");
+		}
+	}
+}
 class Rock
 {
 }
+
+import near.Branch;
 
 function probe(name:String, f:Function):void
 {
@@ -422,6 +526,29 @@ for (var i:int = 0; i < 3; i++)
 			const b:Bytes = new Bytes();
 			return b.resize("6") + " | " + b.resize(1.5);
 		});
+	probe("dropped value's effects " + i, function():*
+		{
+			return new Branch().dropSide();
+		});
+	probe("dropped value throws " + i, function():*
+		{
+			return new Branch().dropThrows();
+		});
+	probe("protected across packages " + i, function():*
+		{
+			return new Branch().protectedAcross(7);
+		});
+	probe("custom namespace " + i, function():*
+		{
+			return new Branch().customNamespace("c");
+		});
+	for each (var named:Array in [["readOnly", 1], ["number", "8"], ["fixed", 2], ["plain", "2.5"], ["missing", 0]])
+	{
+		probe("runtime name " + named[0] + " " + i, function():*
+			{
+				return new Branch().runtimeName(named[0], named[1]);
+			});
+	}
 	probe("slot in another ABC " + i, function():*
 		{
 			const f:Failure = new Failure();

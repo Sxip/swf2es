@@ -670,8 +670,11 @@ pub fn getSuper(bd: *BodyDecoder, mn: u32) Error!void {
 /// where it takes one argument, called directly with it coerced
 /// (OP_callsuperid). A const and an accessor with no setter the JIT leaves
 /// unwritten, with no error, which the IR tells the emitter by b: the
-/// interpreter, which runs static initializers, throws (1074). Any other
-/// name by name.
+/// interpreter, which runs static initializers, throws (1074). It runs a
+/// method too whose frame is too large for the JIT (CodegenLIR::jitWillFail,
+/// over about 2,048 entries), one the JIT failed on, and one under OSR
+/// until it is compiled, and throws there: none of those is modelled, and
+/// their writes are dropped as the JIT's. Any other name by name.
 pub fn setSuper(bd: *BodyDecoder, mn: u32) Error!void {
     const traits = &bd.domain.traits;
     const n = try propertyDepth(bd, mn, 2);
