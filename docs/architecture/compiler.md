@@ -158,7 +158,20 @@ Each method goes through the same steps, in `codegen`:
    void, as a native's result, may be anything) or tested true where a
    branch goes on, on every path in; a handler gets the locals as they were where its range threw.
    That takes away only checks that cannot fail, and changes no type the
-   verifier sees. A second pass walks the blocks in code order
+   verifier sees. Nor does what a frame state keeps of an untyped value:
+   the type it had before a `coerce_a` made it `*`. ASC writes `a || b`,
+   `a && b` and `c ? a : b` with a `coerce_a` on one branch only, so the
+   verifier joins the two as `*`, and the conversion after the join, to
+   the type of what is assigned, is one from `*`: a call of the runtime
+   for a class, though both branches hold one. What a `*` is known to be
+   of is joined where control flow joins by the verifier's own rule
+   (`findCommonBase`: a class with the same class, a base they share,
+   `null` with a class; `int` with `uint` is `Object`), and copied with the
+   value through locals, `dup` and `swap`. Only a conversion reads it: the
+   row before a conversion's tells the emitter the register's type, and
+   the conversion is then one from that type, no code where it changes
+   nothing. A `float` is never kept, which a register holds raw where it is
+   typed one and boxed where it is `*`. A second pass walks the blocks in code order
    with their final states; there `newclass` and `newfunction` capture the
    scope chains the methods they create run in, and the same pass will
    write the IR, so what is compiled is exactly what was verified. An ABC's
