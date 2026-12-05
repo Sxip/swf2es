@@ -1,8 +1,8 @@
 // What the player's view asks of whatever executes its commands
 // (docs/renderer.md, "The backend"): WebGL 2's backend now, and one that
-// draws on the CPU later (docs/cpu-raster.md). No GPU types, no DOM: the
-// view reaches its backend through this alone, so that it reads nothing of
-// a context itself.
+// draws on the CPU later (the CPU rasterizer's design, #1013). No GPU
+// types, no DOM: the view reaches its backend through this alone, so that
+// it reads nothing of a context itself.
 import type { Commands } from "./commands.js";
 import type { Filters } from "./filters.js";
 import type { Geometries } from "./geometry.js";
@@ -65,7 +65,9 @@ export interface Backend {
   resume(): boolean;
   /**
    * What it draws on came back after it was lost: everything made again,
-   * the geometries and textures it lost given back to their registries.
+   * and the geometries it lost given back to their registry
+   * (Geometries.lost). The textures' registry is the caller's to tell
+   * (Textures.lost).
    */
   restore(geometries: Geometries): void;
   /** A stage's frame drawn: what the geometries added and removed first, then the commands. */
