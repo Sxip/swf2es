@@ -361,6 +361,14 @@ if (!process.argv.includes("--build-only")) {
       console.log(
         "context3d: runtime samplers share cached handles and preserve resource lifetime",
       );
+      const branches = await evaluate<{ passed: boolean }>(
+        'import("/repo/tests/context3d/page.ts").then(m => m.branchReads())',
+      );
+      assert.equal(branches.exception, null, JSON.stringify(branches));
+      assert.equal(branches.value?.passed, true);
+      console.log(
+        "context3d: branch texture reads follow runtime sampler state, linked again once a sampler",
+      );
       const indirect = await evaluate<{ passed: boolean }>(
         'import("/repo/tests/context3d/page.ts").then(m => m.indirectConstants())',
       );

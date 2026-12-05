@@ -1,4 +1,4 @@
-import { type SamplerSource, translate } from "../agal.js";
+import { type SamplerSource, type ShaderSource, translate } from "../agal.js";
 import type { Profile } from "../backend.js";
 import { linkProgram as link, ShaderError } from "../device/programs.js";
 import { Context3DError } from "../errors.js";
@@ -17,11 +17,24 @@ export interface ProgramState {
   samplers: { source: SamplerSource; location: WebGLUniformLocation | null }[];
   samplerMask: number;
   samplersSet: boolean;
+  /** The samplers its conditionals read at level 0 alone (ShaderSource.level). */
+  level: number;
+  /** What it was translated from, while a sampler state may yet ask for another translation. */
+  agal: ProgramSource | null;
   vertexVersions: Float64Array;
   fragmentVersions: Float64Array;
   vertexValues: Uint32Array;
   fragmentValues: Uint32Array;
   vertexVersion: number;
+}
+
+/** A program's vertex shader and its fragment program, for translating the latter again. */
+interface ProgramSource {
+  vertex: ShaderSource;
+  fragment: Uint8Array;
+  profile: Profile;
+  /** The samplers already read with derivatives though their flags ask for none. */
+  derivatives: number;
 }
 
 export interface CopyProgram {
@@ -57,6 +70,44 @@ export function uploadProgram(
     }
   }
 
+  install(gl, state, vs, fs);
+  // The bytes are the caller's, which may write them again.
+  state.agal = fs.level
+    ? { vertex: vs, fragment: fragment.slice(), profile, derivatives: 0 }
+    : null;
+}
+
+/**
+ * The program linked again with the samplers of `mask` read as any state reads them, with
+ * derivatives: a draw found them filtering between mip levels or anisotropic, which their
+ * flags said they were not (ShaderSource.level). Its uniforms start afresh, as an upload's.
+ */
+export function deriveSamplers(
+  gl: WebGL2RenderingContext,
+  state: ProgramState,
+  mask: number,
+): void {
+  const agal = state.agal;
+  if (!agal) {
+    return;
+  }
+
+  const derivatives = agal.derivatives | mask;
+  const fs = translate(agal.fragment, "fragment", agal.profile, derivatives);
+  install(gl, state, agal.vertex, fs);
+  agal.derivatives = derivatives;
+  if (!fs.level) {
+    state.agal = null;
+  }
+}
+
+/** `state` as the program of `vs` and `fs`, linked; unchanged if they do not link. */
+function install(
+  gl: WebGL2RenderingContext,
+  state: ProgramState,
+  vs: ShaderSource,
+  fs: ShaderSource,
+): void {
   const handle = linkProgram(gl, vs.source, fs.source);
   if (state.handle && gl.getParameter(gl.CURRENT_PROGRAM) === state.handle) {
     gl.useProgram(null);
@@ -79,6 +130,7 @@ export function uploadProgram(
   state.samplers = [];
   state.samplerMask = 0;
   state.samplersSet = false;
+  state.level = fs.level;
   for (let i = 0; i < vs.constants.length; i++) {
     const index = vs.constants[i];
     state.vertex[index] = gl.getUniformLocation(handle, `vc${index}`);
