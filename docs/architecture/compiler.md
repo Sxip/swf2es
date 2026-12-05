@@ -617,7 +617,25 @@ the prototype has it for good once the class is set up, and is not
 there to read it from when the module loads. A String's `length`, its
 only getter, is read from the string itself, and its `AS3::charAt` and
 `AS3::charCodeAt` by a number, or by nothing, are the string's own
-methods, as the natives call them. A method's own scope
+methods, as the natives call them. A `flash.utils.ByteArray`'s reads and
+writes of a fixed size (`readFloat`, `writeInt`, `readUnsignedByte` and the
+rest of `emit/objects/bytes.zig`'s table) are written in place on a value
+typed ByteArray or a class below it: a read as `($y = b.$bytes) !==
+undefined && $y.direct === true && ($p = $y.position) + 4 <= $y.length ?
+($y.position = $p + 4, $y.view.getFloat32($p, $y.littleEndian)) : b.$m5()`,
+and a write as `($y = b.$bytes) !== undefined && ($p = $y.position) + 4 <=
+$y.room ? ($y.position = $q = $p + 4, $q > $y.length && ($y.length = $q),
+$y.view.setInt32($p, v, $y.littleEndian)) : b.$m12(v)`. That is what the
+native does, on the ByteArray's own buffer and view, where a read's bytes
+are all below the length and where the buffer has the room for a write's;
+where they are not, the native is called, which throws the EOFError or
+grows the ByteArray. The runtime's `direct` is false for a ByteArray whose
+class overrides one of those methods, which is then called as before, and
+its `room` is the buffer's length only while raising the length is no more
+than storing it: 0 for such a class, for bytes a worker shares, whose
+length is the shared memory's, and for the domain memory, which is told
+when its length changes. A
+method's own scope
 registers and the chain it captured are passed to the runtime together
 when it looks a name up or creates a function or class, with a bit per
 scope for the with scopes.
