@@ -387,7 +387,14 @@ drawing a frame, a BitmapData's draw and a 3D object's bitmap; reading,
 filling and copying textures; restoring and resuming after a loss; and
 the largest texture side, whether the context is lost and the drawing
 buffer's size, so that the view reads nothing of the context itself.
-`webgl/backend.ts` runs a frame's commands through parts of a file each,
+By default the view makes a `WebGLBackend` on a canvas
+(`WebGLBackend.onCanvas`, its own or the host's), which then owns the
+canvas's size, its context's lost and restored events, and losing a
+context of its own canvas as it is destroyed; `RenderViewOptions`'
+`backend` gives another instead, and such a view has no canvas, so that
+`canvas`, `gl` and `bindPointer` throw (a node unit test,
+`view-backend.test.ts`, draws through one that records what it is
+given). `webgl/backend.ts` runs a frame's commands through parts of a file each,
 which it owns and makes again with the context:
 
 - **Programs** (`programs.ts`): the fill program (fills, bitmaps and

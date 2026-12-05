@@ -1,6 +1,7 @@
 // The renderer as the player drives it (docs/renderer.md): a view that
-// owns a WebGL 2 canvas, walks the display list into a scene list and its
-// rows, and has @swf2es/render plan and draw it.
+// walks the display list into a scene list and its rows, and has
+// @swf2es/render plan it and a backend draw it: WebGL 2 on a canvas of the
+// view's, unless it is given another.
 import { type ColorTransform, IDENTITY, type Matrix } from "@swf2es/format";
 import { Tessellator } from "@swf2es/native/render";
 import {
@@ -93,6 +94,13 @@ export interface RenderViewOptions {
   resolution?: number;
   /** The canvas to draw on; one is made if left out. */
   canvas?: HTMLCanvasElement;
+  /**
+   * What draws the view's commands, in place of WebGL 2 on a canvas: a
+   * view given one has no canvas, so that `canvas`, `gl` and `bindPointer`
+   * throw, and `canvas` and `preserveDrawingBuffer` are not read. The view
+   * destroys it with itself.
+   */
+  backend?: Backend;
   /** The stage's colour, 0xRRGGBB, and whether the canvas is left clear instead. */
   background?: number;
   transparent?: boolean;
@@ -190,7 +198,8 @@ interface PassState {
 }
 
 /**
- * Draws the player's display list on a canvas of its own. Each render
+ * Draws the player's display list through a backend: WebGL 2 on a canvas
+ * of its own, or the host's, unless it is given another. Each render
  * walks the whole list, writing a row for each object drawn and an entry
  * for each of its layers' geometries, each geometry made once and kept
  * while drawn; then plans the frame and has the backend draw it.
@@ -198,8 +207,6 @@ interface PassState {
 export class RenderView implements Drawer {
   /** Whether views made from here on check their spans where not told (RenderViewOptions' `checked`). */
   static checkSpans = false;
-  readonly canvas: HTMLCanvasElement;
-  readonly gl: WebGL2RenderingContext;
   /** View pixels a stage pixel, before the resolution: a host showing the stage larger. */
   scale = 1;
   /** Screen pixels a stage pixel, which hairlines will be drawn a pixel of; the scale's if null. */
@@ -218,9 +225,12 @@ export class RenderView implements Drawer {
   private height: number;
   private stageQuality = "HIGH";
   private readonly backend: Backend;
+  /** The backend where it is WebGL's on a canvas, as by default; null for another. */
+  private readonly webgl: WebGLBackend | null;
+  /** The size the canvas, or another backend's target, was asked to be (resize). */
+  private askedWidth = 0;
+  private askedHeight = 0;
   private readonly tessellator: FillTessellator;
-  /** Whether the view made its canvas, whose context it then loses with itself. */
-  private readonly ownCanvas: boolean;
   /** The tessellator the view made, which it disposes of with itself; none if it was given one. */
   private readonly ownTessellator: Tessellator | null;
   private scene = new SceneList();
@@ -377,22 +387,17 @@ export class RenderView implements Drawer {
         : null;
     this.background = options.background ?? 0xffffff;
     this.transparent = options.transparent ?? false;
-    this.ownCanvas = !options.canvas;
-    this.canvas = options.canvas ?? document.createElement("canvas");
-    const gl = this.canvas.getContext("webgl2", {
-      alpha: this.transparent,
-      antialias: false,
-      depth: false,
-      premultipliedAlpha: true,
-      preserveDrawingBuffer: options.preserveDrawingBuffer ?? false,
-      stencil: true,
-    });
-    if (!gl) {
-      throw new Error("the renderer needs WebGL 2");
-    }
-
-    this.gl = gl;
-    this.backend = new WebGLBackend(gl);
+    this.backend =
+      options.backend ??
+      WebGLBackend.onCanvas(options.canvas, {
+        alpha: this.transparent,
+        antialias: false,
+        depth: false,
+        premultipliedAlpha: true,
+        preserveDrawingBuffer: options.preserveDrawingBuffer ?? false,
+        stencil: true,
+      });
+    this.webgl = this.backend instanceof WebGLBackend ? this.backend : null;
     this.samples = options.samples ?? 1;
     this.checked = options.checked ?? RenderView.checkSpans;
 
@@ -405,15 +410,28 @@ export class RenderView implements Drawer {
     this.filterLayers = new FilterLayers(this.geometries, this.textures, this.keeps, this.paints);
     this.planes = new Planes(this.geometries);
 
-    this.canvas.addEventListener("webglcontextlost", this.lost);
-    this.canvas.addEventListener("webglcontextrestored", this.restored);
+    this.backend.onRestore(this.restored);
     this.resize(this.width, this.height, this.resolution);
   }
 
-  /** A lost context is asked back, as Flash's player would have it, by preventing the default. */
-  private readonly lost = (event: Event) => {
-    event.preventDefault();
-  };
+  /** The canvas the view draws on, which a host shows; a view given another backend has none. */
+  get canvas(): HTMLCanvasElement {
+    return this.canvasBackend().gl.canvas as HTMLCanvasElement;
+  }
+
+  /** The canvas's WebGL 2 context. */
+  get gl(): WebGL2RenderingContext {
+    return this.canvasBackend().gl;
+  }
+
+  /** The backend, where it is WebGL's on a canvas. */
+  private canvasBackend(): WebGLBackend {
+    if (!this.webgl) {
+      throw new Error("the view draws on no canvas: it was given a backend of its own");
+    }
+
+    return this.webgl;
+  }
 
   /** The context came back: the backend made again, and every texture added again as it is drawn. */
   private readonly restored = () => {
@@ -502,8 +520,9 @@ export class RenderView implements Drawer {
     this.width = width;
     this.height = height;
     this.resolution = resolution;
-    this.canvas.width = Math.max(1, Math.round(width * resolution));
-    this.canvas.height = Math.max(1, Math.round(height * resolution));
+    this.askedWidth = Math.max(1, Math.round(width * resolution));
+    this.askedHeight = Math.max(1, Math.round(height * resolution));
+    this.backend.resize(this.askedWidth, this.askedHeight);
   }
 
   /**
@@ -544,8 +563,8 @@ export class RenderView implements Drawer {
     to[2] = this.background;
     to[3] = this.transparent ? 1 : 0;
     to[4] = this.resolution;
-    to[5] = this.canvas.width;
-    to[6] = this.canvas.height;
+    to[5] = this.askedWidth;
+    to[6] = this.askedHeight;
     to[7] = this.backend.targetWidth;
     to[8] = this.backend.targetHeight;
     to[9] = this.backend.samples;
@@ -2419,35 +2438,37 @@ export class RenderView implements Drawer {
     return concat(m, this.drawMatrix);
   }
 
-  /** The mouse, touches and wheel on the canvas to `player`'s stage (pointer.ts); what undoes it. */
+  /**
+   * The mouse, touches and wheel on the canvas to `player`'s stage
+   * (pointer.ts); what undoes it. Throws for a view with no canvas.
+   */
   bindPointer(player: Player): () => void {
     // The stage the canvas shows, read as each event comes: the host may zoom the view.
     const view = this;
-    return bindCanvasPointer(this.canvas, player, {
+    const canvas = this.canvas;
+    return bindCanvasPointer(canvas, player, {
       get bounds() {
         const k = view.scale * view.resolution;
         return {
           x: view.viewX,
           y: view.viewY,
-          width: view.canvas.width / k,
-          height: view.canvas.height / k,
+          width: canvas.width / k,
+          height: canvas.height / k,
         };
       },
     });
   }
 
-  /** What the view made on its context let go of, the context with it if the canvas is its own, and its tessellator. */
+  /**
+   * What the view made let go of: its backend, which loses the WebGL
+   * context with it where the canvas is its own, and its tessellator.
+   */
   destroy(): void {
-    this.canvas.removeEventListener("webglcontextlost", this.lost);
-    this.canvas.removeEventListener("webglcontextrestored", this.restored);
     this.displayBitmaps?.destroy();
     this.backend.destroy();
     this.parts.destroy();
     this.releaseOutlines();
     this.ownTessellator?.dispose();
-    if (this.ownCanvas && !this.backend.lost) {
-      this.gl.getExtension("WEBGL_lose_context")?.loseContext();
-    }
   }
 }
 
