@@ -636,9 +636,10 @@ export const filterCases: PlayerCase[] = [
     // a pixel each way (scripts/FiltersDrawQuality.as): adl filters them at the bitmap's pixels
     // at each, as the renderer does, halving a filtered layer to them before its chain runs.
     // BitmapData's own draws, where "filters", "bevel-draw" and the like are the stage's frames,
-    // which the test page draws at its samples and averages.
+    // which the test page draws at its samples and averages. Into opaque bitmaps and, a row a
+    // quality, transparent ones, whose alpha goes through the halving and back premultiplied.
     name: "filters-draw-quality",
-    swf: (abc) => bare(abc, 1, "FiltersDrawQuality", 526, 394),
+    swf: (abc) => bare(abc, 1, "FiltersDrawQuality", 526, 592),
     script: "FiltersDrawQuality",
     frames: 1,
     capture: [1],

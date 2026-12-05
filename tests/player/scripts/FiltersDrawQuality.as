@@ -14,11 +14,17 @@ package
 	// case). Two rows of them a quality, each in a bitmap of its own shown
 	// as it is. Every other one is drawn with a colour transform, which the
 	// draw then composites by, read back, where the rest stay on the GPU.
+	// Below them a row a quality of subjects drawn into transparent bitmaps
+	// over a backdrop, whose glows' alpha then shows as it was filtered, the
+	// last two through a matrix that scales and one that moves, between
+	// pixels at high quality alone: at low and medium adl puts what it drew
+	// a row or a column off the renderer's then, that other matter.
 	public class FiltersDrawQuality extends Sprite
 	{
 		private static const QUALITIES:Array = [StageQuality.LOW, StageQuality.MEDIUM, StageQuality.HIGH];
 		private static const SUBJECTS:int = 16;
 		private static const ACROSS:int = 8;
+		private static const PITCH:int = 66;
 
 		private function art(filters:Array, alpha:Number = 1, dx:Number = 0, dy:Number = 0, hole:Boolean = false):Shape
 		{
@@ -134,8 +140,62 @@ package
 			return holder;
 		}
 
+		// What a transparent bitmap is drawn: glows and shadows, whose alpha it keeps.
+		private function clearSubject(k:int):DisplayObject
+		{
+			switch (k)
+			{
+				case 0:
+					const cached:Shape = art([new GlowFilter(0xff0000, 1, 6, 6, 2, 1)]);
+					cached.cacheAsBitmap = true;
+					return holding(cached);
+				case 1:
+					return subject(4);
+				case 2:
+					return subject(6);
+				case 3:
+					return subject(8);
+				case 4:
+					return subject(11);
+				case 5:
+					return subject(12);
+			}
+
+			// Through a matrix of the draw's own, which its filters do not follow.
+			return holding(art([new GlowFilter(0x0000ff, 1, 6, 6, 2, 1)]));
+		}
+
+		private function clearMatrix(k:int, quality:String):Matrix
+		{
+			switch (k)
+			{
+				case 6:
+					// Half as large again about the bitmap's centre, its edges on whole pixels still.
+					return new Matrix(1.5, 0, 0, 1.5, -16, -16);
+				case 7:
+					return quality == StageQuality.HIGH ? new Matrix(1, 0, 0, 1, 0.3, 0.6) : new Matrix(1, 0, 0, 1, 3, -2);
+			}
+
+			return null;
+		}
+
+		private function show(data:BitmapData, column:int, row:int):void
+		{
+			const b:Bitmap = new Bitmap(data);
+			b.x = column * PITCH;
+			b.y = row * PITCH;
+			addChild(b);
+		}
+
 		public function FiltersDrawQuality()
 		{
+			const rows:int = SUBJECTS / ACROSS;
+			const backdrop:Shape = new Shape();
+			backdrop.graphics.beginFill(0x336699);
+			backdrop.graphics.drawRect(0, QUALITIES.length * rows * PITCH, ACROSS * PITCH, QUALITIES.length * PITCH);
+			backdrop.graphics.endFill();
+			addChild(backdrop);
+
 			for (var q:int = 0; q < QUALITIES.length; q++)
 			{
 				for (var k:int = 0; k < SUBJECTS; k++)
@@ -145,10 +205,14 @@ package
 					// The object drawn itself goes where the matrix puts it.
 					const m:Matrix = k == 5 ? new Matrix(1, 0, 0, 1, drawn.x, drawn.y) : null;
 					data.drawWithQuality(drawn, m, k % 2 == 1 ? new ColorTransform() : null, null, null, false, QUALITIES[q]);
-					const b:Bitmap = new Bitmap(data);
-					b.x = (k % ACROSS) * 66;
-					b.y = (q * 2 + int(k / ACROSS)) * 66;
-					addChild(b);
+					show(data, k % ACROSS, q * rows + int(k / ACROSS));
+				}
+
+				for (var c:int = 0; c < ACROSS; c++)
+				{
+					const clear:BitmapData = new BitmapData(64, 64, true, 0);
+					clear.drawWithQuality(clearSubject(c), clearMatrix(c, QUALITIES[q]), c % 2 == 1 ? new ColorTransform() : null, null, null, false, QUALITIES[q]);
+					show(clear, c, QUALITIES.length * rows + q);
 				}
 			}
 
