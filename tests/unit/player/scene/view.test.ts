@@ -1,8 +1,8 @@
 // A view over a backend of its own (RenderViewOptions' `backend`), as the
-// CPU drawer will be (docs/cpu-raster.md, slice 0b): it has no canvas, and
-// a Shape drawn into a BitmapData is walked and planned as on WebGL, the
-// backend getting the commands the GPU would. A recording backend stands
-// in for one; no pixels are drawn yet.
+// CPU drawer will be (the CPU rasterizer's design, #1013, slice 0b): it has
+// no canvas, and a Shape drawn into a BitmapData is walked and planned as on
+// WebGL, the backend getting the commands the GPU would. A recording backend
+// stands in for one, its snapshot reading back pixels of one colour.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BitmapStore } from "../../../../packages/player/dist/bitmap/bitmap.js";
@@ -35,6 +35,10 @@ interface Draw {
   height: number;
   samples: number;
 }
+
+/** What the recording backend's snapshot reads back for every pixel, and that as ARGB. */
+const SNAPSHOT_RGBA = [0x11, 0x22, 0x33, 0xff];
+const SNAPSHOT_ARGB = 0xff112233;
 
 class RecordingBackend implements Backend {
   samples = 1;
@@ -107,7 +111,13 @@ class RecordingBackend implements Backend {
     samples: number,
   ): Uint8Array {
     this.record("snapshot", commands, scene, rows, geometries, target, width, height, samples);
-    return new Uint8Array(width * height * 4);
+    // Opaque RGBA of its own, for the test to find in the store.
+    const bytes = new Uint8Array(width * height * 4);
+    for (let i = 0; i < bytes.length; i += 4) {
+      bytes.set(SNAPSHOT_RGBA, i);
+    }
+
+    return bytes;
   }
 
   drawIntoTexture(
@@ -269,9 +279,25 @@ test("a Shape drawn into a BitmapData is walked and planned, its commands handed
   assert.deepEqual([Math.min(...xs), Math.max(...xs)], [1, 11]);
   assert.deepEqual([Math.min(...ys), Math.max(...ys)], [1, 11]);
 
-  // Nothing drawn, nothing read: the store is as it was, and the backend's textures untouched.
+  // What the snapshot read back is composited into the store over the drawn rectangle, (1, 2)
+  // to (13, 14), and nowhere else; no texture was read back.
   assert.ok(!backend.calls.includes("readTexture"));
-  assert.ok(store.pixels.every((p) => p === 0));
+  const pixels = store.pixels;
+  let inside = 0;
+  let outside = 0;
+  for (let y = 0; y < 20; y++) {
+    for (let x = 0; x < 20; x++) {
+      const p = pixels[y * 20 + x];
+      if (x >= 1 && x < 13 && y >= 2 && y < 14) {
+        inside += p === SNAPSHOT_ARGB ? 1 : 0;
+      } else {
+        outside += p === 0 ? 1 : 0;
+      }
+    }
+  }
+
+  assert.equal(inside, 12 * 12);
+  assert.equal(outside, 20 * 20 - 12 * 12);
   v.destroy();
 });
 

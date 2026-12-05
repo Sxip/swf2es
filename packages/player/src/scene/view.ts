@@ -96,9 +96,10 @@ export interface RenderViewOptions {
   canvas?: HTMLCanvasElement;
   /**
    * What draws the view's commands, in place of WebGL 2 on a canvas: a
-   * view given one has no canvas, so that `canvas`, `gl` and `bindPointer`
-   * throw, and `canvas` and `preserveDrawingBuffer` are not read. The view
-   * destroys it with itself.
+   * view given a backend that is not WebGL's has no canvas, so that
+   * `canvas`, `gl` and `bindPointer` throw. Given any backend, the view reads
+   * neither `canvas` nor `preserveDrawingBuffer`, and destroys the backend
+   * with itself.
    */
   backend?: Backend;
   /** The stage's colour, 0xRRGGBB, and whether the canvas is left clear instead. */
@@ -398,20 +399,29 @@ export class RenderView implements Drawer {
         stencil: true,
       });
     this.webgl = this.backend instanceof WebGLBackend ? this.backend : null;
-    this.samples = options.samples ?? 1;
-    this.checked = options.checked ?? RenderView.checkSpans;
+    // A backend made here and left behind would keep its listeners on the canvas and its context.
+    try {
+      this.samples = options.samples ?? 1;
+      this.checked = options.checked ?? RenderView.checkSpans;
 
-    this.lineCache = new LineCache(this.geometries, this.tessellator);
-    this.counts = this.lineCache.counts;
-    this.parts = new Parts(this.geometries, this.tessellator, this.lineCache);
-    this.textItems = new TextItems(this.geometries, this.textures, this.parts);
-    this.advancedTexts = new AdvancedTexts(this.geometries);
-    this.masks = new Masks(this.geometries, this.parts);
-    this.filterLayers = new FilterLayers(this.geometries, this.textures, this.keeps, this.paints);
-    this.planes = new Planes(this.geometries);
+      this.lineCache = new LineCache(this.geometries, this.tessellator);
+      this.counts = this.lineCache.counts;
+      this.parts = new Parts(this.geometries, this.tessellator, this.lineCache);
+      this.textItems = new TextItems(this.geometries, this.textures, this.parts);
+      this.advancedTexts = new AdvancedTexts(this.geometries);
+      this.masks = new Masks(this.geometries, this.parts);
+      this.filterLayers = new FilterLayers(this.geometries, this.textures, this.keeps, this.paints);
+      this.planes = new Planes(this.geometries);
 
-    this.backend.onRestore(this.restored);
-    this.resize(this.width, this.height, this.resolution);
+      this.backend.onRestore(this.restored);
+      this.resize(this.width, this.height, this.resolution);
+    } catch (e) {
+      if (!options.backend) {
+        this.backend.destroy();
+      }
+
+      throw e;
+    }
   }
 
   /** The canvas the view draws on, which a host shows; a view given another backend has none. */

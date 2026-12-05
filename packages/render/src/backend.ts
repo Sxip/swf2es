@@ -73,9 +73,10 @@ export interface Backend {
    */
   restore(geometries: Geometries): void;
   /**
-   * `listener` called each time what it draws on comes back after it was
+   * `listener` called whenever what it draws on comes back after it was
    * lost (a WebGL context restored), for what holds the backend to drop
-   * what named the old one and call `restore`.
+   * what named the old one and call `restore`. One listener is kept: a
+   * second call replaces the first.
    */
   onRestore(listener: () => void): void;
   /** A stage's frame drawn: what the geometries added and removed first, then the commands. */

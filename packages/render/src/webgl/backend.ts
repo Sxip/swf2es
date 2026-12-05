@@ -174,6 +174,7 @@ export class WebGLBackend implements Backend {
 
     const backend = new WebGLBackend(gl);
     backend.owned = !canvas;
+
     return backend;
   }
 
@@ -221,6 +222,7 @@ export class WebGLBackend implements Backend {
 
     // None of a context made lost, till it is restored.
     this.limit = (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number | null) ?? 0;
+
     const canvas: EventTarget = gl.canvas;
     canvas.addEventListener("webglcontextlost", this.contextLost);
     canvas.addEventListener("webglcontextrestored", this.contextRestored);
@@ -236,6 +238,7 @@ export class WebGLBackend implements Backend {
     this.restoredListener?.();
   };
 
+  /** `listener` told when the context is restored, in place of any told before. */
   onRestore(listener: () => void): void {
     this.restoredListener = listener;
   }
@@ -1211,6 +1214,7 @@ export class WebGLBackend implements Backend {
     canvas.removeEventListener("webglcontextlost", this.contextLost);
     canvas.removeEventListener("webglcontextrestored", this.contextRestored);
     this.restoredListener = null;
+
     this.draws.destroy();
     this.atlas.destroy();
     this.compositor.destroy();
