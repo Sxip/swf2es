@@ -1670,7 +1670,7 @@ export class WebGLContext3D implements Context3D {
    * one that now filters between mip levels or is anisotropic has it linked again to read
    * them so, once, and it stays so whatever their state comes to.
    */
-  private deriveSamplers(state: ProgramState): void {
+  private relinkForSamplerStates(state: ProgramState): void {
     let mask = 0;
     for (let i = 0; i < state.samplers.length; i++) {
       const slot = state.samplers[i].source.index;
@@ -1679,6 +1679,7 @@ export class WebGLContext3D implements Context3D {
         mask |= 1 << slot;
       }
     }
+
     if (!mask) {
       return;
     }
@@ -1784,7 +1785,7 @@ export class WebGLContext3D implements Context3D {
       throw new TextureBindingError("unused");
     }
     if (state.level) {
-      this.deriveSamplers(state);
+      this.relinkForSamplerStates(state);
     }
 
     for (let i = 0; i < state.samplers.length; i++) {
