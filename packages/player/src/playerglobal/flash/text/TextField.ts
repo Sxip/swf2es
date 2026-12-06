@@ -251,7 +251,10 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
     set tabStops(v: Value) {
       const values = ((v as AsObject | null)?.$a as Value[] | undefined) ?? null;
       formatOf(this).tabStops =
-        values === null ? null : values.map((n) => rounded(s.rt.toNumber(n)));
+        values?.map((n) => {
+          const stop = rounded(s.rt.toNumber(n));
+          return stop >= -0x80000000 && stop <= 0x7fffffff ? stop : -0x80000000;
+        }) ?? null;
     }
     // An unknown display is null, as adl leaves it.
     get display(): Value {

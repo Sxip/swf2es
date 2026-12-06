@@ -66,6 +66,22 @@ package
 			show("ab 20 kern", field("ab", 20, {kerning: true}));
 			show("ab 13", field("ab", 13));
 			show("abc 10.5", field("abc", 10.5));
+			for each (var spacing:Number in [-15, -30])
+			{
+				trace("tab after negative spacing", spacing, field("a a\tb", 12, {letterSpacing: spacing}).getCharBoundaries(3));
+			}
+			show("default tabs", field("a\ta\t\ta", 12, {leftMargin: 5}));
+			show("custom tabs", field("a\t\t\ta", 12, {tabStops: [30, 10, 40]}));
+			var overflow:TextFormat = new TextFormat("Probe", 12);
+			overflow.tabStops = [2147483650, 30];
+			trace("out-of-range tab stop", overflow.tabStops, field2("\ta", overflow).getCharBoundaries(0));
+			show("large tab stops", field("\ta", 12, {tabStops: [107374182, 214748365, 30]}));
+			show("word with a tab", field("a a\tb", 12, {width: 31, wordWrap: true, tabStops: [10, 20]}));
+			show("wide tab", field("\t b", 12, {width: 12, wordWrap: true, tabStops: [10]}));
+			show("wrapped tabs", field("aa\tab\ta", 12, {width: 40, wordWrap: true, tabStops: [25, 45]}));
+			var sizedTab:TextField = field("a\ta\ta", 12);
+			sizedTab.setTextFormat(new TextFormat(null, 24), 1, 2);
+			show("larger tab", sizedTab);
 			show("trailing", field("ab  ", 20));
 			show("empty", field("", 20));
 			show("missing z", field("azb", 20));

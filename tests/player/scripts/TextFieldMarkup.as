@@ -47,6 +47,14 @@ package
 				t.setTextFormat(fmt, t.length - 4, t.length - 1);
 				t.x = aa == "normal" ? 0 : 80;
 				addChild(t);
+
+				t = field();
+				t.antiAliasType = aa;
+				t.text = " \t ";
+				t.setTextFormat(fmt);
+				t.x = aa == "normal" ? 0 : 80;
+				t.y = 75;
+				addChild(t);
 			}
 			for each (var scale:Number in [0.5, 1, 2])
 			{

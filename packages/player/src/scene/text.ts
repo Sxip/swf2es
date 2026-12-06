@@ -248,6 +248,8 @@ export function fieldItems(o: TextObject, omitted: TextOmissions): TextItem[] {
             color: 0xff000000 | c.format.color,
           });
         }
+      } else if (o.model.text.charCodeAt(c.index) === 9 && !o.displayAsPassword) {
+        flush();
       } else if (run.length > 0 && run[0].format !== c.format) {
         flush();
         run.push(c);

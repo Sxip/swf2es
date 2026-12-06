@@ -75,7 +75,7 @@ interface Measure {
   font: Font | null;
   glyph: Glyph | null;
   advance: number;
-  /** How far it moves the pen, in twips: its advance, or for advanced text the same untruncated. */
+  /** The pen advance in twips (untruncated for advanced text), or a tab's grid interval. */
   pen: number;
   /** Whether it starts a run of another font, size, style or spacing, where the pen is truncated. */
   run: boolean;
@@ -183,6 +183,41 @@ function measure(field: LayoutField, code: number, format: CharFormat, previous:
   };
 }
 
+/** In an unsorted list Flash takes the first stop past the pen. Only record highs can be reached. */
+function tabStops(format: CharFormat): number[] {
+  const stops: number[] = [];
+  const margin = Math.trunc(format.leftMargin * TWIPS) + GUTTER;
+  for (const value of format.tabStops) {
+    // Flash stores the absolute stop as signed 32-bit twips.
+    const stop = (margin + value * TWIPS) | 0;
+    if (Number.isFinite(value) && (stops.length === 0 || stop > stops[stops.length - 1])) {
+      stops.push(stop);
+    }
+  }
+
+  return stops;
+}
+
+/** The next tab in field twips, before centering or right alignment. */
+function nextTab(x: number, step: number, stops: number[] | null): number {
+  if (stops === null) {
+    return step > 0 ? Math.trunc((x + step) / step) * step : x;
+  }
+
+  let lo = 0;
+  let hi = stops.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (stops[mid] <= x) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+
+  return stops[lo] ?? x;
+}
+
 /**
  * The field's text in lines: broken at each newline, and with word wrap
  * before a word that does not fit without its trailing spaces (one that
@@ -200,10 +235,26 @@ export function layoutText(field: LayoutField): TextLayout {
     end = newline ? end : text.length;
     const format = formats[start] ?? field.defaultFormat;
     const measures: Measure[] = [];
+    let stops: number[] | null = null;
     for (let i = start; i < end; i++) {
       const glyphs = measures[i - start - 1];
       const previous = i > start && glyphs?.shown ? text.charCodeAt(i - 1) : -1;
-      const m = measure(field, text.charCodeAt(i), formats[i], previous);
+      const code = text.charCodeAt(i);
+      const m = measure(field, code, formats[i], previous);
+      if (code === 9) {
+        m.glyph = null;
+        if (format.tabStops.length > 0) {
+          stops ??= tabStops(format);
+        } else if (field.embedFonts) {
+          // Four half-heights, each truncated to twips before multiplying.
+          m.pen = 4 * Math.trunc((m.ascent + m.descent) / 2);
+        } else {
+          const f = formats[i];
+          const metrics = deviceMetrics(f.font, sizeOf(f), f.bold, f.italic);
+          m.pen = 4 * Math.round(metrics.averageWidth) * TWIPS;
+        }
+      }
+
       m.run = i > start && newRun(formats[i - 1], formats[i]);
       measures.push(m);
     }
@@ -222,11 +273,22 @@ export function layoutText(field: LayoutField): TextLayout {
     const firstRoom = room - Math.max(0, indent);
     const margin = Math.trunc((format.leftMargin + format.blockIndent) * TWIPS);
     const breaks: [number, number][] = [];
+    const left = GUTTER + bullet + margin;
+    const firstLeft = GUTTER + bullet + Math.max(0, margin + indent);
     let from = 0;
     while (from < measures.length || breaks.length === 0) {
       let to = measures.length;
       if (field.wordWrap) {
-        to = wrap(text, start, measures, from, breaks.length === 0 ? firstRoom : room);
+        const first = breaks.length === 0;
+        to = wrap(
+          text,
+          start,
+          measures,
+          from,
+          first ? firstRoom : room,
+          first ? firstLeft : left,
+          stops,
+        );
       }
 
       breaks.push([from, to]);
@@ -237,6 +299,7 @@ export function layoutText(field: LayoutField): TextLayout {
     }
 
     for (const [k, [a, b]] of breaks.entries()) {
+      const origin = k === 0 ? firstLeft : left;
       const chars: LaidChar[] = [];
       let x = 0;
       let pen = 0;
@@ -247,7 +310,8 @@ export function layoutText(field: LayoutField): TextLayout {
         // A run of another size starts where the last one's text landed, as
         // adl lays advanced text out: 10, 13 and 17 pixels in one line.
         const at = m.run ? x : pen;
-        pen = at + m.pen;
+        const tab = text.charCodeAt(start + i) === 9;
+        pen = tab ? nextTab(origin + x, m.pen, stops) - origin : at + m.pen;
         // A pen a negative spacing took left of 0 lands at 0, not -0.
         const next = Math.trunc(pen) || 0;
         chars.push({
@@ -258,7 +322,7 @@ export function layoutText(field: LayoutField): TextLayout {
           kern: m.kern,
           font: m.font,
           glyph: m.glyph,
-          shown: m.shown,
+          shown: tab ? next > x : m.shown,
           format: formats[start + i],
         });
         x = next;
@@ -286,7 +350,6 @@ export function layoutText(field: LayoutField): TextLayout {
         });
       }
 
-      const left = GUTTER + bullet + (k === 0 ? Math.max(0, margin + indent) : margin);
       const lineRoom = k === 0 ? firstRoom : room;
       const space = lineRoom - x;
       // Justified, a wrapped line but the paragraph's last has its inner
@@ -302,7 +365,7 @@ export function layoutText(field: LayoutField): TextLayout {
           : format.align === "right"
             ? space - 1
             : 0;
-      const lineX = left + Math.max(0, align);
+      const lineX = origin + Math.max(0, align);
       for (const c of chars) {
         c.x += lineX;
         c.at += lineX;
@@ -397,6 +460,8 @@ function wrap(
   measures: Measure[],
   from: number,
   room: number,
+  origin: number,
+  stops: number[] | null,
 ): number {
   let width = 0;
   let i = from;
@@ -405,10 +470,32 @@ function wrap(
     // longer than many lines is not measured again for each of them.
     let wordEnd = i;
     let wordWidth = width;
+    let fitOffset = 0;
     while (wordEnd < measures.length && text[start + wordEnd] !== " ") {
       const m = measures[wordEnd];
-      wordWidth = (m.run ? Math.trunc(wordWidth) : wordWidth) + m.pen;
-      if (Math.trunc(wordWidth) > room) {
+      if (text.charCodeAt(start + wordEnd) === 9) {
+        const at = Math.trunc(wordWidth);
+        wordWidth = nextTab(origin + at, m.pen, stops) - origin;
+        if (i !== from) {
+          // Flash measures a word from its own start to decide if it fits,
+          // then places its tabs relative to the line when laying it out.
+          const local = at + fitOffset - width;
+          fitOffset = width + nextTab(origin + local, m.pen, stops) - origin - wordWidth;
+        }
+      } else {
+        wordWidth = (m.run ? Math.trunc(wordWidth) : wordWidth) + m.pen;
+      }
+
+      if (Math.trunc(wordWidth + fitOffset) > room) {
+        // A tab wider than an empty line still takes its trailing spaces with it.
+        if (wordEnd === from && text.charCodeAt(start + from) === 9) {
+          do {
+            wordEnd++;
+          } while (text[start + wordEnd] === " ");
+
+          return wordEnd;
+        }
+
         // On a line of its own, it breaks before the character that runs past, one at least.
         return i > from ? i : Math.max(wordEnd, from + 1);
       }

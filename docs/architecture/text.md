@@ -120,9 +120,18 @@ is as tall as its tallest run's ascent and descent, each truncated to twips, plu
 the font's); its width counts its trailing spaces. Lines break at a
 newline, and with `wordWrap` before a word that does not fit without
 its trailing space (one ending at the room's edge fits), or between
-characters for a word longer than the line. A line starts 2 pixels in,
-the gutter, then the margin, block indent and, on a paragraph's first
-line, its indent, and a bullet's 36 pixels; a negative indent, a hanging
+characters for a word longer than the line. When wrapping words containing
+tabs, Flash can choose different line breaks.
+
+A tab advances to the first explicit stop past the pen, relative to the
+paragraph's left margin. After the last stop it takes no room. Default
+stops form a grid from the field's edge, four average character widths
+apart. For embedded fonts Flash averages the tab's ascent and descent and
+truncates the result to twips. For device fonts the browser estimates the
+average from the host font's character advances.
+
+A line starts 2 pixels in, the gutter, then the margin, block indent and,
+on a paragraph's first line, its indent, and a bullet's 36 pixels; a negative indent, a hanging
 one, takes the first line left as far as the gutter but gives it no
 more room (`text-indent`); centred, it is placed in the room left,
 right-aligned one twip further left, and justified, a wrapped line but
@@ -136,7 +145,7 @@ next one, which swf2es's does not. Character bounds are culled above
 the visible lines and past the line after the last one shown whole. Fields
 created by SWF 13 or later measure y from the first visible line. The x
 coordinate ignores horizontal scrolling. For a timeline field, adl offsets
-the bounds two pixels from its origin. Tab stops are still to come.
+the bounds two pixels from its origin.
 `autoSize` makes the field the text's size and 4 pixels, keeping its
 left, centre or right edge; an input field's a little more, 250/1024 of
 its default size, so that a caret at its text's end needs no scroll
