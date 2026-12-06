@@ -164,14 +164,17 @@ function drawLargeBuffers(): void {
     c.setProgram(program);
     c.setConstants("fragment", 0, [1, 0, 0, 1], 1);
     const indices = c.createBuffer(3, 0);
-    indices.upload([0, 1, 2], 0, 3);
+    // The last vertex starts the second upload when packing four-word attributes.
+    const last = 4096;
+    indices.upload([0, 1, last], 0, 3);
 
-    const wide = c.createBuffer(3, 65);
+    const wide = c.createBuffer(last + 1, 65);
     const vertices = new Float32Array(3 * 65);
     vertices.set([-1, -1, 0, 1], 5);
     vertices.set([1, -1, 0, 1], 70);
     vertices.set([0, 1, 0, 1], 135);
-    wide.upload(vertices, 0, 3);
+    wide.upload(vertices, 0, 2);
+    wide.upload(vertices.subarray(130), last, 1);
     c.setVertex(0, wide, 5, "float4");
     const draw = (pixel: string) => {
       c.clear(0, 0, 0, 1);
@@ -179,9 +182,9 @@ function drawLargeBuffers(): void {
       check(color(c.read(), 16, 16, 32) === pixel, "large buffer draw changed the center pixel");
     };
     draw("ffff0000");
-    wide.uploadBytes(new Uint8Array(65 * 4), 0, 2, 1);
+    wide.uploadBytes(new Uint8Array(65 * 4), 0, last, 1);
     draw("ff000000");
-    wide.upload(vertices.subarray(130), 2, 1);
+    wide.upload(vertices.subarray(130), last, 1);
     draw("ffff0000");
 
     const high = c.createBuffer(65536, 4);

@@ -13,7 +13,7 @@ export class WideVertices {
   ) {
     this.words = new Uint32Array(count * stride);
     this.bytes = new Uint8Array(this.words.buffer);
-    this.scratch = new Uint32Array(Math.min(count, 1024) * 4);
+    this.scratch = new Uint32Array(Math.min(count, 4096) * 4);
   }
 
   pack(gl: WebGL2RenderingContext, slot: number, offset: number, width: number): number {
@@ -26,9 +26,18 @@ export class WideVertices {
       const n = Math.min(batch, count - first);
       let src = first * this.stride + offset;
       let dest = 0;
-      for (let i = 0; i < n; i++, src += this.stride) {
-        for (let j = 0; j < width; j++) {
-          this.scratch[dest++] = this.words[src + j];
+      if (width === 4) {
+        for (let i = 0; i < n; i++, src += this.stride, dest += 4) {
+          this.scratch[dest] = this.words[src];
+          this.scratch[dest + 1] = this.words[src + 1];
+          this.scratch[dest + 2] = this.words[src + 2];
+          this.scratch[dest + 3] = this.words[src + 3];
+        }
+      } else {
+        for (let i = 0; i < n; i++, src += this.stride) {
+          for (let j = 0; j < width; j++) {
+            this.scratch[dest++] = this.words[src + j];
+          }
         }
       }
 
