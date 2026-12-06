@@ -400,7 +400,8 @@ export class Symbols {
       ) {
         if (symbol.character.type === "text") {
           // A new linked TextField has its symbol's bounds, but not its timeline's initial text.
-          return new TextObject(symbol.character, false, symbol.library);
+          const creator = this.s.code.codeLibrary() ?? library;
+          return new TextObject(symbol.character, false, symbol.library, creator.version);
         }
 
         const display = displayFor(symbol.character, symbol.library);

@@ -21,8 +21,12 @@ function loadedFont(compile: Compile): Uint8Array {
         descent: 200,
         glyphs: [{ char: "A", advance: 500, boxes: [[0, -500, 400, 0]] }],
       }),
+      w.editText(2, "", 2000, 480, 0, { multiline: true, font: 1, useOutlines: true }),
       w.doAbc(compile("LoadedFontInner"), "LoadedFontInner"),
-      w.symbolClass([[0, "LoadedFontInner"]]),
+      w.symbolClass([
+        [0, "LoadedFontInner"],
+        [2, "LinkedField"],
+      ]),
       w.showFrame(),
       w.end(),
     ],

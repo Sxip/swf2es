@@ -27,3 +27,12 @@ package
 		}
 	}
 }
+
+package
+{
+	import flash.text.TextField;
+
+	public class LinkedField extends TextField
+	{
+	}
+}
