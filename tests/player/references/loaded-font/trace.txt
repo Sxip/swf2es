@@ -1,1 +1,2 @@
 loaded font width true
+loaded bounds 2

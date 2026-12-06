@@ -139,12 +139,17 @@ export class TextObject extends DisplayObject {
   /** Under a sheet, its HTML styled again, as a change to the sheet asks. */
   restyle: (() => void) | null = null;
 
+  /** The version of the SWF that made the field, even after reparenting. */
+  readonly swfVersion: number;
+
   constructor(
     readonly definition: TextCharacter | null,
     initialText = true,
     library: Library | null = null,
   ) {
     super();
+    this.swfVersion = library?.version ?? 0;
+    this.fonts = library?.fonts ?? null;
     this.model.changed = this.textChanged;
     this.character = definition;
     const edit = definition?.definition;
