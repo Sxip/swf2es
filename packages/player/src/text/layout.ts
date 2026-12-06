@@ -558,21 +558,22 @@ function textWidth(lines: Line[]): number {
 /**
  * The lines' heights, leading and all, but for the last one's leading
  * where there are two lines or more, as adl counts them; an empty field
- * counts nothing, and the empty line a final newline leaves counts only
+ * counts one line only for input, and the empty line a final newline leaves counts only
  * in an input field, where the caret can stand on it.
  */
 function textHeight(text: string, lines: Line[], input: boolean): number {
-  if (text.length === 0) {
+  if (text.length === 0 && !input) {
     return 0;
   }
 
-  const counted = text.endsWith("\r") && !input ? lines.slice(0, -1) : lines;
+  const count = lines.length - (text.endsWith("\r") && !input ? 1 : 0);
   let height = 0;
-  for (const line of counted) {
+  for (let i = 0; i < count; i++) {
+    const line = lines[i];
     height += line.ascent + line.descent + line.leading;
   }
 
-  return counted.length > 1 ? height - counted[counted.length - 1].leading : height;
+  return count > 1 ? height - lines[count - 1].leading : height;
 }
 
 /** The line a character is on: the last one starting at or before it. */
