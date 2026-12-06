@@ -124,12 +124,12 @@ function setText(field: TextObject, text: string): void {
  * a field not HTML as its text. The HTML it has already changes nothing.
  */
 export function setHtmlText(field: TextObject, html: string): void {
-  if (html === htmlTextOf(field)) {
+  if (!isHtml(field)) {
+    setText(field, html);
     return;
   }
 
-  if (!isHtml(field)) {
-    setText(field, html);
+  if (html === htmlTextOf(field)) {
     return;
   }
 
