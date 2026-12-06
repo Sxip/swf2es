@@ -97,6 +97,8 @@ function normalize(text: string): string {
 }
 
 export class TextModel {
+  constructor(private readonly swfVersion = 13) {}
+
   text = "";
   /** Each character's format; runs share one object. */
   formats: CharFormat[] = [];
@@ -437,8 +439,7 @@ export class TextModel {
           }
 
           if (attributes.size) {
-            const size = attributes.size;
-            f.size = /^[+-]/.test(size) ? f.size + Number(size) : Number(size);
+            f.size = htmlSize(attributes.size, f.size, this.swfVersion);
           }
 
           if (attributes.color) {
@@ -529,6 +530,42 @@ function fontAttributes(format: CharFormat, current: CharFormat | null): string 
   }
 
   return out.join(" ");
+}
+
+/** A leading sign makes the size relative only when it starts the attribute. */
+function htmlSize(value: string, inherited: number, version: number): number {
+  let i = 0;
+  let c = value.charCodeAt(i);
+  while (c === 32 || c === 9 || c === 10 || c === 13) {
+    c = value.charCodeAt(++i);
+  }
+
+  const signed = c === 43 || c === 45;
+  const relative = signed && i === 0;
+  const negative = c === 45;
+  if (signed) {
+    i++;
+  }
+
+  const first = i;
+  let size = 0;
+  for (; i < value.length; i++) {
+    const digit = value.charCodeAt(i) - 48;
+    if (digit < 0 || digit > 9) {
+      break;
+    }
+
+    size = (size * 10 + digit) | 0;
+  }
+
+  if (i === first) {
+    return inherited;
+  }
+
+  // Flash wraps the size in signed 32-bit twips before applying the pixel limits.
+  const pixels = (relative ? inherited : 0) + (negative ? -size : size);
+  const whole = Math.max(1, Math.trunc(((pixels * 20) | 0) / 20));
+  return version < 13 ? Math.min(127, whole) : whole;
 }
 
 /** Flash reads a signed hexadecimal prefix after #, keeping its low 24 bits. */
