@@ -335,6 +335,8 @@ export class BitmapStore {
   gpu: GpuCopy | null = null;
   /** Whether the GPU's copy was written last, so the CPU's is behind until read. */
   private gpuNewer = false;
+  /** The next bitmap mip level, made on demand and released with the first change. */
+  private smaller: BitmapStore | null = null;
   /** Counts each change, so a texture of the store knows to upload again. */
   version = 0;
   /**
@@ -1097,8 +1099,41 @@ export class BitmapStore {
     this.changed();
   }
 
+  /** Halve both even dimensions, flooring the average of each four premultiplied samples as Flash does. */
+  halfSize(): BitmapStore {
+    if (this.smaller) {
+      return this.smaller;
+    }
+
+    const width = this.width / 2;
+    const height = this.height / 2;
+    const from = this.drawable;
+    const pixels = new Uint32Array(width * height);
+    for (let y = 0; y < height; y++) {
+      let i = y * 2 * this.width;
+      const end = (y + 1) * width;
+      for (let j = y * width; j < end; j++, i += 2) {
+        const a = from[i];
+        const b = from[i + 1];
+        const c = from[i + this.width];
+        const d = from[i + this.width + 1];
+        const rb = (a & 0xff00ff) + (b & 0xff00ff) + (c & 0xff00ff) + (d & 0xff00ff);
+        const ag =
+          ((a >>> 8) & 0xff00ff) +
+          ((b >>> 8) & 0xff00ff) +
+          ((c >>> 8) & 0xff00ff) +
+          ((d >>> 8) & 0xff00ff);
+        pixels[j] = ((rb >>> 2) & 0xff00ff) | (((ag >>> 2) & 0xff00ff) << 8);
+      }
+    }
+
+    this.smaller = new BitmapStore(width, height, this.transparent, 0, pixels);
+    return this.smaller;
+  }
+
   /** A change: counted, and told to each Bitmap showing the store. */
   changed(): void {
+    this.smaller = null;
     this.version++;
     for (const ref of this.views) {
       const view = ref.deref();

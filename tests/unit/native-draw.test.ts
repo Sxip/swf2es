@@ -128,6 +128,29 @@ test("the kernel draws what a draw a pixel at a time draws, every pixel", () => 
   assert.ok(kernel.drawn - before > 400 && skipped + kernel.drawn - before === 600);
 });
 
+test("smoothed minification draws the bilinear interior natively and composites every edge once", (t) => {
+  const kernel = drawKernel();
+  assert.ok(kernel);
+  const r = random(1337);
+  const source = store(r, 85, 67, true);
+  const m = { a: 0.75, b: 0, c: 0, d: 0.875, tx: 1.25, ty: 2.5 };
+
+  for (const clip of [null, { x: 8, y: 8, width: 40, height: 30 }]) {
+    const into = store(r, 74, 66, true);
+    const expected = copy(into);
+    const before: number = kernel.drawn;
+    drawBitmap(into, source, m, null, "normal", clip, true, true, null, 15);
+    assert.equal(kernel.drawn, before + 1);
+
+    const js = t.mock.method(kernel, "draw", () => "refused" as const);
+    drawBitmap(expected, source, m, null, "normal", clip, true, true, null, 15);
+    js.mock.restore();
+    assert.deepEqual(into.pixels, expected.pixels);
+    assert.equal(into.version, 1);
+    assert.equal(expected.version, 1);
+  }
+});
+
 test("wide source rows behind a small clip stay in JS only where copying costs more", () => {
   const kernel = drawKernel();
   assert.ok(kernel);
