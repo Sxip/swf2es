@@ -367,6 +367,41 @@ export class TextObject extends DisplayObject {
     }
   }
 
+  /** The link under a field-local point, inside the visible part of a laid-out character. */
+  linkAt(x: number, y: number): string {
+    const lines = this.layout.lines;
+    const first = Math.min(this.scrollV - 1, lines.length - 1);
+    const px = x - this.left;
+    const py = y - this.top;
+    const gutter = GUTTER / TWIPS;
+    if (
+      px < gutter ||
+      px >= this.width - gutter ||
+      py < gutter ||
+      py >= this.textClipBottom(first)
+    ) {
+      return "";
+    }
+
+    const last = first + shownLines(this, first);
+    const tx = (px + this.scrollH) * TWIPS;
+    const ty = py * TWIPS + lines[first].y - GUTTER;
+    for (let i = first; i < last; i++) {
+      const line = lines[i];
+      if (ty >= line.y && ty < line.y + line.ascent + line.descent) {
+        for (const c of line.chars) {
+          if (c.shown && c.x <= tx && tx < c.x + c.advance) {
+            return c.format.url;
+          }
+        }
+
+        break;
+      }
+    }
+
+    return "";
+  }
+
   /** The text, \r between its lines. */
   get text(): string {
     return this.model.text;

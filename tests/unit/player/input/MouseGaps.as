@@ -6,6 +6,7 @@ package
 	import flash.display.Sprite;
 	import flash.events.Event;
 	import flash.events.MouseEvent;
+	import flash.events.TextEvent;
 	import flash.geom.Rectangle;
 	import flash.text.TextField;
 
@@ -53,6 +54,11 @@ package
 				{
 					line += " " + m.delta;
 				}
+			}
+
+			if (e is TextEvent)
+			{
+				line += " " + TextEvent(e).text + " " + e.bubbles + " " + e.cancelable;
 			}
 
 			trace(line + " @" + stage.mouseX + "," + stage.mouseY);

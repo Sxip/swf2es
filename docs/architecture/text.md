@@ -51,7 +51,7 @@ a field that had HTML when the sheet was set on it, as adl does
 (`text-natives`, the corpus's `stylesheet` and `edittext_stylesheet`).
 
 Setting a TextField's `width` or `height` resizes its field, as Flash
-does, not its scale. The renderer draws the background, the border over
+does. Each dimension write settles any pending autosize before it writes the new value. The renderer draws the background, the border over
 the pixels at both edges, then the text as its layout (below) places it,
 from the line scrolled to and no line that fits only part of the way,
 clipped inside the gutter: a character of an embedded font as its glyph's
@@ -64,8 +64,7 @@ canvas rasterizes white and its row colours. A device font
 other by its name; where the machine has no such font, a serif one, as
 Flash's default is, unless the name is a well-known sans-serif or
 monospace system font (Tahoma, Verdana, Consolas), which gets one of its
-kind. Bullets, underlines, input and selection are still
-to come.
+kind. Each underlined run draws a rule in its text colour, including under spaces.
 
 A field whose `antiAliasType` is advanced has its embedded glyphs drawn
 as Flash's Saffron draws them (`scene/advanced.ts`, `text/saffron.ts`

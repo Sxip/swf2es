@@ -102,6 +102,8 @@ export class TextModel {
   revision = 0;
   /** Told after the text or its formats change, not the default format: the field keeps its scroll within them. */
   changed: (() => void) | null = null;
+  /** A link may be present after an edit; plain text skips pointer layout entirely. */
+  mayHaveLinks = false;
   private fallback: CharFormat = { ...DEFAULT_FORMAT };
 
   /** The format of text set as a whole, and of an empty field's line. */
@@ -118,6 +120,7 @@ export class TextModel {
   setText(text: string): void {
     this.revision++;
     this.text = normalize(text);
+    this.mayHaveLinks = !!this.defaultFormat.url;
     this.formats = new Array(this.text.length).fill(this.defaultFormat);
     this.changed?.();
   }
@@ -131,6 +134,7 @@ export class TextModel {
     this.revision++;
     const inserted = normalize(text);
     const format = this.formats[begin - 1] ?? this.formats[begin] ?? this.defaultFormat;
+    this.mayHaveLinks ||= !!format.url;
     this.text = this.text.slice(0, begin) + inserted + this.text.slice(end);
     // Not splice with the formats spread: a long text would be more arguments than a call takes.
     this.formats = this.formats
@@ -176,6 +180,7 @@ export class TextModel {
   /** [begin, end) given what `change` sets, as setTextFormat does. */
   setFormat(change: PartialFormat, begin: number, end: number): void {
     this.revision++;
+    this.mayHaveLinks ||= !!change.url;
     const made = new Map<CharFormat, CharFormat>();
     for (let i = begin; i < end; i++) {
       const old = this.formats[i];
@@ -305,11 +310,13 @@ export class TextModel {
   ): void {
     this.revision++;
     let text = "";
+    let links = false;
     const formats: CharFormat[] = [];
     const stack: CharFormat[] = [this.defaultFormat];
     const top = () => stack[stack.length - 1];
     const add = (s: string, format: CharFormat) => {
       text += s;
+      links ||= !!format.url;
       for (let k = 0; k < s.length; k++) {
         formats.push(format);
       }
@@ -326,15 +333,38 @@ export class TextModel {
     const open: { name: string; block: boolean; hides: boolean }[] = [];
     let hidden = 0;
 
-    const tag = /<(\/?)([a-zA-Z]+)([^>]*)>/g;
+    const tag = /<(\/?)([^\t\n\r />]+)((?:[\t\n\r /](?:[^<>"']|"[^"<]*"|'[^'<]*')*)?)>/y;
     let at = 0;
-    for (let m = tag.exec(html); m; m = tag.exec(html)) {
-      const plain = html.slice(at, m.index);
-      if (plain && hidden === 0) {
-        add(normalize(unescapeHtml(plain)), top());
+    while (at < html.length) {
+      const start = html.indexOf("<", at);
+      const end = start < 0 ? html.length : start;
+      if (hidden === 0 && at < end) {
+        add(normalize(unescapeHtml(html.slice(at, end))), top());
       }
 
-      at = m.index + m[0].length;
+      if (start < 0) {
+        break;
+      }
+
+      if (html.startsWith("<!--", start) || html.startsWith("<![CDATA[", start)) {
+        const close = html.startsWith("<!--", start) ? "-->" : "]]>";
+        const end = html.indexOf(close, start + 4);
+        if (end < 0) {
+          break;
+        }
+
+        at = end + close.length;
+        continue;
+      }
+
+      // Flash consumes unknown elements, but stops reading at an incomplete tag.
+      tag.lastIndex = start;
+      const m = tag.exec(html);
+      if (!m) {
+        break;
+      }
+
+      at = tag.lastIndex;
       const closing = m[1] === "/";
       const name = m[2].toLowerCase();
       if (name === "br") {
@@ -459,11 +489,6 @@ export class TextModel {
       stack.push(f);
     }
 
-    const rest = html.slice(at);
-    if (rest && hidden === 0) {
-      add(normalize(unescapeHtml(rest)), top());
-    }
-
     if (trimTrailingBreak && text.endsWith("\r")) {
       text = text.slice(0, -1);
       formats.pop();
@@ -471,6 +496,7 @@ export class TextModel {
 
     this.text = text;
     this.formats = formats;
+    this.mayHaveLinks = links;
     this.changed?.();
   }
 }

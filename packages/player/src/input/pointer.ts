@@ -93,6 +93,7 @@ export class PointerInput implements Pointer {
   /** Whether the pointer has left the player, and not come back to it since. */
   private gone = false;
   private pressed: DisplayObject | null = null;
+  private pressedLink = "";
   /** What the middle and the right button were last pressed on, by button, until let go. */
   private pressedOther: (DisplayObject | null)[] = [null, null, null];
   /** Whether the middle and the right button's last press were heard, by button (see taken). */
@@ -711,11 +712,21 @@ export class PointerInput implements Pointer {
     }
   }
 
+  private linkAt(field: TextObject, p: PointerState): string {
+    if (!field.model.mayHaveLinks) {
+      return "";
+    }
+
+    const m = invert(toStage(field, this.stage));
+    return m ? field.linkAt(...apply(m, p.x, p.y)) : "";
+  }
+
   /** The left button pressed or let go over `target`: focus, a button's state, and the mouse events. */
   private button(type: "down" | "up", target: DisplayObject | null, p: PointerState): void {
     if (type === "down") {
       this.held = true;
       this.pressed = target;
+      this.pressedLink = target instanceof TextObject ? this.linkAt(target, p) : "";
       // Ruffle's rule: within half a second and two pixels of the last
       // press; and on its target, as Flash Player 32 counts a double click.
       const last = this.lastPress;
@@ -741,6 +752,32 @@ export class PointerInput implements Pointer {
       const pressed = this.pressed;
       if (pressed instanceof ButtonObject && pressed !== target && pressed.enabled) {
         pressed.releasedOutside();
+      }
+
+      const url = this.pressedLink;
+      this.pressedLink = "";
+      // Flash compares the release to the press; a drag that comes back still activates the link.
+      const down = this.lastPress;
+      if (
+        url.startsWith("event:") &&
+        target === pressed &&
+        target instanceof TextObject &&
+        target.object &&
+        !p.canceled &&
+        down &&
+        Math.abs(p.x - down.x) < 5 &&
+        Math.abs(p.y - down.y) < 5 &&
+        this.linkAt(target, p) === url
+      ) {
+        const s = this.scripting;
+        const event = s.rt.construct(
+          s.rt.classNamed("flash.events::TextEvent"),
+          "link",
+          true,
+          false,
+          url.slice(6),
+        );
+        dispatchEvent(s, target.object, event);
       }
 
       if (target) {
@@ -818,7 +855,7 @@ export class PointerInput implements Pointer {
    * same name, and otherwise the one over what the pointer is on, as Ruffle
    * chooses it: a hand over a button that uses one, or under the nearest
    * sprite in buttonMode whose useHandCursor and enabled are true; an
-   * I-beam over selectable text, whose links do not show a hand yet.
+   * I-beam over selectable text, a hand over a link.
    */
   cursor(): Cursor {
     const s = this.scripting;
@@ -846,6 +883,10 @@ export class PointerInput implements Pointer {
     }
 
     if (d instanceof TextObject) {
+      if (this.last && this.linkAt(d, this.last)) {
+        return "pointer";
+      }
+
       return d.selectable ? "text" : "default";
     }
 

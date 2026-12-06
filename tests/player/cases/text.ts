@@ -1169,6 +1169,16 @@ export const textCases: PlayerCase[] = [
     maxOutliers: 0,
   },
   {
+    name: "text-field-markup",
+    swf: (abc) => textDraw(abc, "TextFieldMarkup"),
+    script: "TextFieldMarkup",
+    frames: 1,
+    capture: [1],
+    // The fractional ends of the rules differ by one shade.
+    tolerance: 1,
+    maxOutliers: 0,
+  },
+  {
     name: "short-text-field",
     swf: (abc) => textDraw(abc, "ShortTextField"),
     script: "ShortTextField",

@@ -207,8 +207,9 @@ player's own hit test (`input/pointer.ts`'s `PointerInput`, its pick in
 `input/hit-test.ts`). It shows the cursor the player chooses, as Ruffle
 does: a hand over a button that uses one, disabled or not, or under the
 nearest sprite in `buttonMode` whose `useHandCursor` and `enabled` are
-true, and an I-beam over selectable text; a link in text shows no hand
-yet. That is `Mouse.cursor`'s `"auto"`; `"arrow"`, `"button"`, `"ibeam"`
+true. A link under the pointer shows a hand, and other selectable text shows
+an I-beam. Releasing an `event:` link dispatches a bubbling `TextEvent.LINK`
+before `mouseUp`. That is `Mouse.cursor`'s `"auto"`; `"arrow"`, `"button"`, `"ibeam"`
 and `"hand"` force CSS `default`, `pointer`, `text` and `grab` over
 the whole stage (`"hand"` is Flash's dragging hand, as Ruffle shows it),
 and any other name is ArgumentError 2008, as in Flash. `Mouse.hide()`
