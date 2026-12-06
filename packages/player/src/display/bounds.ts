@@ -54,12 +54,12 @@ export function toStage(d: DisplayObject, stage: DisplayObject | null): Matrix {
 /**
  * What `d` itself draws, in its own space: null for nothing. `lines` counts
  * the lines' widths. `reported`, what scripts are told: a MorphShape's start,
- * whatever ratio it is drawn at, as Flash reports it to getBounds, width,
- * hitTestObject and the rest (the `morph-bounds` cases).
+ * whatever its ratio, and the extent of unpainted paths. Flash includes these in
+ * getBounds, width and hitTestObject (the `morph-bounds` and `unpainted-bounds` cases).
  */
 export function ownBounds(d: DisplayObject, lines: boolean, reported = false): Rect | null {
   if (d.drawing) {
-    return d.drawing.bounds(lines);
+    return d.drawing.bounds(lines, reported);
   }
 
   if (d instanceof BitmapObject) {
