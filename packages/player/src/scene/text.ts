@@ -251,7 +251,7 @@ export function fieldItems(o: TextObject, omitted: TextOmissions): TextItem[] {
     left: o.left + GUTTER / 20,
     top: o.top + GUTTER / 20,
     width: o.width - (2 * GUTTER) / 20,
-    height: o.height - (2 * GUTTER) / 20,
+    height: o.textClipBottom(first) - GUTTER / 20,
   };
   const top = (dy + layout.lines[first].y) / 20;
   if (overruns(inner, left / 20, top, (right - left) / 20, bottom / 20 - top)) {
