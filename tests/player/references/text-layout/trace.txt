@@ -27,6 +27,8 @@ trailing w 33.1 h 19.5 lines 1 | x 2 w 33.1 h 19.5 a 15.6 d 3.9 l 0 len 4 off 0
   chars 0:(x=2, y=2, w=9.75, h=19.5) 1:(x=11.75, y=2, w=13.65, h=19.5) 2:(x=25.4, y=2, w=4.85, h=19.5) 3:(x=30.25, y=2, w=4.85, h=19.5)
 right with trailing spaces w 23.4 h 19.5 lines 1 | x 74.55 w 23.4 h 19.5 a 15.6 d 3.9 l 0 len 4 off 0
   chars 0:(x=74.55, y=2, w=9.75, h=19.5) 1:(x=84.3, y=2, w=13.65, h=19.5) 2:(x=97.95, y=2, w=4.85, h=19.5) 3:(x=102.8, y=2, w=4.85, h=19.5)
+trailing spaces before NBSP w 23.4 h 19.5 lines 1 | x 74.55 w 23.4 h 19.5 a 15.6 d 3.9 l 0 len 5 off 0
+  chars 0:(x=74.55, y=2, w=9.75, h=19.5) 1:(x=84.3, y=2, w=13.65, h=19.5) 2:(x=97.95, y=2, w=4.85, h=19.5) 3:(x=102.8, y=2, w=4.85, h=19.5) 4:null
 center before newline w 13.65 h 39 lines 2 | x 45.1 w 9.75 h 19.5 a 15.6 d 3.9 l 0 len 4 off 0 | x 43.15 w 13.65 h 19.5 a 15.6 d 3.9 l 0 len 1 off 4
   chars 0:(x=45.1, y=2, w=9.75, h=19.5) 1:(x=54.85, y=2, w=4.85, h=19.5) 2:(x=59.7, y=2, w=4.85, h=19.5) 3:null 4:(x=43.15, y=21.5, w=13.65, h=19.5)
 justified wrapped spaces w 24.35 h 39 lines 2 | x 2 w 24.35 h 19.5 a 15.6 d 3.9 l 0 len 5 off 0 | x 2 w 13.65 h 19.5 a 15.6 d 3.9 l 0 len 1 off 5

@@ -277,6 +277,9 @@ export function layoutText(field: LayoutField): TextLayout {
     const breaks: [number, number][] = [];
     const left = GUTTER + bullet + margin;
     const firstLeft = GUTTER + bullet + Math.max(0, margin + indent);
+    const trimSpaces =
+      (field.swfVersion ?? 8) >= 8 &&
+      (format.align === "center" || format.align === "right" || format.align === "justify");
     let from = 0;
     while (from < measures.length || breaks.length === 0) {
       let to = measures.length;
@@ -355,18 +358,24 @@ export function layoutText(field: LayoutField): TextLayout {
       const lineRoom = k === 0 ? firstRoom : room;
       // From SWF 8 the measured width leaves out trailing spaces and
       // uses the original advances, even where justification widens them.
-      const modernAlignment = (field.swfVersion ?? 8) >= 8;
-      if (modernAlignment && format.align !== "left") {
-        for (let i = b - 1; i >= a && text.charCodeAt(start + i) === 32; i--) {
+      if (trimSpaces) {
+        let i = b;
+        while (i > a) {
+          const code = text.charCodeAt(start + i - 1);
+          if (code !== 32 && code !== 160) {
+            break;
+          }
+
+          i--;
+        }
+
+        if (i < b) {
           x = chars[i - a].x;
         }
       }
 
       if (format.align === "justify" && !last) {
-        const justified = justify(text, chars, lineRoom);
-        if (!modernAlignment) {
-          x = justified;
-        }
+        justify(text, chars, lineRoom);
       }
 
       const space = lineRoom - x;
@@ -430,8 +439,8 @@ export function layoutText(field: LayoutField): TextLayout {
   return { lines, width: textWidth(lines), height: textHeight(text, lines, field.input) };
 }
 
-/** A justified line's characters placed: its inner spaces widened alike to fill `room`; its width. */
-function justify(text: string, chars: LaidChar[], room: number): number {
+/** Place a justified line, widening inner spaces without changing its measured width. */
+function justify(text: string, chars: LaidChar[], room: number): void {
   let end = chars.length;
   while (end > 0 && text[chars[end - 1].index] === " ") {
     end--;
@@ -461,8 +470,6 @@ function justify(text: string, chars: LaidChar[], room: number): number {
     c.at = x;
     x += c.advance;
   }
-
-  return x;
 }
 
 /** The end, exclusive, of a wrapped line from `from` with `room` twips. */

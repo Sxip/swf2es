@@ -84,6 +84,7 @@ package
 			show("larger tab", sizedTab);
 			show("trailing", field("ab  ", 20));
 			show("right with trailing spaces", field("ab  ", 20, {align: "right"}));
+			show("trailing spaces before NBSP", field("ab  \u00a0", 20, {align: "right"}));
 			show("center before newline", field("a  \rb", 20, {align: "center", multiline: true}));
 			show("justified wrapped spaces", field("a a  b", 20, {align: "justify", wordWrap: true, width: 35}));
 			show("empty", field("", 20));

@@ -119,7 +119,8 @@ The player finds a glyph by binary search of the font's code table. A line
 is as tall as its tallest run's ascent and descent, each truncated to twips, plus the format's `leading` (not
 the font's). Through SWF 7 its width counts trailing spaces. From SWF 8,
 left-aligned lines count them while centered, right-aligned and justified
-lines leave them out. Each space retains its advance and character bounds.
+lines leave them out. This includes nonbreaking spaces. Each space retains
+its advance and character bounds.
 Justifying a line widens its inner spaces without changing its measured
 width. Lines break at a
 newline, and with `wordWrap` before a word that does not fit without
