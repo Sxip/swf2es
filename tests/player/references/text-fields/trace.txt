@@ -12,6 +12,18 @@ got Times New Roman 12 0 false left 0
 textColor 3368601 3368601 3368601
 after set true 20 false <P ALIGN="LEFT"><FONT FACE="Times New Roman" SIZE="20" COLOR="#336699" LETTERSPACING="0" KERNING="0"><B>abc</B></FONT></P>
 append abcde true true true
+empty face true Courier Courier
+antialias controls 0.12345679104328156 0.12345679104328156
+antialias controls 400 200
+antialias controls -400 -200
+antialias controls NaN NaN
+font color abc 123456
+font color #g 123456
+font color #0 0
+font color #123456789abcdefa bcdefa
+font color #  -ff ffff01
+font color #0xf 0
+font color #aBq ab
 dtf Courier 10 65280 <P ALIGN="LEFT"><FONT FACE="Courier" SIZE="10" COLOR="#00FF00" LETTERSPACING="0" KERNING="0">hi</FONT></P>
 set html bold rednextpara&< 18 <P ALIGN="LEFT"><FONT FACE="Courier" SIZE="10" COLOR="#00FF00" LETTERSPACING="0" KERNING="0"><B>bo</B>ld <FONT SIZE="20" COLOR="#FF0000">red<FONT SIZE="10" COLOR="#00FF00">nextpara&amp;&lt;</FONT></FONT></FONT></P>
 multi html one|two|
