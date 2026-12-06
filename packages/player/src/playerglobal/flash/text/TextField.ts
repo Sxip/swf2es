@@ -271,7 +271,7 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
     declare $display: TextObject;
 
     get text(): string {
-      return this.$display.model.text;
+      return this.$display.model.visibleText;
     }
     set text(v: Value) {
       if (v === null || v === undefined) {
@@ -283,7 +283,7 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
       // A field not of type input selects nothing at its start for new text.
       // An input field keeps its selection, cut to the text, as Flash Player
       // does in Ruffle's avm2/selection, though adl moves it to the start too.
-      const moves = field.type !== "input" && text !== field.model.text;
+      const moves = field.type !== "input" && !field.model.samePlainText(text);
       // Under a sheet, text is read as HTML too, as adl reads it.
       if (field.styleSheet) {
         setStyledHtml(field, text);
@@ -332,11 +332,11 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
       return this.$display.model.text.length;
     }
     getRawText(): string {
-      return this.$display.model.text;
+      return this.$display.model.visibleText.replaceAll("\r", "\n");
     }
     appendText(v: Value): void {
       const model = this.$display.model;
-      model.replace(model.text.length, model.text.length, s.rt.toString(v));
+      model.replace(model.text.length, model.text.length, s.rt.toString(v), true);
       // An input field keeps its selection; another's caret follows the text.
       if (this.$display.type !== "input") {
         caretAtEnd(this.$display);
@@ -353,7 +353,7 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
       const b = Math.max(0, Math.min(model.text.length, s.rt.toInt(begin)));
       const e = Math.max(b, Math.min(model.text.length, s.rt.toInt(end)));
       const text = s.rt.toString(v);
-      model.replace(b, e, text);
+      model.replace(b, e, text, true);
       // An input field keeps its selection; another's caret follows what came
       // in. Either is scrolled to where it went in (adl).
       if (this.$display.type !== "input") {
@@ -585,7 +585,7 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
     }
     getLineText(lineIndex: Value): string {
       const line = this.$display.layout.lines[lineAt(this.$display, lineIndex)];
-      return this.$display.model.text.slice(line.start, line.end);
+      return this.$display.model.lineText(line.start, line.end);
     }
     getLineIndexOfChar(charIndex: Value): number {
       const i = s.rt.toInt(charIndex);
@@ -701,7 +701,7 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
     }
     get selectedText(): string {
       const [begin, end] = this.$display.selection;
-      return this.$display.model.text.slice(begin, end);
+      return this.$display.model.visibleText.slice(begin, end);
     }
     get caretIndex(): number {
       return this.$display.caret;
@@ -718,7 +718,7 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
       const field = this.$display;
       const [begin, end] = field.selection;
       const text = s.rt.toString(v);
-      field.model.replace(begin, end, text);
+      field.model.replace(begin, end, text, true);
       // Scrolled to where it went in, not to the caret after it (adl).
       field.select(begin + text.length, begin + text.length, begin);
       changed(this);

@@ -137,7 +137,10 @@ more room (`text-indent`); centred, it is placed in the room left,
 right-aligned one twip further left, and justified, a wrapped line but
 the paragraph's last has its inner spaces share the room. `textHeight`
 is the lines' heights, leading and all, less the last one's leading
-where there are two lines or more; a last line left empty by a newline
+where there are two lines or more. An empty input field has one line of
+height, including leading. CR and LF each occupy one layout index, even
+in a CRLF pair. A literal CR in HTML or a scripted replacement
+occupies that index but is omitted by the text getter. A last line left empty by a newline
 counts only while the field's type is input, whether a timeline placed
 it or a script made it, and a change of type lays it out again
 (`text-final-newline`). adl's `numLines` can lag a relayout until the
