@@ -6,7 +6,7 @@ import { CONTENT, scrollMoved, type TextObject } from "../../../display/display.
 import { dispatchEvent, heard } from "../../../scripting/events.js";
 import type { Scripting } from "../../../scripting.js";
 import { GUTTER, lineOf, maxScrollH, maxScrollV, shownLines, TWIPS } from "../../../text/layout.js";
-import { applied, emptyFormat, type PartialFormat } from "../../../text/text.js";
+import { applied, emptyFormat, type PartialFormat, scriptFormat } from "../../../text/text.js";
 import { embeddedFonts } from "./Font.js";
 import { useSheet } from "./StyleSheet.js";
 
@@ -95,7 +95,7 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
   /** A TextFormat object of `values`. */
   const textFormat = (values: PartialFormat): AsObject => {
     const o = s.rt.construct(s.rt.classNamed("flash.text::TextFormat")) as AsObject;
-    o.$format = { ...values, tabStops: values.tabStops ? [...values.tabStops] : null };
+    o.$format = scriptFormat(values);
     return o;
   };
   /**
@@ -267,6 +267,9 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
     }
   }
 
+  // Only oversized HTML fonts need the executing script's SWF version.
+  const legacyFontCap = () => (s.code.runningLibrary()?.version ?? s.rt.swfVersion) < 13;
+
   class TextFieldNatives {
     declare $display: TextObject;
 
@@ -324,6 +327,8 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
         s.rt.toString(v),
         this.$display.multiline,
         s.trimTrailingHtmlBreak,
+        null,
+        legacyFontCap,
       );
       htmlMoves(this.$display);
       changed(this);
@@ -820,6 +825,7 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
           changed({ $display: field });
         }
       };
+      field.restyle();
     }
   }
 
@@ -844,10 +850,16 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
     // Its private _styles, which StyleSheet's natives keep.
     const styles = ((field.styleSheet as AsObject).$styles as AsObject | null | undefined) ?? null;
     field.htmlSource = html;
-    field.model.setHtml(html, field.multiline, s.trimTrailingHtmlBreak, (selector) => {
-      const style = styles ? s.rt.getProperty(styles, s.rt.publicName(selector)) : null;
-      return style && typeof style === "object" ? formatOf(style as AsObject) : null;
-    });
+    field.model.setHtml(
+      html,
+      field.multiline,
+      s.trimTrailingHtmlBreak,
+      (selector) => {
+        const style = styles ? s.rt.getProperty(styles, s.rt.publicName(selector)) : null;
+        return style && typeof style === "object" ? formatOf(style as AsObject) : null;
+      },
+      legacyFontCap,
+    );
   };
 
   /**

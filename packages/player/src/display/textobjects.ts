@@ -71,7 +71,7 @@ export function scrollMoved(a: readonly number[], b: readonly number[]): boolean
  * as HTML if the tag says so, in the format the tag gives.
  */
 export class TextObject extends DisplayObject {
-  readonly model: TextModel;
+  readonly model = new TextModel();
   /** The embedded fonts its text may be in: its SWF's. */
   fonts: FontSet | null = null;
   private laid: { key: string; layout: TextLayout } | null = null;
@@ -148,7 +148,6 @@ export class TextObject extends DisplayObject {
   ) {
     super();
     this.fonts = library?.fonts ?? null;
-    this.model = new TextModel(swfVersion);
     this.model.changed = this.textChanged;
     this.character = definition;
     const edit = definition?.definition;
