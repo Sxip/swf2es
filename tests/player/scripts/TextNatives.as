@@ -17,6 +17,15 @@ package
 			styled();
 			runs();
 			paragraphs();
+			var field:TextField = new TextField();
+			for each (var html:String in ["a<font size='20'>b<font size='24'>c</font>d</font>e",
+					"a<font size='20'>b</font>c<font size='20'>d</font>e",
+					"<a href='x' target='a'>a</a><font size='20'>b</font><a href='x' target='b'>c</a>d",
+					"a<font size='20'>b</font><b>c</b>d", "a<font size='20'>b</font><textformat indent='4'>c</textformat>d"])
+			{
+				field.htmlText = html;
+				trace("nested fonts", field.htmlText);
+			}
 		}
 
 		private function style(o:Object):String
