@@ -230,7 +230,7 @@ export function newTextFormat(proto: Obj, format: PartialFormat): Obj {
 function textExtent(format: PartialFormat, args: Value[], version: number): Obj {
   const text = avm1.stringOf(args[0], version);
   const width = args.length > 1 && args[1] !== undefined ? avm1.toNumber(args[1], version) : null;
-  const field = new TextObject(null);
+  const field = new TextObject(null, true, null, version);
   field.width = width ?? 0;
   field.wordWrap = width !== null;
   field.autoSize = "left";

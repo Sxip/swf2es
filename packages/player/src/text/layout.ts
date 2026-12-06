@@ -56,6 +56,8 @@ export interface TextLayout {
 
 /** What a field gives its layout. */
 export interface LayoutField {
+  /** SWF 8 changed which trailing spaces count towards an aligned line. */
+  swfVersion?: number;
   text: string;
   formats: readonly CharFormat[];
   defaultFormat: CharFormat;
@@ -351,13 +353,23 @@ export function layoutText(field: LayoutField): TextLayout {
       }
 
       const lineRoom = k === 0 ? firstRoom : room;
-      const space = lineRoom - x;
-      // Justified, a wrapped line but the paragraph's last has its inner
-      // spaces share the room left, its trailing spaces out.
-      if (format.align === "justify" && !last) {
-        x = justify(text, chars, lineRoom);
+      // From SWF 8 the measured width leaves out trailing spaces and
+      // uses the original advances, even where justification widens them.
+      const modernAlignment = (field.swfVersion ?? 8) >= 8;
+      if (modernAlignment && format.align !== "left") {
+        for (let i = b - 1; i >= a && text.charCodeAt(start + i) === 32; i--) {
+          x = chars[i - a].x;
+        }
       }
 
+      if (format.align === "justify" && !last) {
+        const justified = justify(text, chars, lineRoom);
+        if (!modernAlignment) {
+          x = justified;
+        }
+      }
+
+      const space = lineRoom - x;
       // Centred in the room left; right-aligned, one twip further left, as adl places it.
       const align =
         format.align === "center"
