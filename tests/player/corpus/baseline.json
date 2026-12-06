@@ -1097,7 +1097,7 @@
   "avm2/edittext_html_font_size_swf13": {"matched":86,"lines":273,"traced":295,"error":null},
   "avm2/edittext_html_roundtrip": {"matched":10,"lines":17,"traced":17,"error":null},
   "avm2/edittext_ime_focus_lost": {"matched":0,"lines":9,"traced":8,"error":null},
-  "avm2/edittext_input_control": {"matched":6,"lines":12,"traced":14,"error":null},
+  "avm2/edittext_input_control": {"matched":12,"lines":12,"traced":12,"error":null},
   "avm2/edittext_leading": {"matched":9,"lines":9,"traced":9,"error":null},
   "avm2/edittext_letter_spacing": {"matched":15,"lines":15,"traced":15,"error":null},
   "avm2/edittext_line_methods": {"matched":171,"lines":294,"traced":276,"error":null},
