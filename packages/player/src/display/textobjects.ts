@@ -143,8 +143,11 @@ export class TextObject extends DisplayObject {
     readonly definition: TextCharacter | null,
     initialText = true,
     library: Library | null = null,
+    /** The constructing movie can differ from a linked field's symbol library. */
+    readonly swfVersion = library?.version ?? 0,
   ) {
     super();
+    this.fonts = library?.fonts ?? null;
     this.model.changed = this.textChanged;
     this.character = definition;
     const edit = definition?.definition;

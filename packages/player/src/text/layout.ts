@@ -28,7 +28,7 @@ export interface LaidChar {
   /** Its embedded font and glyph; null for a device font's character, or one the font lacks. */
   font: Font | null;
   glyph: Glyph | null;
-  /** Whether it has boundaries: not a newline, nor a character an embedded font lacks. */
+  /** Whether the font can show this character. Newlines and missing glyphs are skipped. */
   shown: boolean;
   format: CharFormat;
 }

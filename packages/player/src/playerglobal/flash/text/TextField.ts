@@ -594,10 +594,8 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
       return lineOf(field.layout, i);
     }
     /**
-     * Where a character is in the field, its text unscrolled, as adl gives it
-     * however the field is scrolled: null for one past the text, a newline,
-     * one its font lacks, or one on a line above the first shown or past the
-     * one after the last shown whole.
+     * Flash gives bounds through the line after the last one shown whole.
+     * From SWF 13 it measures y from the first visible line.
      */
     getCharBoundaries(charIndex: Value): Value {
       const i = s.rt.toInt(charIndex);
@@ -606,25 +604,28 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
         return null;
       }
 
-      const at = lineOf(field.layout, i);
-      const bottom = field.scrollV + shownLines(field, field.scrollV - 1) - 1;
-      if (at < field.scrollV - 1 || at > bottom) {
+      const layout = field.layout;
+      const at = lineOf(layout, i);
+      const first = field.scrollV - 1;
+      if (at < first || at > first + shownLines(field, first)) {
         return null;
       }
 
-      const line = field.layout.lines[at];
+      const line = layout.lines[at];
       const c = line.chars[i - line.start];
-      if (!c?.shown) {
+      // Justifying a space can give it bounds even if its embedded font lacks a space.
+      if (!c || (!c.shown && c.advance === 0)) {
         return null;
       }
 
       // A field placed from a DefineEditText tag gives them from its origin and two pixels on (adl).
       const dx = field.definition ? field.left + 2 : 0;
       const dy = field.definition ? field.top + 2 : 0;
+      const scroll = field.swfVersion >= 13 ? layout.lines[first].y - GUTTER : 0;
       return s.rt.construct(
         s.rt.classNamed("flash.geom::Rectangle"),
         c.x / TWIPS + dx,
-        line.y / TWIPS + dy,
+        (line.y - scroll) / TWIPS + dy,
         c.advance / TWIPS,
         (line.ascent + line.descent) / TWIPS,
       );

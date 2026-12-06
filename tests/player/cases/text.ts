@@ -7,6 +7,7 @@ import { as1, bare, cornerFont, type PlayerCase, probeFont, stemFont } from "./c
 
 function loadedFont(compile: Compile): Uint8Array {
   const inner = w.swf({
+    version: 13,
     width: 100,
     height: 50,
     frameRate: 24,
@@ -20,8 +21,12 @@ function loadedFont(compile: Compile): Uint8Array {
         descent: 200,
         glyphs: [{ char: "A", advance: 500, boxes: [[0, -500, 400, 0]] }],
       }),
+      w.editText(2, "", 2000, 480, 0, { multiline: true, font: 1, useOutlines: true }),
       w.doAbc(compile("LoadedFontInner"), "LoadedFontInner"),
-      w.symbolClass([[0, "LoadedFontInner"]]),
+      w.symbolClass([
+        [0, "LoadedFontInner"],
+        [2, "LinkedField"],
+      ]),
       w.showFrame(),
       w.end(),
     ],
@@ -513,6 +518,7 @@ function textInputScroll(abc: Uint8Array): Uint8Array {
 // (scripts/TextScrollHits.as): what the hit tests give for each.
 function textScrollHits(abc: Uint8Array): Uint8Array {
   return w.swf({
+    version: 12, // Last version with unscrolled character bounds.
     width: 330,
     height: 200,
     frameRate: 24,

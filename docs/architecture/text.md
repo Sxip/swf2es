@@ -113,10 +113,10 @@ layout is Flash's to the twip. adl, with fonts of rectangles built by
 the tests' SWF writer, sets the rules. A character's advance is its
 glyph's at the format's size, which is a whole number, truncated to
 twips, plus `letterSpacing`. A kerning pair, with `kerning` on, shortens
-the second character's advance. A character the font lacks takes no
-room and has no boundaries; a font's characters are found by a binary
-search of its code table. A line is as tall as its tallest run's ascent
-and descent, each truncated to twips, plus the format's `leading` (not
+the second character's advance. A character the font lacks normally takes no
+room. A missing space widened by justification has bounds across that width.
+The player finds a glyph by binary search of the font's code table. A line
+is as tall as its tallest run's ascent and descent, each truncated to twips, plus the format's `leading` (not
 the font's); its width counts its trailing spaces. Lines break at a
 newline, and with `wordWrap` before a word that does not fit without
 its trailing space (one ending at the room's edge fits), or between
@@ -132,9 +132,11 @@ where there are two lines or more; a last line left empty by a newline
 counts only while the field's type is input, whether a timeline placed
 it or a script made it, and a change of type lays it out again
 (`text-final-newline`). adl's `numLines` can lag a relayout until the
-next one, which swf2es's does not; tab stops, the boundaries adl leaves out for lines beyond the
-field's height, and those of a timeline's field, which adl gives 2
-pixels further right and down than its lines, are still to come.
+next one, which swf2es's does not. Character bounds are culled above
+the visible lines and past the line after the last one shown whole. Fields
+created by SWF 13 or later measure y from the first visible line. The x
+coordinate ignores horizontal scrolling. For a timeline field, adl offsets
+the bounds two pixels from its origin. Tab stops are still to come.
 `autoSize` makes the field the text's size and 4 pixels, keeping its
 left, centre or right edge; an input field's a little more, 250/1024 of
 its default size, so that a caret at its text's end needs no scroll
