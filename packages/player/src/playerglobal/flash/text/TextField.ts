@@ -119,12 +119,18 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
     return i;
   };
 
-  /** [begin, end) as getTextFormat and setTextFormat take them: -1 for the start or the end; RangeError 2006 past them. */
+  /** Both defaults mean the whole field. A start alone selects a single character. */
   const range = (field: TextObject, begin: Value, end: Value): [number, number] => {
     const length = field.model.text.length;
-    const b = begin === undefined || s.rt.toInt(begin) === -1 ? 0 : s.rt.toInt(begin);
-    const e = end === undefined || s.rt.toInt(end) === -1 ? length : s.rt.toInt(end);
-    if (b < 0 || e < b || e > length) {
+    const from = s.rt.toInt(begin);
+    const to = s.rt.toInt(end);
+    if (from === -1 && to === -1) {
+      return [0, length];
+    }
+
+    const b = from === -1 ? 0 : from;
+    const e = to === -1 ? b + 1 : to;
+    if (b < 0 || b >= length || e <= 0 || e < b || e > length) {
       throw s.rt.error("RangeError", 2006);
     }
 
@@ -392,7 +398,9 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
     getTextFormat(begin: Value = -1, end: Value = -1): Value {
       const field = this.$display;
       const [b, e] = range(field, begin, end);
-      return textFormat(field.model.formatOf(b, e));
+      return b === e
+        ? s.rt.construct(s.rt.classNamed("flash.text::TextFormat"))
+        : textFormat(field.model.formatOf(b, e));
     }
     setTextFormat(format: Value, begin: Value = -1, end: Value = -1): void {
       if (format === null || format === undefined) {

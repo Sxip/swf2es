@@ -78,6 +78,38 @@ package
 				probe.htmlText = "<font color='#123456'><font color='" + color + "'>x</font></font>";
 				trace("font color", color, probe.getTextFormat(0, 1).color.toString(16));
 			}
+			var ranges:TextField = new TextField();
+			for each (var contents:String in ["", "abc"])
+			{
+				ranges.text = contents;
+				for each (var bounds:Array in [[-1, -1], [0, 0], [1, 1], [0, 1], [3, 3], [-1, 0], [0, -1]])
+				{
+					try
+					{
+						trace("get range", contents.length, bounds, ranges.getTextFormat(bounds[0], bounds[1]).size);
+					}
+					catch (rangeError:RangeError)
+					{
+						trace("get range", contents.length, bounds, rangeError.errorID);
+					}
+					try
+					{
+						ranges.setTextFormat(new TextFormat("Courier", 18), bounds[0], bounds[1]);
+						trace("set range", contents.length, bounds, "ok");
+					}
+					catch (setError:RangeError)
+					{
+							trace("set range", contents.length, bounds, setError.errorID);
+					}
+				}
+			}
+			ranges.text = "abc";
+			ranges.setTextFormat(new TextFormat(null, 10), 0);
+			ranges.setTextFormat(new TextFormat(null, 20), 1);
+			ranges.setTextFormat(new TextFormat(null, 30), 2);
+			trace("single-character ranges", ranges.getTextFormat(0).size, ranges.getTextFormat(1, -1).size, ranges.getTextFormat(2).size);
+			ranges.setTextFormat(new TextFormat(null, 40), 1, -1);
+			trace("single-character replacement", ranges.getTextFormat(0).size, ranges.getTextFormat(1).size, ranges.getTextFormat(2).size);
 			trace("dtf", x.getTextFormat().font, x.getTextFormat().size, x.getTextFormat().color, x.htmlText);
 			x.htmlText = "<b>bo</b>ld <font color='#ff0000' size='20'>red</font><br>next<p>para</p>&amp;&lt;";
 			trace("set html", x.text.split("\r").join("|"), x.length, x.htmlText);
