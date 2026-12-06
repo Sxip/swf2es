@@ -76,6 +76,25 @@ test("compact HTML removes only the final line break", async () => {
   assert.equal(model.formats.length, "first\rsecond".length);
 });
 
+test("a long unterminated HTML tag ends the text at its opening bracket", async () => {
+  const { TextModel } = await import("../../../../packages/player/dist/text/text.js");
+  const model = new TextModel();
+  model.setHtml("abc<" + "9".repeat(100_000), false);
+  assert.equal(model.text, "abc");
+});
+
+test("link hit testing follows the visible line after a width change reduces the line count", () => {
+  const field = placed(w.editText(3, "", 1000, 400, 0));
+  field.wordWrap = true;
+  field.model.setHtml("<a href='event:open'>a b c d e f g h i j k l</a>", true);
+  field.scrollV = field.layout.lines.length;
+  assert.ok(field.scrollV > 1);
+  field.width = 500;
+  assert.equal(field.layout.lines.length, 1);
+  assert.equal(field.linkAt(4, 5), "event:open");
+  assert.equal(field.linkAt(400, 5), "");
+});
+
 test("a long unbroken word wraps between its characters in time that grows with it, not its square", async () => {
   const { layoutText } = await import("../../../../packages/player/dist/text/layout.js");
   const { DEFAULT_FORMAT } = await import("../../../../packages/player/dist/text/text.js");

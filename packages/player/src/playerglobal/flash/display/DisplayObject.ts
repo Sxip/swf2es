@@ -462,6 +462,7 @@ export function displayObjectNatives(s: Scripting): avm2.Natives {
       d.touch();
       // A TextField's is its field's, resized at its scale, the text as it was.
       if (d instanceof TextObject) {
+        d.settle();
         d.width = value / (Math.abs(d.scaleX) || 1);
         d.invalidate(CONTENT);
         d.deferFit();
@@ -499,6 +500,7 @@ export function displayObjectNatives(s: Scripting): avm2.Natives {
       d.touch();
       // A TextField's is its field's, resized at its scale, the text as it was.
       if (d instanceof TextObject) {
+        d.settle();
         d.height = value / (Math.abs(d.scaleY) || 1);
         d.invalidate(CONTENT);
         d.deferFit();

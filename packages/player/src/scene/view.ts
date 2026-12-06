@@ -1349,6 +1349,7 @@ export class RenderView implements Drawer {
             color,
             resolution,
             this.target.scale,
+            this.target.pixel,
           );
         } else if (!glyphsDrawn && advanced.handle) {
           glyphsDrawn = true;

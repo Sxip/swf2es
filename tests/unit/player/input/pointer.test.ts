@@ -949,6 +949,36 @@ async function gaps() {
   return { input, cmd, frame, player, pointer, scripting };
 }
 
+test("text links take the hand and dispatch their text before mouseUp, unless dragged", {
+  skip,
+}, async () => {
+  const { cmd, input, pointer } = await gaps();
+  cmd("field", "links");
+  cmd("set", "links", "htmlText", "<a href='event:hello'><u>abcdefgh</u></a> plain");
+  cmd("listen", "stage", "link");
+  for (const selectable of [true, false]) {
+    cmd("set", "links", "selectable", selectable);
+    input("move", 6, 208);
+    assert.equal(pointer.cursor(), "pointer");
+    input("down", 6, 208);
+    assert.deepEqual(input("up", 6, 208), [
+      "link links hello true false @6,208",
+      "mouseUp links null false 6,8 @6,208",
+      "click links null false 6,8 @6,208",
+    ]);
+
+    input("down", 6, 208);
+    input("move", 18, 208);
+    assert.ok(input("up", 18, 208).every((line) => !line.startsWith("link ")));
+    input("down", 6, 208);
+    input("move", 18, 208);
+    input("move", 6, 208);
+    assert.equal(input("up", 6, 208)[0], "link links hello true false @6,208");
+    input("move", 54, 208);
+    assert.equal(pointer.cursor(), selectable ? "text" : "default");
+  }
+});
+
 test("what the main root would take goes to the stage, and a disabled object's hit to its nearest enabled ancestor", {
   skip,
 }, async () => {

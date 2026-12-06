@@ -95,7 +95,7 @@ export interface GlyphItem {
 
 /** A rectangle in the text's pixels, of one colour, ARGB straight. */
 export interface RectItem {
-  kind: "rect";
+  kind: "rect" | "underline";
   x: number;
   y: number;
   width: number;
@@ -215,9 +215,25 @@ export function fieldItems(o: TextObject, omitted: TextOmissions): TextItem[] {
         run = [];
       }
     };
+    let underline: RectItem | null = null;
     for (const c of line.chars) {
       if (!c.shown) {
         continue;
+      }
+
+      if (c.format.underline && c.advance > 0) {
+        const color = (0xff000000 | c.format.color) >>> 0;
+        const x = (dx + c.x) / 20;
+        if (!underline || underline.color !== color) {
+          // A one-pixel rule halfway down the descent, including under spaces.
+          const y = baseline + line.descent / 40;
+          underline = { kind: "underline", x, y, width: 0, height: 1, color };
+          items.push(underline);
+        }
+
+        underline.width = (dx + c.x + c.advance) / 20 - underline.x;
+      } else {
+        underline = null;
       }
 
       if (c.font) {
