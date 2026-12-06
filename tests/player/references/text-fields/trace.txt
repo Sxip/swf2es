@@ -24,6 +24,14 @@ font color #123456789abcdefa bcdefa
 font color #  -ff ffff01
 font color #0xf 0
 font color #aBq ab
+HTML font size 1.9 1
+HTML font size  +3 3
+HTML font size + 3 20
+HTML font size +003x 23
+HTML font size 0x15 1
+HTML font size 128 127
+HTML font size 2147483654 6
+HTML font size 99999999999999999999999 127
 dtf Courier 10 65280 <P ALIGN="LEFT"><FONT FACE="Courier" SIZE="10" COLOR="#00FF00" LETTERSPACING="0" KERNING="0">hi</FONT></P>
 set html bold rednextpara&< 18 <P ALIGN="LEFT"><FONT FACE="Courier" SIZE="10" COLOR="#00FF00" LETTERSPACING="0" KERNING="0"><B>bo</B>ld <FONT SIZE="20" COLOR="#FF0000">red<FONT SIZE="10" COLOR="#00FF00">nextpara&amp;&lt;</FONT></FONT></FONT></P>
 multi html one|two|
