@@ -335,6 +335,9 @@ export class BitmapStore {
   gpu: GpuCopy | null = null;
   /** Whether the GPU's copy was written last, so the CPU's is behind until read. */
   private gpuNewer = false;
+  /** The next bitmap mip level, made on demand and released with the first change. */
+  private smaller: BitmapStore | null = null;
+  private mipWindow: { x: number; y: number; factor: number; bitmap: BitmapStore } | null = null;
   /** Counts each change, so a texture of the store knows to upload again. */
   version = 0;
   /**
@@ -1097,8 +1100,89 @@ export class BitmapStore {
     this.changed();
   }
 
+  /** A full level already available to a clipped draw. */
+  get cachedHalf(): BitmapStore | null {
+    return this.smaller;
+  }
+
+  halfSize(): BitmapStore {
+    if (!this.smaller) {
+      this.mipWindow = null;
+      this.smaller = this.halve(0, 0, this.width / 2, this.height / 2);
+    }
+
+    return this.smaller;
+  }
+
+  /** Larger clips benefit from the full native draw on reuse. A write resets the choice. */
+  prefersClippedMip(destinationPixels: number): boolean {
+    return destinationPixels <= 1024 || this.mipWindow === null;
+  }
+
+  /** Only the requested texels of a mip, still rounding at every halving. Keep the last
+   * window for repeated draws, releasing it with the same writes as the full levels. */
+  clippedMip(factor: number, rect: PixelRect): BitmapStore {
+    const kept = this.mipWindow;
+    const { x, y, width, height } = rect;
+    if (
+      kept?.factor === factor &&
+      kept.x === x &&
+      kept.y === y &&
+      kept.bitmap.width === width &&
+      kept.bitmap.height === height
+    ) {
+      return kept.bitmap;
+    }
+
+    const half = factor / 2;
+    let bitmap = this.halve(x * factor, y * factor, width * half, height * half);
+    while (bitmap.width > width) {
+      bitmap = bitmap.halfSize();
+    }
+
+    this.mipWindow = { x, y, factor, bitmap };
+    return bitmap;
+  }
+
+  /** Reduce the region starting at (x, y) to width × height premultiplied samples. */
+  private halve(x: number, y: number, width: number, height: number): BitmapStore {
+    const solid = this.solidPixel;
+    if (solid !== null) {
+      const bitmap = new BitmapStore(width, height, this.transparent, 0);
+      bitmap.solid = this.holdsAlpha ? (solid | 0xff000000) >>> 0 : solid;
+      return bitmap;
+    }
+
+    // Erase can leave alpha in an opaque source. For drawing, forcing alpha after the
+    // average is equivalent to making every input opaque and avoids a whole-source copy.
+    const from = this.readable;
+    const opaque = this.holdsAlpha ? 0xff000000 : 0;
+    const pixels = new Uint32Array(width * height);
+    for (let row = 0; row < height; row++) {
+      let i = (y + row * 2) * this.width + x;
+      const end = (row + 1) * width;
+      for (let j = row * width; j < end; j++, i += 2) {
+        const a = from[i];
+        const b = from[i + 1];
+        const c = from[i + this.width];
+        const d = from[i + this.width + 1];
+        const rb = (a & 0xff00ff) + (b & 0xff00ff) + (c & 0xff00ff) + (d & 0xff00ff);
+        const ag =
+          ((a >>> 8) & 0xff00ff) +
+          ((b >>> 8) & 0xff00ff) +
+          ((c >>> 8) & 0xff00ff) +
+          ((d >>> 8) & 0xff00ff);
+        pixels[j] = opaque | ((rb >>> 2) & 0xff00ff) | (((ag >>> 2) & 0xff00ff) << 8);
+      }
+    }
+
+    return new BitmapStore(width, height, this.transparent, 0, pixels);
+  }
+
   /** A change: counted, and told to each Bitmap showing the store. */
   changed(): void {
+    this.smaller = null;
+    this.mipWindow = null;
     this.version++;
     for (const ref of this.views) {
       const view = ref.deref();

@@ -271,6 +271,23 @@ export class TextObject extends DisplayObject {
     return [this.scrollV, maxScrollV(this), this.scrollX, maxScrollH(this)];
   }
 
+  /** Bottom of the text clip, in field pixels. Flash lets the first visible embedded line
+   * overhang a short field once its two gutters fit. Saffron clips three pixels below it. */
+  textClipBottom(first: number): number {
+    const gutter = GUTTER / TWIPS;
+    const bottom = this.height - gutter;
+    if (!this.embedFonts || this.height < 2 * gutter || !this.model.text) {
+      return bottom;
+    }
+
+    const lines = this.layout.lines;
+    const line = lines[Math.min(Math.max(0, first), lines.length - 1)];
+    const lineBottom = gutter + (line.ascent + line.descent) / TWIPS;
+    const extent =
+      this.antiAliasType === "advanced" ? Math.min(lineBottom, this.height + 3) : lineBottom;
+    return Math.max(bottom, extent);
+  }
+
   /** The first line shown, from 1. */
   get scrollV(): number {
     this.keepScroll();

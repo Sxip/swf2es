@@ -851,7 +851,7 @@ function textAdvancedEmptyEdges(abc: Uint8Array): Uint8Array {
 }
 
 // Text drawn in Probe (scripts/TextDraw.as).
-function textDraw(abc: Uint8Array): Uint8Array {
+function textDraw(abc: Uint8Array, script = "TextDraw"): Uint8Array {
   return w.swf({
     width: 400,
     height: 150,
@@ -861,8 +861,8 @@ function textDraw(abc: Uint8Array): Uint8Array {
       w.fileAttributes(true),
       w.backgroundColor(0xffffff),
       probeFont(1),
-      w.doAbc(abc, "TextDraw"),
-      w.symbolClass([[0, "TextDraw"]]),
+      w.doAbc(abc, script),
+      w.symbolClass([[0, script]]),
       w.showFrame(),
       w.end(),
     ],
@@ -1166,6 +1166,16 @@ export const textCases: PlayerCase[] = [
     frames: 1,
     capture: [],
     tolerance: 0,
+    maxOutliers: 0,
+  },
+  {
+    name: "short-text-field",
+    swf: (abc) => textDraw(abc, "ShortTextField"),
+    script: "ShortTextField",
+    frames: 1,
+    capture: [1],
+    // Normal glyph edges can differ by one of the four subpixel samples.
+    tolerance: 64,
     maxOutliers: 0,
   },
   {

@@ -54,12 +54,12 @@ export function toStage(d: DisplayObject, stage: DisplayObject | null): Matrix {
 /**
  * What `d` itself draws, in its own space: null for nothing. `lines` counts
  * the lines' widths. `reported`, what scripts are told: a MorphShape's start,
- * whatever ratio it is drawn at, as Flash reports it to getBounds, width,
- * hitTestObject and the rest (the `morph-bounds` cases).
+ * whatever its ratio, and the extent of unpainted paths. Flash includes these in
+ * getBounds, width and hitTestObject (the `morph-bounds` and `unpainted-bounds` cases).
  */
 export function ownBounds(d: DisplayObject, lines: boolean, reported = false): Rect | null {
   if (d.drawing) {
-    return d.drawing.bounds(lines);
+    return d.drawing.bounds(lines, reported);
   }
 
   if (d instanceof BitmapObject) {
@@ -121,7 +121,7 @@ export function ownBounds(d: DisplayObject, lines: boolean, reported = false): R
  * bounds of what is drawn; reportedBounds gives scripts theirs.
  */
 export function bounds(d: DisplayObject, lines: boolean, drawn = false): Rect | null {
-  return measure(d, lines, drawn, false);
+  return measure(d, lines, drawn, "bounds");
 }
 
 /**
@@ -130,19 +130,33 @@ export function bounds(d: DisplayObject, lines: boolean, drawn = false): Rect | 
  * setters, hit tests by bounds and hitTestObject, and pixelBounds.
  */
 export function reportedBounds(d: DisplayObject, lines: boolean): Rect | null {
-  return measure(d, lines, false, true);
+  return measure(d, lines, false, "reported");
 }
 
-function measure(d: DisplayObject, lines: boolean, drawn: boolean, reported: boolean): Rect | null {
+/** Extents for an offscreen render, including glyphs painted below a short embedded field. */
+export function paintBounds(d: DisplayObject, lines: boolean, drawn = false): Rect | null {
+  return measure(d, lines, drawn, "paint");
+}
+
+function measure(
+  d: DisplayObject,
+  lines: boolean,
+  drawn: boolean,
+  kind: "bounds" | "reported" | "paint",
+): Rect | null {
   const scroll = d.scroll;
   if (scroll) {
     return { xMin: 0, yMin: 0, xMax: scroll.xMax - scroll.xMin, yMax: scroll.yMax - scroll.yMin };
   }
 
-  let r = ownBounds(d, lines, reported);
+  let r = ownBounds(d, lines, kind === "reported");
+  if (kind === "paint" && r && d instanceof TextObject && d.embedFonts && d.model.text) {
+    r.yMax = Math.max(r.yMax, d.top + d.textClipBottom(d.scrollV - 1));
+  }
+
   if (d instanceof Container) {
     for (const child of d.children) {
-      const b = measure(child, lines, drawn, reported);
+      const b = measure(child, lines, drawn, kind);
       // A 3D child with a corner behind the eye is not drawn, and counts for nothing.
       if (b && !(child.space && behindEye(b, child.placed))) {
         r = union(r, placedRect(child, b, drawn));
@@ -285,7 +299,12 @@ export function boundsIn(
   lines: boolean,
   reported: boolean,
 ): Rect {
-  const own = measure(d, lines, false, reported) ?? { xMin: 0, yMin: 0, xMax: 0, yMax: 0 };
+  const own = (reported ? reportedBounds(d, lines) : bounds(d, lines)) ?? {
+    xMin: 0,
+    yMin: 0,
+    xMax: 0,
+    yMax: 0,
+  };
   if (!target || target === d) {
     return own;
   }
