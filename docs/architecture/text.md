@@ -118,7 +118,12 @@ the second character's advance. A character the font lacks normally takes no
 room. A missing space widened by justification has bounds across that width.
 The player finds a glyph by binary search of the font's code table. A line
 is as tall as its tallest run's ascent and descent, each truncated to twips, plus the format's `leading` (not
-the font's); its width counts its trailing spaces. Lines break at a
+the font's). Through SWF 7 its width counts trailing spaces. From SWF 8,
+left-aligned lines count them while centered, right-aligned and justified
+lines leave them out. This includes nonbreaking spaces. Each space retains
+its advance and character bounds.
+Justifying a line widens its inner spaces without changing its measured
+width. Lines break at a
 newline, and with `wordWrap` before a word that does not fit without
 its trailing space (one ending at the room's edge fits), or between
 characters for a word longer than the line. When wrapping words containing

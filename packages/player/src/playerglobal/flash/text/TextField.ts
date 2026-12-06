@@ -525,14 +525,14 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
       return this.$display.sharpness;
     }
     set sharpness(v: Value) {
-      this.$display.sharpness = s.rt.toNumber(v);
+      this.$display.sharpness = Math.fround(Math.max(-400, Math.min(400, s.rt.toNumber(v))));
       this.$display.invalidate(CONTENT);
     }
     get thickness(): number {
       return this.$display.thickness;
     }
     set thickness(v: Value) {
-      this.$display.thickness = s.rt.toNumber(v);
+      this.$display.thickness = Math.fround(Math.max(-200, Math.min(200, s.rt.toNumber(v))));
       this.$display.invalidate(CONTENT);
     }
     get mouseWheelEnabled(): boolean {

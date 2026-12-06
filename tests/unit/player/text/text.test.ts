@@ -4,6 +4,7 @@ import { test } from "node:test";
 import type { TextObject } from "../../../../packages/player/dist/display/display.js";
 import { Player } from "../../../../packages/player/dist/player.js";
 import { fieldItems, type TextOmissions } from "../../../../packages/player/dist/scene/text.js";
+import { probeFont } from "../../../player/cases/common.ts";
 import * as w from "../../../swf-writer.ts";
 
 /** What a field's drawing leaves out, as fieldItems tells it. */
@@ -50,6 +51,38 @@ test("a centred field's text is drawn where its layout centres it, past the 2 pi
   assert.equal(text.x, field.left + line.x / 20);
   // Centred in the 196 pixels past the gutters: as far from the right edge as the left.
   assert.equal(line.x / 20 - 2, 200 - 2 - (line.x + line.width) / 20);
+});
+
+test("SWF 7 and 8 measure justified text before stretching its spaces", () => {
+  for (const [version, width] of [
+    [7, 681],
+    [8, 487],
+  ]) {
+    const player = new Player(
+      w.swf({
+        version,
+        width: 100,
+        height: 100,
+        frameCount: 1,
+        tags: [
+          probeFont(1),
+          w.editText(3, "a a  b", 700, 1000, 3, {
+            font: 1,
+            fontHeight: 400,
+            useOutlines: true,
+            multiline: true,
+            wordWrap: true,
+          }),
+          w.place({ depth: 1, character: 3 }),
+          w.showFrame(),
+          w.end(),
+        ],
+      }),
+    );
+    const field = player.root.depths.get(1) as TextObject;
+    assert.equal(field.layout.lines[0].width, width);
+    assert.equal(field.layout.lines[0].chars[1].advance, 230);
+  }
 });
 
 test("a long append keeps a format for every character", async () => {

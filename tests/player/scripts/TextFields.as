@@ -60,6 +60,24 @@ package
 			var x:TextField = new TextField();
 			x.defaultTextFormat = new TextFormat("Courier", 10, 0x00FF00);
 			x.text = "hi";
+			var probe:TextField = new TextField();
+			probe.defaultTextFormat = new TextFormat("Courier");
+			var emptyFace:TextFormat = new TextFormat("");
+			probe.defaultTextFormat = emptyFace;
+			probe.text = "a";
+			probe.setTextFormat(emptyFace);
+			trace("empty face", emptyFace.font == "", probe.defaultTextFormat.font, probe.getTextFormat().font);
+			for each (var aa:Number in [0.123456789, Infinity, -Infinity, NaN])
+			{
+				probe.sharpness = aa;
+				probe.thickness = aa;
+				trace("antialias controls", probe.sharpness, probe.thickness);
+			}
+			for each (var color:String in ["abc", "#g", "#0", "#123456789abcdefa", "#  -ff", "#0xf", "#aBq"])
+			{
+				probe.htmlText = "<font color='#123456'><font color='" + color + "'>x</font></font>";
+				trace("font color", color, probe.getTextFormat(0, 1).color.toString(16));
+			}
 			trace("dtf", x.getTextFormat().font, x.getTextFormat().size, x.getTextFormat().color, x.htmlText);
 			x.htmlText = "<b>bo</b>ld <font color='#ff0000' size='20'>red</font><br>next<p>para</p>&amp;&lt;";
 			trace("set html", x.text.split("\r").join("|"), x.length, x.htmlText);

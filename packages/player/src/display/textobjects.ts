@@ -217,6 +217,7 @@ export class TextObject extends DisplayObject {
         layout: layoutText({
           // A password's characters are laid out, and drawn, as asterisks; its lines stay.
           text: this.displayAsPassword ? text.replace(/[^\r]/g, "*") : text,
+          swfVersion: this.swfVersion,
           formats: this.model.formats,
           defaultFormat: this.model.defaultFormat,
           width: this.width,

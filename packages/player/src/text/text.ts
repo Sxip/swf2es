@@ -77,6 +77,8 @@ export function applied(base: CharFormat, change: PartialFormat): CharFormat {
     }
   }
 
+  // An empty face on a TextFormat leaves the field's font in place.
+  out.font ||= base.font;
   return out;
 }
 
@@ -447,7 +449,7 @@ export class TextModel {
           }
 
           if (attributes.color) {
-            f.color = Number.parseInt(attributes.color.replace("#", ""), 16) || 0;
+            f.color = htmlColor(attributes.color, f.color);
           }
 
           if (attributes.letterspacing) {
@@ -653,6 +655,40 @@ function fontAttributes(format: CharFormat, current: CharFormat | null): string 
   }
 
   return out.join(" ");
+}
+
+/** Flash reads a signed hexadecimal prefix after #, keeping its low 24 bits. */
+function htmlColor(value: string, inherited: number): number {
+  if (value.charCodeAt(0) !== 35) {
+    return inherited;
+  }
+
+  let i = 1;
+  let c = value.charCodeAt(i);
+  while (c === 32 || (c >= 9 && c <= 13)) {
+    c = value.charCodeAt(++i);
+  }
+
+  const negative = c === 45;
+  if (negative || c === 43) {
+    i++;
+  }
+
+  const first = i;
+  let rgb = 0;
+  for (; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    const lower = code | 32;
+    if (code >= 48 && code <= 57) {
+      rgb = (rgb << 4) + code - 48;
+    } else if (lower >= 97 && lower <= 102) {
+      rgb = (rgb << 4) + lower - 87;
+    } else {
+      break;
+    }
+  }
+
+  return i === first ? inherited : (negative ? -rgb : rgb) & 0xffffff;
 }
 
 function escapeHtml(text: string): string {
