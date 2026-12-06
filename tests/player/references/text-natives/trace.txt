@@ -37,3 +37,8 @@ paragraph 4 4 4
 paragraph 7 4 4
 paragraph 8 8 1
 paragraph 9 -1 -1
+nested fonts <P ALIGN="LEFT"><FONT FACE="Times New Roman" SIZE="12" COLOR="#000000" LETTERSPACING="0" KERNING="0">a<FONT SIZE="20">b<FONT SIZE="24">c</FONT>d</FONT>e</FONT></P>
+nested fonts <P ALIGN="LEFT"><FONT FACE="Times New Roman" SIZE="12" COLOR="#000000" LETTERSPACING="0" KERNING="0">a<FONT SIZE="20">b</FONT>c<FONT SIZE="20">d</FONT>e</FONT></P>
+nested fonts <P ALIGN="LEFT"><FONT FACE="Times New Roman" SIZE="12" COLOR="#000000" LETTERSPACING="0" KERNING="0"><A HREF="x" TARGET="a">a</A><FONT SIZE="20">b<FONT SIZE="12"><A HREF="x" TARGET="b">c</A>d</FONT></FONT></FONT></P>
+nested fonts <P ALIGN="LEFT"><FONT FACE="Times New Roman" SIZE="12" COLOR="#000000" LETTERSPACING="0" KERNING="0">a<FONT SIZE="20">b<FONT SIZE="12"><B>c</B>d</FONT></FONT></FONT></P>
+nested fonts <P ALIGN="LEFT"><FONT FACE="Times New Roman" SIZE="12" COLOR="#000000" LETTERSPACING="0" KERNING="0">a<FONT SIZE="20">b</FONT>cd</FONT></P>
