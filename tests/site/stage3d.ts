@@ -215,7 +215,7 @@ export function stage3DChecks(page: Page): [string, () => Promise<void>][] {
             "[...document.querySelectorAll('.controls [role=switch]')].map(e => [e.labels[0].textContent.trim(), e.checked])",
           ),
           [
-            ["Stage3D", false],
+            ["Enable Stage3D", false],
             ["Sharp Bitmaps", false],
           ],
         );
