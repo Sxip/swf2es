@@ -137,6 +137,15 @@ export class TextItems {
   ): void {
     // Its colour as a multiplier, and that before the object's, in slots of its own: the row
     // made of them copies them.
+    if (item.kind === "highlight") {
+      // Flash paints selections in their own colour, even under a tinted parent.
+      if (color && color.aMul + color.aAdd / 255 <= 0) {
+        return;
+      }
+
+      color = null;
+    }
+
     const tint = item.color;
     const own = this.itemColor;
     own.rMul = ((tint >>> 16) & 0xff) / 255;

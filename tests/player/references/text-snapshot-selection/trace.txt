@@ -40,3 +40,9 @@ parent returned 0100 0100 "b" "b\n"
 fresh offstage 0000 0000 "" ""
 child returned 001000001 001000001 "WΣ" "W\nΣ"
 old parent 0000  "" ""
+normal cells ff55cc99 ff55cc99
+tinted child ff55cc99 ff55cc99
+tinted parent ff55cc99 ff55cc99
+zero alpha 0 0
+selected mask ffff0000 ffff0000
+cleared mask 0 0

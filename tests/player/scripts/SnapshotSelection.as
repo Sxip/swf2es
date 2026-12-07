@@ -2,6 +2,7 @@ package
 {
 	import flash.display.*;
 	import flash.events.Event;
+	import flash.geom.*;
 	import flash.text.TextSnapshot;
 	public class SnapshotSelection extends Sprite
 	{
@@ -86,6 +87,37 @@ package
 				addChild(child);
 				selected("child returned", a);
 				selected("old parent", local);
+				group.addChild(child);
+				var outer:Sprite = new Sprite();
+				addChild(outer);
+				outer.addChild(group);
+				var inside:TextSnapshot = group.textSnapshot;
+				inside.setSelected(0, 0, true);
+				inside.setSelectColor(0x55cc99);
+				var draw:BitmapData = new BitmapData(200, 120, true, 0);
+				function pixel(label:String):void
+				{
+					draw.fillRect(draw.rect, 0);
+					draw.draw(outer);
+					trace(label, draw.getPixel32(40, 30).toString(16), draw.getPixel32(40, 42).toString(16));
+				}
+				pixel("normal cells");
+				child.transform.colorTransform = new ColorTransform(1, 0, 1, 0.5);
+				pixel("tinted child");
+				group.transform.colorTransform = new ColorTransform(0, 1, 1, 0.5);
+				pixel("tinted parent");
+				group.alpha = 0;
+				pixel("zero alpha");
+				group.transform.colorTransform = new ColorTransform();
+				child.transform.colorTransform = new ColorTransform();
+				var fill:Shape = new Shape();
+				fill.graphics.beginFill(0xff0000);
+				fill.graphics.drawRect(0, 0, 200, 120);
+				group.addChild(fill);
+				fill.mask = child;
+				pixel("selected mask");
+				inside.setSelected(0, 0, false);
+				pixel("cleared mask");
 			}
 		}
 	}
