@@ -289,19 +289,20 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
 
       const field = this.$display;
       const text = s.rt.toString(v);
-      // A field not of type input selects nothing at its start for new text.
-      // An input field keeps its selection, cut to the text, as Flash Player
-      // does in Ruffle's avm2/selection, though adl moves it to the start too.
-      const moves = field.type !== "input" && !field.model.samePlainText(text);
-      // Under a sheet, text is read as HTML too, as adl reads it.
-      if (field.styleSheet) {
-        setStyledHtml(field, text);
-      } else {
-        field.model.setText(text);
+      if (!field.defaultFormatPending && field.model.samePlainText(text)) {
+        return;
       }
 
-      if (moves) {
-        field.select(0, 0, null);
+      field.defaultFormatPending = false;
+      if (field.styleSheet) {
+        setStyledHtml(field, text);
+        htmlMoves(field);
+      } else {
+        field.model.setText(text);
+        // An input field keeps its selection, as in Flash Player's avm2/selection.
+        if (field.type !== "input") {
+          field.select(0, 0, null);
+        }
       }
 
       changed(this);
@@ -317,26 +318,26 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
         throw s.rt.error("TypeError", 2007, "value");
       }
 
-      // Under a sheet, the HTML it has set again is not read again.
-      if (this.$display.styleSheet) {
-        const html = s.rt.toString(v);
-        if (html !== this.$display.htmlSource) {
-          setStyledHtml(this.$display, html);
-          htmlMoves(this.$display);
+      const field = this.$display;
+      const html = s.rt.toString(v);
+      if (field.styleSheet) {
+        if (html !== field.htmlSource) {
+          field.defaultFormatPending = false;
+          setStyledHtml(field, html);
+          htmlMoves(field);
           changed(this);
         }
 
         return;
       }
 
-      this.$display.model.setHtml(
-        s.rt.toString(v),
-        this.$display.multiline,
-        s.trimTrailingHtmlBreak,
-        null,
-        legacyFontCap,
-      );
-      htmlMoves(this.$display);
+      if (!field.defaultFormatPending && field.model.sameHtml(html)) {
+        return;
+      }
+
+      field.defaultFormatPending = false;
+      field.model.setHtml(html, field.multiline, s.trimTrailingHtmlBreak, null, legacyFontCap);
+      htmlMoves(field);
       changed(this);
     }
     get length(): number {
@@ -397,8 +398,13 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
         throw s.rt.error("TypeError", 2007, "format");
       }
 
+      if (this.$display.styleSheet) {
+        throw s.rt.error("Error", 2009);
+      }
+
       const model = this.$display.model;
       model.defaultFormat = applied(model.defaultFormat, formatOf(v as AsObject));
+      this.$display.defaultFormatPending = true;
     }
     getTextFormat(begin: Value = -1, end: Value = -1): Value {
       const field = this.$display;
@@ -819,10 +825,17 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
         return;
       }
 
-      // adl styles the HTML again on a change to the sheet only for a field
-      // that had HTML from a sheet when given this one (`edittext_stylesheet`).
+      field.defaultFormatPending = false;
+      // The first sheet reads the field's current HTML, even if it was set
+      // as plain text. Subsequent sheets also subscribe it to style changes.
       if (field.htmlSource === null) {
         field.restyle = null;
+        if (field.model.text.length) {
+          setStyledHtml(field, field.model.toHtml());
+          htmlMoves(field);
+          changed(this);
+        }
+
         return;
       }
 
@@ -834,6 +847,7 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
         }
       };
       field.restyle();
+      htmlMoves(field);
     }
   }
 

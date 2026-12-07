@@ -175,6 +175,20 @@ export class TextModel {
     return this.literalReturns === null && this.text === text;
   }
 
+  /** Only the serializer's three block openings can start this field's nonempty htmlText. */
+  sameHtml(html: string): boolean {
+    if (!this.text.length || !html.length) {
+      return !this.text.length && !html.length;
+    }
+
+    return (
+      (html.startsWith('<P ALIGN="') ||
+        html.startsWith("<LI>") ||
+        html.startsWith("<TEXTFORMAT ")) &&
+      html === this.toHtml()
+    );
+  }
+
   get visibleText(): string {
     const returns = this.literalReturns;
     if (!returns) {

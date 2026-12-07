@@ -13,6 +13,7 @@ package
 	{
 		public function TextNatives()
 		{
+			sameAssignments();
 			sheets();
 			styled();
 			runs();
@@ -37,6 +38,58 @@ package
 			trace("condensed entities", field.text, field.length, field.getTextFormat(field.length - 1).bold);
 			field.htmlText = "<li><b><br></b></li>x<font color='#113355'><br></font>";
 			trace("empty bullet", field.htmlText);
+		}
+
+		private function sameAssignments():void
+		{
+			var t:TextField = new TextField();
+			t.multiline = true;
+			t.htmlText = "<b>a</b><i>b</i>";
+			t.setSelection(1, 1);
+			t.text = "ab";
+			trace("same plain", t.getTextFormat(0, 1).bold, t.getTextFormat(1, 2).italic, t.selectionBeginIndex);
+
+			t.defaultTextFormat = new TextFormat("Assigned");
+			t.text = "ab";
+			trace("same plain after default", t.getTextFormat(0, 1).font, t.selectionBeginIndex);
+
+			t = new TextField();
+			t.multiline = true;
+			t.defaultTextFormat = new TextFormat("A", 12);
+			t.htmlText = "<p>x</p>";
+			t.replaceText(1, 2, "");
+			t.htmlText = '<P ALIGN="LEFT"><FONT FACE="A" SIZE="12" COLOR="#000000" LETTERSPACING="0" KERNING="0">x</FONT></P>';
+			trace("same literal HTML", t.length, t.selectionBeginIndex);
+
+			for each (var html:String in ["<p>x</p>", "<li>x</li>", "<textformat indent='2'><p>x</p></textformat>"])
+			{
+				t.htmlText = html;
+				t.replaceText(1, 2, "");
+				var same:String = t.htmlText;
+				t.htmlText = same;
+				trace("same HTML", t.length, t.selectionBeginIndex);
+				t.defaultTextFormat = new TextFormat();
+				t.htmlText = same;
+				trace("after default", t.length);
+			}
+			t.htmlText = "<b>x</b>y";
+			t.setSelection(0, 1);
+			t.styleSheet = new StyleSheet();
+			trace("attached sheet", t.length, t.selectionEndIndex);
+			t.htmlText = "<b>x</b>y";
+			t.setSelection(0, 1);
+			t.text = "xy";
+			trace("same styled text", t.htmlText, t.selectionBeginIndex, t.selectionEndIndex);
+			t.text = "uv";
+			trace("changed styled text", t.htmlText, t.selectionBeginIndex);
+			try
+			{
+				t.defaultTextFormat = new TextFormat();
+			}
+			catch (error:Error)
+			{
+				trace("styled default", error.errorID);
+			}
 		}
 
 		private function style(o:Object):String
