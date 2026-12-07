@@ -9,4 +9,6 @@
 99,99 "Σ" "Σ"
 detached 4 "" "abWcabÉİΣ"
 added "" "abWc"
+removed container 4 2 ""
+returned container "abWc"
 empty ""

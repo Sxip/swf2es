@@ -124,7 +124,7 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
     getText(beginIndex: number, endIndex: number, includeLineEndings = false): string {
       const text = this.$snapshotText;
       const spans = this.$snapshotSpans;
-      if (!spans.length) {
+      if (!this.$snapshotContainer || !onStage(s, this.$snapshotContainer)) {
         return "";
       }
 
