@@ -1653,6 +1653,8 @@
     "flash.text::TextSnapshot#findText",
     "flash.text::TextSnapshot#get:charCount",
     "flash.text::TextSnapshot#getText",
+    "flash.text::TextSnapshot#getTextRunInfo",
+    "flash.text::TextSnapshot#hitTestTextNearPos",
     "flash.text::TextRenderer.get:antiAliasType",
     "flash.text::TextRenderer.get:displayMode",
     "flash.text::TextRenderer.get:maxLevel",

@@ -1,3 +1,4 @@
+import type { Font } from "@swf2es/format";
 // The text display objects: a StaticText's placed glyphs, and a
 // TextField's model, rectangle, layout and selection.
 import type { avm2 } from "@swf2es/runtime";
@@ -20,6 +21,7 @@ import type { Character, Library, StaticTextCharacter, TextCharacter } from "./t
 
 /** A StaticText: DefineText's glyphs, which only a timeline places; its bounds the tag's. */
 export class StaticTextObject extends DisplayObject {
+  private recordEnds?: number[];
   private laidGlyphs: { glyphs: PlacedGlyph[]; text: string | null } | null = null;
 
   constructor(
@@ -30,11 +32,40 @@ export class StaticTextObject extends DisplayObject {
     this.character = definition;
   }
 
+  /** Ends of the placed glyphs in each authoring record, for a snapshot's indexInRun. */
+  get snapshotRecordEnds(): number[] {
+    if (this.recordEnds) {
+      return this.recordEnds;
+    }
+
+    const ends: number[] = [];
+    let count = 0;
+    let font: Font | null = null;
+    for (const record of this.definition.definition.records) {
+      if (record.font !== null) {
+        const c = this.characters.get(record.font);
+        font = c?.type === "font" ? c.font : null;
+      }
+
+      for (const entry of record.glyphs) {
+        if (font?.glyphs[entry.index]) {
+          count++;
+        }
+      }
+
+      ends.push(count);
+    }
+
+    this.recordEnds = ends;
+    return ends;
+  }
+
   /** Show another text in its place, its glyphs laid out when next asked for. */
   show(definition: StaticTextCharacter): void {
     this.definition = definition;
     this.character = definition;
     this.laidGlyphs = null;
+    this.recordEnds = undefined;
     this.invalidate(CONTENT);
   }
 

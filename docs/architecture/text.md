@@ -211,4 +211,7 @@ The snapshot builds its case-insensitive search string on the first such
 search. A snapshot of a container on stage can read inclusive character
 ranges with `getText`. A snapshot taken off stage keeps its count and
 search text but returns an empty range even after the container is added.
-Selection, run information and position hit testing remain unimplemented.
+Run information reports character cells in container coordinates. Hit
+testing checks those cells, and a positive search distance can also find
+the nearest center. Both use the text object's current transform.
+Selection remains unimplemented.

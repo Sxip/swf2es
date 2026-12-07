@@ -457,6 +457,7 @@ function staticTextProbe(abc: Uint8Array): Uint8Array {
 }
 
 function textSnapshot(abc: Uint8Array, script = "SnapshotProbe"): Uint8Array {
+  const sameName = script === "SnapshotTwins" ? "Twin" : undefined;
   const ab: [number, number][] = [
     [2, 300],
     [3, 400],
@@ -499,6 +500,10 @@ function textSnapshot(abc: Uint8Array, script = "SnapshotProbe"): Uint8Array {
       }),
       w.staticText({
         id: 3,
+        matrix:
+          script === "SnapshotGeometry"
+            ? { a: 1.5, b: 0.25, c: 0.5, d: 1.25, tx: 175, ty: -111 }
+            : undefined,
         bounds: [0, 1200, -800, 300],
         records: [
           {
@@ -515,8 +520,8 @@ function textSnapshot(abc: Uint8Array, script = "SnapshotProbe"): Uint8Array {
       w.place({ depth: 3, character: 3 }),
       w.doAbc(abc, script),
       w.symbolClass([[0, script]]),
-      w.place({ depth: 1, character: 1, matrix: { tx: 800, ty: 800 } }),
-      w.place({ depth: 2, character: 2, matrix: { tx: 800, ty: 2000 } }),
+      w.place({ depth: 1, character: 1, name: sameName, matrix: { tx: 800, ty: 800 } }),
+      w.place({ depth: 2, character: 2, name: sameName, matrix: { tx: 800, ty: 2000 } }),
       w.showFrame(),
       w.showFrame(),
       w.end(),
@@ -1147,6 +1152,24 @@ export const textCases: PlayerCase[] = [
     capture: [1, 2, 3],
     tolerance: 32,
     maxOutliers: 60,
+  },
+  {
+    name: "text-snapshot-twins",
+    swf: (abc) => textSnapshot(abc, "SnapshotTwins"),
+    script: "SnapshotTwins",
+    frames: 2,
+    capture: [],
+    tolerance: 0,
+    maxOutliers: 0,
+  },
+  {
+    name: "text-snapshot-geometry",
+    swf: (abc) => textSnapshot(abc, "SnapshotGeometry"),
+    script: "SnapshotGeometry",
+    frames: 2,
+    capture: [],
+    tolerance: 0,
+    maxOutliers: 0,
   },
   {
     name: "text-snapshot-ranges",
