@@ -300,6 +300,11 @@ body.dragging .player-app .stage {
 .player-app .playback-controls {
   margin-inline-start: auto;
   justify-content: flex-end;
+  gap: 8px;
+}
+
+.player-app .playback-controls button {
+  padding-inline: 10px;
 }
 
 @media (min-width: 70rem) {
