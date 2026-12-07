@@ -188,7 +188,8 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
           continue;
         }
 
-        const ends = (span.recordEnds ??= span.object.snapshotRecordEnds(span.definition));
+        span.recordEnds ??= span.object.snapshotRecordEnds(span.definition);
+        const ends = span.recordEnds;
         const m = glyphMatrix(span);
         let rec = 0;
         for (
