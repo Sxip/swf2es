@@ -99,7 +99,7 @@ test("word wrap follows the movie version and Flash's punctuation and space rule
         ["a a一\u00a0a", 3],
         ["a a-\u00a0\u00a0a", 6],
         ["a a-\u2011a", 4],
-        ["a aaa〔aaa", 2],
+        ["a a〔aaa", 3],
         ["a aaاa", 4],
       ] as const) {
         o.model.setText(text);
