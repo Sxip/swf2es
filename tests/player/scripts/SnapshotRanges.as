@@ -28,6 +28,16 @@ package
 			trace("removed container", attached.charCount, attached.findText(0, "W", true), JSON.stringify(attached.getText(0, 10)));
 			addChild(detached);
 			trace("returned container", JSON.stringify(attached.getText(0, 10)));
+			var oldName:String = detached.name;
+			detached.name = "renamed";
+			trace("renamed", JSON.stringify(attached.getText(0, 10)));
+			var replacement:Sprite = new Sprite();
+			replacement.name = oldName;
+			addChild(replacement);
+			trace("replaced", JSON.stringify(attached.getText(0, 10)));
+			removeChild(replacement);
+			detached.name = oldName;
+			trace("restored", JSON.stringify(attached.getText(0, 10)));
 			trace("empty", JSON.stringify(new Sprite().textSnapshot.getText(0, 0)));
 		}
 	}

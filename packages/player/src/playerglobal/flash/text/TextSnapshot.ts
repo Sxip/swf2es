@@ -2,7 +2,7 @@
 // direct static texts, including those on another line or in another text.
 import type { Matrix } from "@swf2es/format";
 import { avm2 } from "@swf2es/runtime";
-import { type Container, StaticTextObject } from "../../../display/display.js";
+import { Container, StaticTextObject } from "../../../display/display.js";
 import { concat, halfEven } from "../../../display/geometry.js";
 import type { StaticTextCharacter } from "../../../display/timeline.js";
 import type { Scripting } from "../../../scripting.js";
@@ -59,7 +59,15 @@ export function textSnapshotOf(s: Scripting, container: Container): avm2.AsObjec
   }
 
   snapshot.$snapshotSpans = spans;
-  snapshot.$snapshotContainer = spans.length ? container : null;
+  let path: string[] | null = null;
+  if (spans.length) {
+    path = [];
+    for (let o: Container | null = container; o && o !== s.stage; o = o.parent) {
+      path.push(o.name);
+    }
+  }
+
+  snapshot.$snapshotPath = path;
   snapshot.$snapshotText = text;
   return snapshot;
 }
@@ -108,11 +116,34 @@ class GlyphBox {
   }
 }
 
+/** Flash resolves the saved instance names again when the snapshot reads the display list. */
+function snapshotOwner(stage: Container | null, path: string[] | null): Container | null {
+  if (!path) {
+    return null;
+  }
+
+  let owner = stage;
+  for (let i = path.length - 1; owner && i >= 0; i--) {
+    const name = path[i];
+    let child: Container | null = null;
+    for (const candidate of owner.children) {
+      if (candidate.name === name) {
+        child = candidate instanceof Container ? candidate : null;
+        break;
+      }
+    }
+
+    owner = child;
+  }
+
+  return owner;
+}
+
 export function textSnapshotNatives(s: Scripting): avm2.Natives {
   const natives: avm2.Natives = {};
 
   class TextSnapshotNatives {
-    declare $snapshotContainer: Container | null;
+    declare $snapshotPath: string[] | null;
     declare $snapshotText: string;
     declare $snapshotSpans: SnapshotSpan[];
     declare $snapshotLower: string | undefined;
@@ -124,7 +155,7 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
     getText(beginIndex: number, endIndex: number, includeLineEndings = false): string {
       const text = this.$snapshotText;
       const spans = this.$snapshotSpans;
-      if (!this.$snapshotContainer || !onStage(s, this.$snapshotContainer)) {
+      if (!snapshotOwner(s.stage, this.$snapshotPath)) {
         return "";
       }
 
@@ -164,8 +195,8 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
 
     getTextRunInfo(beginIndex: number, endIndex: number): avm2.AsObject {
       const result: avm2.Value[] = [];
-      const owner = this.$snapshotContainer;
-      if (!owner || !onStage(s, owner)) {
+      const owner = snapshotOwner(s.stage, this.$snapshotPath);
+      if (!owner) {
         return s.rt.array(result);
       }
 
@@ -242,8 +273,8 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
     }
 
     hitTestTextNearPos(x: number, y: number, maxDistance = 0): number {
-      const owner = this.$snapshotContainer;
-      if (!owner || !onStage(s, owner)) {
+      const owner = snapshotOwner(s.stage, this.$snapshotPath);
+      if (!owner) {
         return -1;
       }
 
