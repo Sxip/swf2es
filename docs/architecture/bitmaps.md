@@ -256,14 +256,16 @@ change no version and leave the record as it is.
 
 Each frame a Bitmap on the stage shows a store with a record, the walk notes
 the screen pixels one of the store's pixels takes there (`DisplayBitmaps.shown`),
-the largest where several show it, the others then smoothed down. At the next
-frame's start, where that is more than 1.1, the record is drawn
+the largest where several show it, the others then smoothed down. At the end of that
+frame, where the scale is at least 1.1, the record is drawn
 into a texture of the renderer's own, made at that scale exactly (2.7 stays
 2.7), at most 4, within a texture and 16M texels: each draw as the stage would
 draw the art at that scale, lines, filters and text at that many units a
-pixel, hairlines a texel wide, at the draw's own 4 × 4 samples, in tiles of at
-most 4096 / samples texels a side so the samples' layer never outgrows what a
-draw at a texel a pixel takes. Filters read past what they draw: a draw of
+pixel, hairlines a texel wide, at the draw's own sampling rate. Each tile's
+sampled layer must fit the device's texture limit and a 16M-texel budget.
+Strips spanning the shorter axis replace square tiles when they save passes
+and draw at most as many padded pixels. The strip calculation includes the
+texture pool's size rounding. Filters read past what they draw. A draw of
 objects with filters draws each tile wider by their reach (half a blur's width
 a pass, a shadow's distance, those within others added) and composites only
 the tile's own texels (`drawIntoTexture`'s margin); where the reach leaves a
