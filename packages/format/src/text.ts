@@ -10,6 +10,8 @@ export interface EditText {
   bounds: Rect;
   variable: string;
   text: string;
+  hasText: boolean;
+  hasLayout: boolean;
   color: number | null;
   fontId: number | null;
   fontClass: string | null;
@@ -65,6 +67,8 @@ export function readEditText(bytes: Uint8Array, tag: Tag): EditText {
     id,
     bounds,
     variable: readString(r),
+    hasText,
+    hasLayout: (flags2 & 0x20) !== 0,
     text: hasText ? readString(r) : "",
     color,
     fontId,

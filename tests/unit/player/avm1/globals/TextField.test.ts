@@ -75,3 +75,36 @@ trace(f.length + "/" + f.text.length);`,
     ["4/3", "3/3", "3/3"],
   );
 });
+
+test("HTML assignment in SWF 7 and 8 uses the tag and scripted defaults", async () => {
+  for (const version of [7, 8]) {
+    const script = `
+      createTextField("other", 5, 0, 0, 50, 20);
+      for (var i = 0; i < 2; i++) {
+        var field = i == 0 ? t : other;
+        field.html = true;
+        var fmt = new TextFormat();
+        fmt.align = "right";
+        fmt.size = 18;
+        field.setNewTextFormat(fmt);
+        field.htmlText = "<b>x</b>";
+        trace(field.getNewTextFormat().align + " " + field.getTextFormat(0, 1).size);
+      }`;
+    assert.deepEqual(
+      await traces([script], version),
+      version === 7 ? ["left 12", "left 12"] : ["right 12", "right 18"],
+    );
+  }
+});
+
+test("equal plain text keeps a style sheet's original markup", async () => {
+  for (const version of [7, 8]) {
+    const script = `
+      t.html = true;
+      t.styleSheet = new TextField.StyleSheet();
+      t.htmlText = "<b>x</b>";
+      t.text = t.text;
+      trace(t.htmlText + " " + t.getTextFormat(0, 1).bold);`;
+    assert.deepEqual(await traces([script], version), ["<b>x</b> true"]);
+  }
+});

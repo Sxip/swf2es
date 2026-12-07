@@ -13,6 +13,11 @@ the default format; `appendText` and `replaceText` put theirs in the
 format of the character before; `getTextFormat` of a range gives null
 for what its characters differ in, and `setTextFormat` sets what a
 TextFormat sets.
+AVM1 reads authored HTML with the tag's font, size and color. The HTML
+supplies bold and italic. Before SWF 8 the default alignment resets to left.
+From SWF 8 a tag with layout restores its alignment and margins, while a
+field without layout keeps its scripted paragraph settings. An absent
+initial HTML string starts left even when the tag specifies an alignment.
 `htmlText` is written as adl writes it: a `P` for each paragraph (an
 `LI` alone for a bullet's), in a `TEXTFORMAT` for its margins, indent,
 leading or tab stops, with a `FONT` of all five font attributes and,
