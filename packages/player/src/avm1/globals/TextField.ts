@@ -106,7 +106,7 @@ function parseHtml(field: TextObject, html: string): void {
  * changes nothing, its formats included (Ruffle's set_text).
  */
 function setText(field: TextObject, text: string): void {
-  if (text === field.model.text) {
+  if (field.model.samePlainText(text)) {
     return;
   }
 
@@ -124,12 +124,12 @@ function setText(field: TextObject, text: string): void {
  * a field not HTML as its text. The HTML it has already changes nothing.
  */
 export function setHtmlText(field: TextObject, html: string): void {
-  if (html === htmlTextOf(field)) {
+  if (!isHtml(field)) {
+    setText(field, html);
     return;
   }
 
-  if (!isHtml(field)) {
-    setText(field, html);
+  if (html === htmlTextOf(field)) {
     return;
   }
 
@@ -140,7 +140,7 @@ export function setHtmlText(field: TextObject, html: string): void {
 /** The field's text as HTML, the HTML a sheet styled as it was set, where it is HTML; else its text. */
 export function htmlTextOf(field: TextObject): string {
   if (!isHtml(field)) {
-    return field.model.text;
+    return field.model.visibleText;
   }
 
   return field.htmlSource ?? field.model.toHtml();
@@ -228,7 +228,7 @@ export function textFieldClass(host: TextFieldHost): { constr: avm1.Avm1Function
     const state = stateOf(field);
     const [begin, end] = state.selected ? field.selection : [0, 0];
     state.selected = true;
-    field.model.replace(begin, end, text);
+    field.model.replace(begin, end, text, true);
     // Scrolled to where it went in, not to the caret after it (Flash Player).
     field.select(begin + text.length, begin + text.length, begin);
     changed(field);
@@ -309,7 +309,7 @@ export function textFieldClass(host: TextFieldHost): { constr: avm1.Avm1Function
       return undefined;
     }
 
-    model.replace(Math.min(from, model.text.length), Math.min(to, model.text.length), text);
+    model.replace(Math.min(from, model.text.length), Math.min(to, model.text.length), text, true);
     // Scrolled back to its start, as adl does.
     field.scrollV = 1;
     field.scrollH = 0;
@@ -440,7 +440,7 @@ export function textFieldClass(host: TextFieldHost): { constr: avm1.Avm1Function
   );
   property(
     "text",
-    (field) => field.model.text,
+    (field) => field.model.visibleText,
     (field, value, version) => {
       setText(field, avm1.stringOf(value, version));
       host.textChanged(field);

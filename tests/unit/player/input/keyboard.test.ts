@@ -283,6 +283,9 @@ test("a key without edits sends its events and moves focus; text edits with no k
   equal(first.model.text, "");
   assert.ok(keyboard.text({ keyCode: 0, charCode: 97 }));
   assert.ok(keyboard.text({ keyCode: 0, charCode: 98 }));
+  // A host can deliver DEL as a character before sending the editing command.
+  equal(keyboard.text({ keyCode: 0, charCode: 0x7f }), false);
+  equal(first.model.text, "ab");
   assert.ok(keyboard.text({ keyCode: 8, charCode: 8 }));
   equal(first.model.text, "a");
   assert.deepEqual(heard, ["down 65", "change", "change", "change"]);
