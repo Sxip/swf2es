@@ -715,7 +715,8 @@ async function listDemos(): Promise<void> {
       download.href = new URL(`demos/${demo.file}`, SITE).href;
       download.download = demo.file;
       download.textContent = "Download";
-      item.append(button, about, source, " · ", download);
+      about.append(source, " · ", download);
+      item.append(button, about);
       demoList.append(item);
     }
   } catch {
