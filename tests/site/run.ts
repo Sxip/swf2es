@@ -556,7 +556,7 @@ async function check(): Promise<void> {
             // Every control says what it does when hovered, on itself or its label.
             assert.deepEqual(
               await value<string[]>(
-                "['quality', 'scale', 'stage3d', 'reload', 'close', 'fullscreen', 'meter-toggle', 'trace-logging', 'copy-log', 'clear-log', 'report'].filter((id) => { const e = document.getElementById(id); return !(e.title || e.closest('label')?.title || '').trim(); })",
+                "['quality', 'scale', 'stage3d', 'sharp-bitmaps', 'reload', 'close', 'fullscreen', 'meter-toggle', 'trace-logging', 'copy-log', 'clear-log', 'report'].filter((id) => { const e = document.getElementById(id); return !(e.title || e.closest('label')?.title || '').trim(); })",
               ),
               [],
             );
