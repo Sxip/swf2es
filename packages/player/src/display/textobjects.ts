@@ -21,6 +21,7 @@ import type { Character, Library, StaticTextCharacter, TextCharacter } from "./t
 
 /** A StaticText: DefineText's glyphs, which only a timeline places; its bounds the tag's. */
 export class StaticTextObject extends DisplayObject {
+  private recordEnds?: number[];
   private laidGlyphs: StaticGlyphs | null = null;
 
   constructor(
@@ -32,11 +33,15 @@ export class StaticTextObject extends DisplayObject {
   }
 
   /** Ends of the placed glyphs in each authoring record, for a snapshot's indexInRun. */
-  snapshotRecordEnds(definition: StaticTextCharacter): number[] {
+  get snapshotRecordEnds(): number[] {
+    if (this.recordEnds) {
+      return this.recordEnds;
+    }
+
     const ends: number[] = [];
     let count = 0;
     let font: Font | null = null;
-    for (const record of definition.definition.records) {
+    for (const record of this.definition.definition.records) {
       if (record.font !== null) {
         const c = this.characters.get(record.font);
         font = c?.type === "font" ? c.font : null;
@@ -51,6 +56,7 @@ export class StaticTextObject extends DisplayObject {
       ends.push(count);
     }
 
+    this.recordEnds = ends;
     return ends;
   }
 
@@ -59,6 +65,7 @@ export class StaticTextObject extends DisplayObject {
     this.definition = definition;
     this.character = definition;
     this.laidGlyphs = null;
+    this.recordEnds = undefined;
     this.invalidate(CONTENT);
   }
 

@@ -306,7 +306,7 @@ export function staticItems(o: StaticTextObject, omitted: TextOmissions): TextIt
   const layout = o.glyphs;
   const bits = layout.selected;
   if (bits) {
-    for (let i = bits.indexOf(1); i >= 0; i = bits.indexOf(1, i + 1)) {
+    for (let i = bits.indexOf(1); i >= 0 && i < layout.glyphs.length; i = bits.indexOf(1, i + 1)) {
       const g = layout.glyphs[i];
       const unit = g.height / g.font.em / 20;
       const x = g.x / 20;
