@@ -98,6 +98,11 @@ export class TextObject extends DisplayObject {
    */
   private fitPending = false;
   selectable = true;
+
+  get wasStatic(): boolean {
+    return this.definition?.definition.wasStatic ?? false;
+  }
+
   maxChars = 0;
   displayAsPassword = false;
   get condenseWhite(): boolean {
