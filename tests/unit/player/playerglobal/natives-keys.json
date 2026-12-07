@@ -1652,6 +1652,7 @@
     "flash.text::TextField#get:selectedText",
     "flash.text::TextSnapshot#findText",
     "flash.text::TextSnapshot#get:charCount",
+    "flash.text::TextSnapshot#getText",
     "flash.text::TextRenderer.get:antiAliasType",
     "flash.text::TextRenderer.get:displayMode",
     "flash.text::TextRenderer.get:maxLevel",

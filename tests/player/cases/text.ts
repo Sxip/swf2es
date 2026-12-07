@@ -456,7 +456,7 @@ function staticTextProbe(abc: Uint8Array): Uint8Array {
   });
 }
 
-function textSnapshot(abc: Uint8Array): Uint8Array {
+function textSnapshot(abc: Uint8Array, script = "SnapshotProbe"): Uint8Array {
   const ab: [number, number][] = [
     [2, 300],
     [3, 400],
@@ -513,8 +513,8 @@ function textSnapshot(abc: Uint8Array): Uint8Array {
         ],
       }),
       w.place({ depth: 3, character: 3 }),
-      w.doAbc(abc, "SnapshotProbe"),
-      w.symbolClass([[0, "SnapshotProbe"]]),
+      w.doAbc(abc, script),
+      w.symbolClass([[0, script]]),
       w.place({ depth: 1, character: 1, matrix: { tx: 800, ty: 800 } }),
       w.place({ depth: 2, character: 2, matrix: { tx: 800, ty: 2000 } }),
       w.showFrame(),
@@ -1147,6 +1147,15 @@ export const textCases: PlayerCase[] = [
     capture: [1, 2, 3],
     tolerance: 32,
     maxOutliers: 60,
+  },
+  {
+    name: "text-snapshot-ranges",
+    swf: (abc) => textSnapshot(abc, "SnapshotRanges"),
+    script: "SnapshotRanges",
+    frames: 2,
+    capture: [],
+    tolerance: 0,
+    maxOutliers: 0,
   },
   {
     name: "text-snapshot",

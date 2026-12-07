@@ -208,5 +208,7 @@ AS3's `DisplayObjectContainer.textSnapshot` captures the direct static text
 children in display order. `charCount` and `findText` count glyphs across
 lines and children, and a snapshot keeps its text after a child moves.
 The snapshot builds its case-insensitive search string on the first such
-search. Range extraction, selection, run information and position hit
-testing remain unimplemented.
+search. A snapshot of a container on stage can read inclusive character
+ranges with `getText`. A snapshot taken off stage keeps its count and
+search text but returns an empty range even after the container is added.
+Selection, run information and position hit testing remain unimplemented.
