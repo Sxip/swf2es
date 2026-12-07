@@ -1421,16 +1421,42 @@ async function check(): Promise<void> {
                 );
                 const groups = "[...document.querySelectorAll('#sidebar-navigation details')]";
                 const before = await value<boolean[]>(
-                  `(() => { ${groups}.at(2).open = false; return ${groups}.map(e => e.open); })()`,
+                  `(() => {
+                    ${groups}.forEach(e => e.open = false);
+                    document.querySelector('#sidebar-navigation a[href$="/docs/from-a-cdn/"]').closest('details').open = true;
+                    return ${groups}.map(e => e.open);
+                  })()`,
                 );
                 await value("document.getElementById('sidebar-filter').focus()");
                 await send("Input.insertText", { text: " HEADLESS " });
                 const visible =
                   "[...document.querySelectorAll('#sidebar-navigation .top-level a')].filter(e => !e.closest('li').hidden)";
                 assert.deepEqual(await value(`${visible}.map(e => e.textContent.trim())`), [
-                  "Run a SWF headless in node",
+                  "Headless Node",
                 ]);
                 assert.equal(await value(`${visible}[0].closest('details').open`), true);
+                await value("document.getElementById('sidebar-filter').select()");
+                await send("Input.insertText", { text: "desktop" });
+                const desktop = await value<{ visible: number; pages: number; open: boolean }>(
+                  `(() => {
+                    const visible = ${visible};
+                    const group = visible[0].closest('details');
+                    return {
+                      visible: visible.length,
+                      pages: group.querySelectorAll('a').length,
+                      open: group.open && visible.every(a => a.closest('details') === group),
+                    };
+                  })()`,
+                );
+                assert.ok(desktop.visible > 1, "searching for a group hid its pages");
+                assert.equal(desktop.visible, desktop.pages);
+                assert.equal(desktop.open, true);
+                await value("document.getElementById('sidebar-filter').select()");
+                await send("Input.insertText", { text: "overview" });
+                assert.deepEqual(await value(`${visible}.map(e => e.textContent.trim())`), [
+                  "Overview",
+                ]);
+                assert.equal(await value(`${visible}[0].closest('details')`), null);
                 await value("document.getElementById('sidebar-filter').select()");
                 await send("Input.insertText", { text: "no-such-sidebar-page" });
                 assert.equal(
@@ -1470,6 +1496,24 @@ async function check(): Promise<void> {
             for (const page of guide) {
               assert.equal(titles.get(`${BASE}${page.id}/`), page.title, `${page.id} is missing`);
             }
+
+            const optionsOutline = await value<{ levels: string[]; linked: boolean }>(
+              `(async () => {
+                const page = new DOMParser().parseFromString(
+                  await (await fetch(${JSON.stringify(`${base}docs/the-element-and-its-options/`)})).text(), "text/html");
+                const headings = ["stage3d", "create-the-webgl2-backend", "load-the-backend-on-demand"];
+                return {
+                  levels: headings.map(id => page.getElementById(id)?.tagName),
+                  linked: headings.every(id => page.querySelector('starlight-toc a[href="#' + id + '"]')),
+                };
+              })()`,
+            );
+            assert.deepEqual(optionsOutline.levels, ["H2", "H3", "H3"]);
+            assert.equal(
+              optionsOutline.linked,
+              true,
+              "nested Stage3D sections are missing from the contents",
+            );
 
             const first = `${BASE}${guide[0].id}/`;
             for (const path of [

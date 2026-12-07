@@ -17,6 +17,11 @@ import Default from "@astrojs/starlight/components/Sidebar.astro";
   const status = document.getElementById("sidebar-filter-status") as HTMLElement;
   const links = [...navigation.querySelectorAll<HTMLAnchorElement>(".top-level a")];
   const groups = [...navigation.querySelectorAll<HTMLDetailsElement>(".top-level details")];
+  const searchText = links.map((link) => {
+    const group = link.closest("details")?.querySelector("summary")?.textContent ?? "";
+
+    return `${link.textContent ?? ""} ${group}`.toLowerCase();
+  });
   const open = new Map<HTMLDetailsElement, boolean>();
 
   input.disabled = false;
@@ -28,9 +33,9 @@ import Default from "@astrojs/starlight/components/Sidebar.astro";
       }
     }
 
-    for (const link of links) {
+    for (const [index, link] of links.entries()) {
       const item = link.closest("li") as HTMLLIElement;
-      item.hidden = !link.textContent?.toLowerCase().includes(query);
+      item.hidden = !searchText[index].includes(query);
     }
 
     for (const group of groups) {
