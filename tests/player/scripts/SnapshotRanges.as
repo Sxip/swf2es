@@ -1,0 +1,29 @@
+package
+{
+	import flash.display.*;
+	import flash.events.Event;
+	import flash.text.TextSnapshot;
+	public class SnapshotRanges extends Sprite
+	{
+		public function SnapshotRanges()
+		{
+			addEventListener(Event.ENTER_FRAME, read);
+		}
+		private function read(e:Event):void
+		{
+			removeEventListener(Event.ENTER_FRAME, read);
+			var s:TextSnapshot = textSnapshot;
+			for each (var p:Array in [[-2, -1], [0, 1], [0, 2], [0, 8], [1, 1], [2, 4], [3, 2], [8, 99], [99, 99]])
+			{
+				trace(p, JSON.stringify(s.getText(p[0], p[1])), JSON.stringify(s.getText(p[0], p[1], true)));
+			}
+			var detached:Sprite = new Sprite();
+			detached.addChild(getChildAt(0));
+			var before:TextSnapshot = detached.textSnapshot;
+			trace("detached", before.charCount, JSON.stringify(before.getText(0, 10)), JSON.stringify(s.getText(0, 10)));
+			addChild(detached);
+			trace("added", JSON.stringify(before.getText(0, 10)), JSON.stringify(detached.textSnapshot.getText(0, 10)));
+			trace("empty", JSON.stringify(new Sprite().textSnapshot.getText(0, 0)));
+		}
+	}
+}

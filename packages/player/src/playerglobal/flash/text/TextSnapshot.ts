@@ -4,8 +4,18 @@ import { avm2 } from "@swf2es/runtime";
 import { type Container, StaticTextObject } from "../../../display/display.js";
 import type { Scripting } from "../../../scripting.js";
 
+import { onStage } from "../display/DisplayObject.js";
+
+interface SnapshotSpan {
+  start: number;
+  end: number;
+  firstBreak: number;
+}
+
 export function textSnapshotOf(s: Scripting, container: Container): avm2.AsObject {
   const snapshot = s.rt.constructNative(s.rt.classNamed("flash.text::TextSnapshot"));
+  const spans: SnapshotSpan[] = [];
+  const attached = onStage(s, container);
   let text = "";
   for (const child of container.children) {
     if (!(child instanceof StaticTextObject)) {
@@ -13,16 +23,28 @@ export function textSnapshotOf(s: Scripting, container: Container): avm2.AsObjec
     }
 
     const placed = child.glyphs;
+    const start = text.length;
+    let firstBreak = -1;
     if (placed.text?.length === placed.glyphs.length) {
       text += placed.text;
     } else {
       // StaticText.text inserts line feeds at pen moves. Search indices only count glyphs.
-      for (const { glyph } of placed.glyphs) {
+      const firstY = placed.glyphs[0]?.y;
+      for (const { glyph, y } of placed.glyphs) {
+        if (firstBreak < 0 && y !== firstY) {
+          firstBreak = text.length;
+        }
+
         text += String.fromCharCode(glyph.code);
       }
     }
+
+    if (attached && text.length > start) {
+      spans.push({ start, end: text.length, firstBreak });
+    }
   }
 
+  snapshot.$snapshotSpans = spans;
   snapshot.$snapshotText = text;
   return snapshot;
 }
@@ -32,10 +54,52 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
 
   class TextSnapshotNatives {
     declare $snapshotText: string;
+    declare $snapshotSpans: SnapshotSpan[];
     declare $snapshotLower: string | undefined;
 
     get charCount(): number {
       return this.$snapshotText.length;
+    }
+
+    getText(beginIndex: number, endIndex: number, includeLineEndings = false): string {
+      const text = this.$snapshotText;
+      const spans = this.$snapshotSpans;
+      if (!spans.length) {
+        return "";
+      }
+
+      // Flash includes the end character and clamps either end to an existing glyph.
+      const begin = Math.max(0, Math.min(beginIndex, text.length - 1));
+      const end = Math.max(begin, Math.min(endIndex, text.length - 1)) + 1;
+      if (!includeLineEndings) {
+        return text.slice(begin, end);
+      }
+
+      let result = "";
+      for (const span of spans) {
+        const from = Math.max(begin, span.start);
+        const to = Math.min(end, span.end);
+        if (from >= to) {
+          continue;
+        }
+
+        // At the first pen move to another baseline, adl appends a newline
+        // if the range stops there. A range crossing it omits that text.
+        if (from < span.firstBreak && to > span.firstBreak) {
+          continue;
+        }
+
+        if (result) {
+          result += "\n";
+        }
+
+        result += text.slice(from, to);
+        if (to === span.firstBreak) {
+          result += "\n";
+        }
+      }
+
+      return result;
     }
 
     findText(beginIndex: number, textToFind: string | null, caseSensitive: boolean): number {
