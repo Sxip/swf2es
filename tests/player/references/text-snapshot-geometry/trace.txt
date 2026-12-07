@@ -55,4 +55,22 @@ matrix-hit 100,80,0 1
 matrix-hit 140,50,0 -1
 matrix-hit 162,85,0 -1
 matrix-hit 40,40,0 -1
+corner 0 -1
+corner 1 -1
+corner 2 -1
+corner 3 -1
+corner 0 -1
+corner 1 -1
+corner 2 -1
+corner 3 -1
+threshold 12.9 -1
+threshold 12.95 0
+threshold 13 0
+exact threshold 12.99 -1
+exact threshold 13 0
+singular 30,30 0
+singular 100,100 0
+singular 1000,0 2
+singular -0.05,0 -1
+singular 1000,1000 -1
 range 0 1 0
