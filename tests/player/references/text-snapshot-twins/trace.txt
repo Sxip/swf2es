@@ -3,3 +3,6 @@ shadowed 4 abWc 2 -1 1
 replaced 4 abWc 2 -1 1
 returned 4 abWc 4 1 -1
 longer replacement 2 ab 2 1 -1
+virtual glyph true W  0
+shared replacement aW a
+returns to original  
