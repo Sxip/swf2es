@@ -35,6 +35,12 @@ function virtual(id: string, value: unknown) {
 }
 
 const guidePages = readGuide(root, BASE, blob);
+const outsideBrowser = new Set([
+  "docs/compile-ahead-of-time",
+  "docs/run-a-swf-headless-in-node",
+  "docs/declarations-of-a-swfs-classes",
+  "docs/play-a-swf-on-the-desktop",
+]);
 const guide = guidePages.map(({ id }) => ({ slug: id }));
 
 /**
@@ -117,17 +123,32 @@ export default defineConfig({
       // page, which takes the whole width for its own sections and footer.
       components: {
         Header: "./astro/components/Header.astro",
+        Sidebar: "./astro/components/Sidebar.astro",
+        PageTitle: "./astro/components/PageTitle.astro",
         Hero: "./astro/components/home/Hero.astro",
         ContentPanel: "./astro/components/ContentPanel.astro",
         MarkdownContent: "./astro/components/MarkdownContent.astro",
         Footer: "./astro/components/Footer.astro",
       },
       sidebar: [
-        { label: "Player", link: "/play/" },
-        { label: "Guide", items: guide },
-        { label: "Compatibility", link: "/compatibility/" },
-        { label: "Architecture", link: `${REPOSITORY}/blob/main/docs/architecture.md` },
-        { label: "Licences", link: "/notices/" },
+        { label: "Getting started", items: guide.filter(({ slug }) => slug === "docs/install") },
+        {
+          label: "In a page",
+          items: guide.filter(({ slug }) => slug !== "docs/install" && !outsideBrowser.has(slug)),
+        },
+        {
+          label: "Outside the browser",
+          items: guide.filter(({ slug }) => outsideBrowser.has(slug)),
+        },
+        {
+          label: "Project",
+          items: [
+            { label: "Player", link: "/play/" },
+            { label: "Compatibility", link: "/compatibility/" },
+            { label: "Architecture", link: `${REPOSITORY}/blob/main/docs/architecture.md` },
+            { label: "Licences", link: "/notices/" },
+          ],
+        },
       ],
     }),
   ],
