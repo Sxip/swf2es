@@ -59,6 +59,33 @@ package
 			{
 				removeEventListener(Event.ENTER_FRAME, restore);
 				a.setSelectColor();
+				addEventListener(Event.ENTER_FRAME, move);
+			}
+			function move(e:Event):void
+			{
+				removeEventListener(Event.ENTER_FRAME, move);
+				var child:DisplayObject = getChildAt(0);
+				var group:Sprite = new Sprite();
+				addChild(group);
+				group.addChild(child);
+				selected("child moved", a);
+				var local:TextSnapshot = group.textSnapshot;
+				local.setSelected(1, 1, true);
+				a.setSelected(0, 0, true);
+				selected("new parent", local);
+				removeChild(group);
+				local.setSelected(1, 1, false);
+				selected("parent removed", local);
+				addChild(group);
+				selected("parent returned", local);
+				removeChild(group);
+				var offstage:TextSnapshot = group.textSnapshot;
+				addChild(group);
+				selected("fresh offstage", local);
+				local.setSelected(2, 2, true);
+				addChild(child);
+				selected("child returned", a);
+				selected("old parent", local);
 			}
 		}
 	}

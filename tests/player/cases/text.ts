@@ -1156,7 +1156,7 @@ export const textCases: PlayerCase[] = [
     name: "text-snapshot-selection",
     swf: (abc) => textSnapshot(abc, "SnapshotSelection"),
     script: "SnapshotSelection",
-    frames: 3,
+    frames: 4,
     capture: [2, 3],
     tolerance: 64,
     maxOutliers: 0,

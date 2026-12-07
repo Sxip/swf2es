@@ -33,3 +33,10 @@ final range 9,9 true
 final range -2,0 true
 final range 4,8 false
 final range 4,9 true
+child moved 000000001 00001 "Σ" "Σ"
+new parent 0100 0100 "b" "b\n"
+parent removed 0000  "" ""
+parent returned 0100 0100 "b" "b\n"
+fresh offstage 0000 0000 "" ""
+child returned 001000001 001000001 "WΣ" "W\nΣ"
+old parent 0000  "" ""

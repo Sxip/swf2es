@@ -47,15 +47,15 @@ export function textSnapshotOf(s: Scripting, container: Container): avm2.AsObjec
       }
     }
 
-    if (attached && text.length > start) {
-      // A new attached snapshot clears the selection seen by earlier snapshots.
-      if (placed.selected) {
-        placed.selected = undefined;
-        placed.selectedCount = 0;
-        child.invalidate(CONTENT);
-      }
+    // Even an off-stage snapshot clears the selection seen by earlier snapshots.
+    if (placed.selected) {
+      placed.selected = undefined;
+      placed.selectedCount = 0;
+      child.invalidate(CONTENT);
+    }
 
-      placed.selectColor = undefined;
+    placed.selectColor = undefined;
+    if (attached && text.length > start) {
       spans.push({
         start,
         end: text.length,
@@ -172,10 +172,15 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
     }
 
     getSelected(beginIndex: number, endIndex: number): boolean {
+      const owner = this.$snapshotContainer;
+      if (!owner || !onStage(s, owner)) {
+        return false;
+      }
+
       const begin = Math.max(0, Math.min(this.$snapshotText.length - 1, beginIndex));
       const end = Math.max(begin + 1, endIndex);
-      for (const { start, end: stop, placed } of this.$snapshotSpans) {
-        if (placed.selected && begin < stop && start < end) {
+      for (const { start, end: stop, placed, object } of this.$snapshotSpans) {
+        if (object.parent === owner && placed.selected && begin < stop && start < end) {
           const to = Math.min(end, stop) - start;
           for (let i = Math.max(0, begin - start); i < to; i++) {
             if (placed.selected[i]) {
@@ -189,13 +194,18 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
     }
 
     setSelected(beginIndex: number, endIndex: number, select: boolean): void {
+      const owner = this.$snapshotContainer;
+      if (!owner || !onStage(s, owner)) {
+        return;
+      }
+
       const begin = Math.max(0, Math.min(this.$snapshotText.length - 1, beginIndex));
       const end = Math.max(begin + 1, endIndex);
       for (const span of this.$snapshotSpans) {
         const from = Math.max(begin, span.start) - span.start;
         const to = Math.min(end, span.end) - span.start;
         const placed = span.placed;
-        if (from >= to || (!select && !placed.selected)) {
+        if (span.object.parent !== owner || from >= to || (!select && !placed.selected)) {
           continue;
         }
 
@@ -222,10 +232,15 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
     }
 
     getSelectedText(includeLineEndings = false): string {
+      const owner = this.$snapshotContainer;
+      if (!owner || !onStage(s, owner)) {
+        return "";
+      }
+
       let result = "";
       for (const span of this.$snapshotSpans) {
         const bits = span.placed.selected;
-        if (!bits) {
+        if (span.object.parent !== owner || !bits) {
           continue;
         }
 
@@ -249,9 +264,14 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
     }
 
     setSelectColor(hexColor = 0xffff00): void {
+      const owner = this.$snapshotContainer;
+      if (!owner || !onStage(s, owner)) {
+        return;
+      }
+
       const color = (0xff000000 | hexColor) >>> 0;
       for (const { placed, object } of this.$snapshotSpans) {
-        if (placed.selectColor !== color) {
+        if (object.parent === owner && placed.selectColor !== color) {
           placed.selectColor = color;
           if (placed.selected) {
             object.invalidate(CONTENT);
