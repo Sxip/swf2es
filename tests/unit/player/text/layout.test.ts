@@ -7,6 +7,7 @@ import { readFont, tags } from "../../../../packages/format/dist/index.js";
 import { TextObject } from "../../../../packages/player/dist/display/display.js";
 import { FontSet } from "../../../../packages/player/dist/text/fonts.js";
 import { stemFont } from "../../../player/cases.ts";
+import { font3 } from "../../../swf-writer.ts";
 
 function field(antiAliasType: string, gridFitType: string, size: number, text: string): TextObject {
   const bytes = stemFont(1);
@@ -64,6 +65,47 @@ test("advanced text wraps by where its characters land", () => {
     o.width = 196;
     assert.equal(o.layout.lines.length, 2, aa);
     assert.equal(o.layout.width, width, aa);
+  }
+});
+
+test("word wrap follows the movie version and Flash's punctuation and space rules", () => {
+  const fonts = new FontSet();
+  const bytes = font3({
+    id: 1,
+    name: "Equal",
+    ascent: 800,
+    descent: 200,
+    glyphs: Array.from(" a-一〔〗ぁا\u00a0\u2011", (char) => ({ char, advance: 512, boxes: [] })),
+  });
+  fonts.add(
+    readFont(bytes, { code: tags.DefineFont3, offset: 6, length: bytes.length - 6, long: true }),
+  );
+
+  for (const version of [6, 7, 8]) {
+    const o = new TextObject(null, true, null, version);
+    o.fonts = fonts;
+    o.embedFonts = o.wordWrap = true;
+    o.model.defaultFormat = { ...o.model.defaultFormat, font: "Equal", size: 10 };
+    o.width = 26;
+    o.model.setText("a aa-aaa");
+    assert.deepEqual(
+      o.layout.lines.map((l) => l.end - l.start),
+      version < 8 ? [4, 4] : [2, 3, 3],
+    );
+    if (version === 8) {
+      for (const [text, end] of [
+        ["a a-ぁ", 2],
+        ["a a-〗", 2],
+        ["a a一\u00a0a", 3],
+        ["a a-\u00a0\u00a0a", 6],
+        ["a a-\u2011a", 4],
+        ["a aaa〔aaa", 2],
+        ["a aaاa", 4],
+      ] as const) {
+        o.model.setText(text);
+        assert.equal(o.layout.lines[0].end, end, text);
+      }
+    }
   }
 });
 
