@@ -320,8 +320,7 @@ export function displayObjectNatives(s: Scripting): avm2.Natives {
     // Visible, mask and cacheAsBitmap are no touch in Flash, whatever they are set to: the
     // timeline still puts another shape or text in the object's place (`scripted-touch`).
     set visible(v: Value) {
-      this.$display.visible = !!v;
-      this.$display.invalidate(TRANSFORM);
+      this.$display.setVisible(!!v);
       if (!v) {
         this.$display.focusDrop?.(this.$display);
         s.avm1Input?.hidden(this.$display);
