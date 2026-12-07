@@ -14,7 +14,8 @@ import {
 } from "../text/layout.js";
 import { type PlacedGlyph, placeGlyphs } from "../text/static.js";
 import { type CharFormat, TextModel } from "../text/text.js";
-import { CONTENT, DisplayObject, TRANSFORM } from "./displayobject.js";
+import { CONTENT, DisplayObject } from "./displayobject.js";
+import { halfEven } from "./geometry.js";
 import type { Character, Library, StaticTextCharacter, TextCharacter } from "./timeline.js";
 
 /** A StaticText: DefineText's glyphs, which only a timeline places; its bounds the tag's. */
@@ -342,19 +343,27 @@ export class TextObject extends DisplayObject {
     const height = (layout.height + 2 * GUTTER) / 20;
     if (!this.wordWrap) {
       const room = this.type === "input" ? this.caretRoom() : 0;
-      const width = (layout.width + 2 * GUTTER + room) / 20;
-      const moved =
-        this.autoSize === "center"
-          ? (this.width - width) / 2
-          : this.autoSize === "right"
-            ? this.width - width
-            : 0;
-      if (moved !== 0) {
-        this.matrix = { ...this.matrix, tx: Math.round((this.matrix.tx + moved) * 20) / 20 };
-        this.invalidate(TRANSFORM);
+      let width = layout.width + 2 * GUTTER + room;
+
+      // Flash moves the local edges around the anchor. Its matrix stays put.
+      switch (this.autoSize) {
+        case "center": {
+          const left = Math.round(this.left * TWIPS);
+          const oldWidth = Math.round(this.width * TWIPS);
+          const center = Math.trunc((2 * left + oldWidth) / 2);
+          const half = Math.trunc(width / 2);
+          this.left = (center - half) / TWIPS;
+          width = 2 * half;
+          break;
+        }
+        case "right": {
+          const right = Math.round(this.left * TWIPS) + Math.round(this.width * TWIPS);
+          this.left = (right - width) / TWIPS;
+          break;
+        }
       }
 
-      this.width = width;
+      this.width = width / TWIPS;
     }
 
     this.height = height;
@@ -582,20 +591,22 @@ export class TextObject extends DisplayObject {
 
 const NO_OFFSET: readonly [number, number] = [0, 0];
 
-/**
- * Where a text field's x and y are from its origin, in twips: its box's
- * corner, its DefineEditText bounds' corner scaled, as Flash and Ruffle
- * read and set a field's position, in AS3 and AVM1 alike. A box authored
- * inset from its origin so moves to where a script puts it. The offset is
- * whole twips, cut toward zero as Ruffle's is, and none for a NaN scale;
- * none for any other display object.
- */
+/** The matrix's offset to a field's local top-left corner, in whole twips. */
 export function fieldOffset(d: DisplayObject): readonly [number, number] {
   // Shared: every clip's _x and _y ask, the AVM1 hot path.
   if (!(d instanceof TextObject)) {
     return NO_OFFSET;
   }
 
-  const twips = (v: number) => Math.trunc(v) || 0;
-  return [twips(d.scaleX * d.left * 20), twips(d.scaleY * d.top * 20)];
+  if (d.left === 0 && d.top === 0) {
+    return NO_OFFSET;
+  }
+
+  const m = d.matrix;
+  const x = Math.round(d.left * TWIPS);
+  const y = Math.round(d.top * TWIPS);
+  return [
+    halfEven(Math.fround(Math.fround(m.a * x) + Math.fround(m.c * y))) || 0,
+    halfEven(Math.fround(Math.fround(m.b * x) + Math.fround(m.d * y))) || 0,
+  ];
 }

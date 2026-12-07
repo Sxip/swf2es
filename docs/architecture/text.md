@@ -159,7 +159,10 @@ created by SWF 13 or later measure y from the first visible line. The x
 coordinate ignores horizontal scrolling. For a timeline field, adl offsets
 the bounds two pixels from its origin.
 `autoSize` makes the field the text's size and 4 pixels, keeping its
-left, centre or right edge. An unwrapped input field reserves room for
+left edge, centre or right edge fixed in local coordinates. The placement matrix
+keeps its origin, and the reported position follows the transformed top-left
+corner. A centred field fits an equal number of twips on either side.
+An unwrapped input field reserves room for
 its caret. With an embedded font this is a quarter of its default
 ascent and descent combined, each truncated to twips first. An empty
 final italic line gets an additional allowance based on its height. Device fonts

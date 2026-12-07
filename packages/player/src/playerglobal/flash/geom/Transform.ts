@@ -6,7 +6,7 @@
 import type { Matrix as Linear } from "@swf2es/format";
 import { avm2 } from "@swf2es/runtime";
 import { bounds, boundsIn, toStage } from "../../../display/bounds.js";
-import { type DisplayObject, ShapeObject, TRANSFORM } from "../../../display/display.js";
+import { type DisplayObject, ShapeObject, TextObject, TRANSFORM } from "../../../display/display.js";
 import { apply, concat, type Rect } from "../../../display/geometry.js";
 import {
   determinant3D,
@@ -127,6 +127,9 @@ export function transformNatives(s: Scripting): avm2.Natives {
   /** Each 3D object's own Matrix3D, while it shares the object's matrix (`matrix3D`). */
   const bound = new WeakMap<DisplayObject, AsObject>();
 
+  const detachedScale = (root: DisplayObject): number =>
+    offstageScale(s.air && root !== s.stage ? s.lifecycle.detachedQuality(root) : s.quality);
+
   class TransformNatives {
     declare $display: DisplayObject;
 
@@ -184,8 +187,7 @@ export function transformNatives(s: Scripting): avm2.Natives {
       if (!p) {
         // With no stage ancestor (including the Stage itself), Flash reports
         // the object's own matrix in raster samples, ignoring detached parents.
-        const quality = s.air && d !== s.stage ? s.lifecycle.detachedQuality(root) : s.quality;
-        const scale = offstageScale(quality);
+        const scale = detachedScale(root);
         const local = d.matrix;
         return matrixObject(s, {
           a: Math.fround(Math.fround(local.a) * scale),
@@ -339,6 +341,26 @@ export function transformNatives(s: Scripting): avm2.Natives {
      */
     get pixelBounds(): Value {
       const d = this.$display;
+      if (d instanceof TextObject && !d.space) {
+        // A detached flat field reports its registration point in raster samples.
+        // Asking for that point leaves a pending autoSize untouched.
+        let root: DisplayObject = d;
+        while (root.parent && !root.parent.space && root.parent !== s.stage) {
+          root = root.parent;
+        }
+
+        if (!root.parent) {
+          const scale = detachedScale(root);
+          return s.rt.construct(
+            s.rt.classNamed("flash.geom::Rectangle"),
+            Math.trunc(offstageTranslation(d.matrix.tx, scale)) || 0,
+            Math.trunc(offstageTranslation(d.matrix.ty, scale)) || 0,
+            0,
+            0,
+          );
+        }
+      }
+
       let r: Rect;
       if (d instanceof ShapeObject && !d.drawing) {
         const [x, y] = apply(toStage(d, s.stage), 0, 0);

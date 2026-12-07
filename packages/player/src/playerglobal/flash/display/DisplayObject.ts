@@ -24,7 +24,14 @@ import {
   TRANSFORM,
 } from "../../../display/display.js";
 import { copyFilter } from "../../../display/filters.js";
-import { apply, invert, isProjective, type Rect, sameLinear } from "../../../display/geometry.js";
+import {
+  apply,
+  halfEven,
+  invert,
+  isProjective,
+  type Rect,
+  sameLinear,
+} from "../../../display/geometry.js";
 import { stagePoint3D } from "../../../display/perspective.js";
 import { gridInside, sliceBounds } from "../../../display/scale9.js";
 import type { Scripting } from "../../../scripting.js";
@@ -57,12 +64,6 @@ const BLEND_MODES = new Set([
   "hardlight",
   "shader",
 ]);
-
-/** The nearest whole number, a half to the even one. */
-function halfEven(v: number): number {
-  const r = Math.round(v);
-  return r - v === 0.5 && r % 2 !== 0 ? r - 1 : r;
-}
 
 function point(s: Scripting, x: number, y: number): Value {
   return s.rt.construct(s.rt.classNamed("flash.geom::Point"), x, y);
@@ -339,15 +340,14 @@ export function displayObjectNatives(s: Scripting): avm2.Natives {
     // A NaN position is 0, as Flash has it (the corpus's `displayobject_invalid_floats`), and
     // any other in whole twips.
     set x(v: Value) {
-      const offset = fieldOffset(this.$display)[0];
       if (this.$display.space) {
         this.$display.touch();
-        this.$display.set3D("x", withOffset(Number(v) || 0, -offset));
+        this.$display.set3D("x", withOffset(Number(v) || 0, -fieldOffset(this.$display)[0]));
         return;
       }
 
       transform(this.$display, (m) => {
-        m.tx = withOffset(wholeTwips(Number(v)), -offset);
+        m.tx = withOffset(wholeTwips(Number(v)), -fieldOffset(this.$display)[0]);
       });
     }
 
@@ -360,15 +360,14 @@ export function displayObjectNatives(s: Scripting): avm2.Natives {
     }
 
     set y(v: Value) {
-      const offset = fieldOffset(this.$display)[1];
       if (this.$display.space) {
         this.$display.touch();
-        this.$display.set3D("y", withOffset(Number(v) || 0, -offset));
+        this.$display.set3D("y", withOffset(Number(v) || 0, -fieldOffset(this.$display)[1]));
         return;
       }
 
       transform(this.$display, (m) => {
-        m.ty = withOffset(wholeTwips(Number(v)), -offset);
+        m.ty = withOffset(wholeTwips(Number(v)), -fieldOffset(this.$display)[1]);
       });
     }
 
