@@ -5,7 +5,7 @@
 // does not set, which its properties read and write as Flash converts them.
 import { avm1 } from "@swf2es/runtime";
 import { TextObject } from "../../display/display.js";
-import { applied, emptyFormat, type PartialFormat } from "../../text/text.js";
+import { applied, emptyFormat, type PartialFormat, scriptFormat } from "../../text/text.js";
 
 type Value = avm1.Value;
 type Obj = avm1.Avm1Object;
@@ -218,7 +218,7 @@ export function textFormatClass(host: TextFormatHost): {
 /** A TextFormat of `format`, of prototype `proto`, as a field's methods make one. */
 export function newTextFormat(proto: Obj, format: PartialFormat): Obj {
   const o = new avm1.Avm1Object(proto);
-  formats.set(o, { ...format, tabStops: format.tabStops === null ? null : [...format.tabStops] });
+  formats.set(o, scriptFormat(format));
   return o;
 }
 

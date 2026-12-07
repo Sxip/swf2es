@@ -78,6 +78,11 @@ package
 				probe.htmlText = "<font color='#123456'><font color='" + color + "'>x</font></font>";
 				trace("font color", color, probe.getTextFormat(0, 1).color.toString(16));
 			}
+			for each (var size:String in ["1.9", " +3", "+ 3", "+003x", "0x15", "128", "2147483654", "99999999999999999999999"])
+			{
+				probe.htmlText = "<font size='20'><font size='" + size + "'>a</font></font>";
+				trace("HTML font size", size, probe.getTextFormat().size);
+			}
 			var ranges:TextField = new TextField();
 			for each (var contents:String in ["", "abc"])
 			{

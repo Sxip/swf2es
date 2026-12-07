@@ -24,6 +24,14 @@ font color #123456789abcdefa bcdefa
 font color #  -ff ffff01
 font color #0xf 0
 font color #aBq ab
+HTML font size 1.9 1
+HTML font size  +3 3
+HTML font size + 3 20
+HTML font size +003x 23
+HTML font size 0x15 1
+HTML font size 128 127
+HTML font size 2147483654 6
+HTML font size 99999999999999999999999 127
 get range 0 -1,-1 null
 set range 0 -1,-1 ok
 get range 0 0,0 2006

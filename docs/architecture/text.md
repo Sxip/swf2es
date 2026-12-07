@@ -16,9 +16,13 @@ TextFormat sets.
 `htmlText` is written as adl writes it: a `P` for each paragraph (an
 `LI` alone for a bullet's), in a `TEXTFORMAT` for its margins, indent,
 leading or tab stops, with a `FONT` of all five font attributes and,
-for each later run, a `FONT` inside it of what changed; `A`, `B`, `I`
+a nested `FONT` for the attributes that change. Returning to an open font
+with its original emphasis and link closes the intervening tags. `A`, `B`, `I`
 and `U` about a run's text, in that order out to in. It is read as adl
 reads it, a paragraph's end and a `BR` a line only in a multiline field.
+The break at a paragraph's end keeps its paragraph attributes and the
+character format of the last closed font, span or matching styled block.
+A list item's end and a BR use their current format.
 A TextFormat keeps each value as Flash converts it, null for one it does
 not set: whole numbers rounded, a half away from zero, NaN and the
 infinities -2147483648 as x86 converts them, `align` one of Flash's or
@@ -142,7 +146,10 @@ more room (`text-indent`); centred, it is placed in the room left,
 right-aligned one twip further left, and justified, a wrapped line but
 the paragraph's last has its inner spaces share the room. `textHeight`
 is the lines' heights, leading and all, less the last one's leading
-where there are two lines or more; a last line left empty by a newline
+where there are two lines or more. An empty input field has one line of
+height, including leading. CR and LF each occupy one layout index, even
+in a CRLF pair. A literal CR in HTML or a scripted replacement
+occupies that index but is omitted by the text getter. A last line left empty by a newline
 counts only while the field's type is input, whether a timeline placed
 it or a script made it, and a change of type lays it out again
 (`text-final-newline`). adl's `numLines` can lag a relayout until the

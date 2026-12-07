@@ -1,6 +1,7 @@
 package
 {
 	import flash.display.Sprite;
+	import flash.text.StyleSheet;
 	import flash.text.TextField;
 	import flash.text.TextFormat;
 
@@ -33,6 +34,39 @@ package
 				t.htmlText = html;
 				trace(t.length, "[" + t.text + "]");
 			}
+
+			t = field();
+			t.multiline = true;
+			for each (html in ["<p><font size='21' kerning='1'>a</font>b</p><p>c</p>",
+					"<b><p>a</p></b>", "<p><b><font size='21'>a</font></b><br></p>",
+					"<p align='right'><font size='21'>a</font></p><p align='center'>b</p>",
+					"<li><font size='21'>a</font></li><p>b</p></p>",
+					"<u><span><font size='21'>a</font></span></u><p>b</p>"])
+			{
+				t.htmlText = html;
+				var ends:Array = [];
+				for (i = 0; i < t.length; i++)
+				{
+					if (t.text.charCodeAt(i) == 13)
+					{
+							var end:TextFormat = t.getTextFormat(i, i + 1);
+							ends.push([end.size, end.kerning, end.bold, end.align].join("/"));
+					}
+				}
+				trace("paragraph breaks", ends.join(","));
+			}
+
+			var sheet:StyleSheet = new StyleSheet();
+			sheet.setStyle(".styled", {fontSize: 18});
+			sheet.setStyle("font", {fontStyle: "italic"});
+			t.styleSheet = sheet;
+			t.htmlText = "<p class='styled'><font size='21'>a</font></p><p>b</p>";
+			trace("styled paragraph breaks", t.getTextFormat(1, 2).size, t.getTextFormat(3, 4).size);
+			t.htmlText = "<p><font size='21'>a</font></p>";
+			trace("unstyled font", t.getTextFormat(0, 1).italic, t.getTextFormat(1, 2).italic);
+
+			t.htmlText = "<p class='styled'><font size='22'/></p><p>b</p>";
+			trace("styled open font", t.getTextFormat(0, 1).size, t.getTextFormat(2, 3).size);
 
 			for each (var aa:String in ["normal", "advanced"])
 			{
