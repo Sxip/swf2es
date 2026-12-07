@@ -135,6 +135,12 @@ package
 			t = field2("ab", new TextFormat("Probe", 20));
 			t.htmlText = "<font size='30'>a</font><font size='10'>b</font>";
 			trace("two sizes", t.textWidth, t.textHeight, t.getLineMetrics(0).ascent, t.getLineMetrics(0).descent, t.getCharBoundaries(0), t.getCharBoundaries(1));
+			t.htmlText = "<font size='12'>WW</font><font size='214748377'>WW</font>";
+			trace("fractional sizes", t.getTextFormat().size, t.getTextRuns().length, t.htmlText, t.textWidth);
+			t.setTextFormat(t.getTextFormat());
+			trace("whole size reapplied", t.textWidth);
+			t.htmlText = "<font size='12'><font size='+214748378'><font size='+214748378'>WWWW</font></font></font>";
+			trace("nested wrapped sizes", t.getTextFormat().size, t.textWidth);
 			trace("sizes", new TextFormat("Probe", 10.5).size, new TextFormat("Probe", 11.5).size, new TextFormat("Probe", 12.5).size);
 			t = field2("ab", new TextFormat("Missing", 20));
 			trace("missing font:", t.textWidth, t.textHeight, t.getCharBoundaries(0), t.numLines, t.getLineMetrics(0).height);

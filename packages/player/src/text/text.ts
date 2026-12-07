@@ -55,6 +55,8 @@ export const DEFAULT_FORMAT: CharFormat = {
 };
 
 const FORMAT_KEYS = Object.keys(DEFAULT_FORMAT) as (keyof CharFormat)[];
+// Flash compares the whole-pixel sizes exposed to ActionScript across a range.
+const RANGE_KEYS = FORMAT_KEYS.filter((key) => key !== "size");
 
 /** A TextFormat that sets nothing. */
 export function emptyFormat(): PartialFormat {
@@ -65,6 +67,15 @@ export function emptyFormat(): PartialFormat {
 
   out.display = "block";
   return out;
+}
+
+/** A field hands scripts a whole-pixel size and their own tab stops. */
+export function scriptFormat(format: PartialFormat): PartialFormat {
+  return {
+    ...format,
+    size: format.size === null ? null : Math.trunc(format.size),
+    tabStops: format.tabStops === null ? null : [...format.tabStops],
+  };
 }
 
 /** `base` with what `change` sets. */
@@ -193,14 +204,27 @@ export class TextModel {
 
   /** What [begin, end) has in common: each value null where its characters differ; the default's for none. */
   formatOf(begin: number, end: number): PartialFormat {
-    const out = { ...(this.formats[begin] ?? this.defaultFormat) } as PartialFormat;
+    const first = this.formats[begin] ?? this.defaultFormat;
+    const out = { ...first, size: Math.trunc(first.size) } as PartialFormat;
+    let previous: CharFormat | undefined;
     for (let i = begin + 1; i < end; i++) {
       const f = this.formats[i];
-      for (const k of FORMAT_KEYS) {
+      if (f === previous) {
+        continue;
+      }
+
+      previous = f;
+      if (out.size !== Math.trunc(f.size)) {
+        out.size = null;
+      }
+
+      for (const k of RANGE_KEYS) {
         const v = out[k];
         if (
           v !== null &&
-          (k === "tabStops" ? (v as number[]).join() !== f.tabStops.join() : v !== f[k])
+          (k === "tabStops"
+            ? v !== f.tabStops && (v as number[]).join() !== f.tabStops.join()
+            : v !== f[k])
         ) {
           (out as Record<string, unknown>)[k] = null;
         }
@@ -354,6 +378,7 @@ export class TextModel {
     multiline: boolean,
     trimTrailingBreak = false,
     styles: ((selector: string) => PartialFormat | null) | null = null,
+    legacyFontCap: boolean | (() => boolean) = false,
   ): void {
     this.revision++;
     let text = "";
@@ -482,8 +507,13 @@ export class TextModel {
           }
 
           if (attributes.size) {
-            const size = attributes.size;
-            f.size = /^[+-]/.test(size) ? f.size + Number(size) : Number(size);
+            const size = htmlSize(attributes.size, f.size);
+            if (size !== null) {
+              if (size > 127 && typeof legacyFontCap === "function") {
+                legacyFontCap = legacyFontCap();
+              }
+              f.size = size > 127 && legacyFontCap ? 127 : size;
+            }
           }
 
           if (attributes.color) {
@@ -676,7 +706,7 @@ function fontAttributes(format: CharFormat, current: CharFormat | null): string 
   }
 
   if (!current || current.size !== format.size) {
-    out.push(`SIZE="${format.size}"`);
+    out.push(`SIZE="${Math.trunc(format.size)}"`);
   }
 
   if (!current || current.color !== format.color) {
@@ -694,6 +724,41 @@ function fontAttributes(format: CharFormat, current: CharFormat | null): string 
   }
 
   return out.join(" ");
+}
+
+/** A leading sign makes the size relative only when it starts the attribute. */
+function htmlSize(value: string, inherited: number): number | null {
+  let i = 0;
+  let c = value.charCodeAt(i);
+  while (c === 32 || c === 9 || c === 10 || c === 13) {
+    c = value.charCodeAt(++i);
+  }
+
+  const signed = c === 43 || c === 45;
+  const relative = signed && i === 0;
+  const negative = c === 45;
+  if (signed) {
+    i++;
+  }
+
+  const first = i;
+  let size = 0;
+  for (; i < value.length; i++) {
+    const digit = value.charCodeAt(i) - 48;
+    if (digit < 0 || digit > 9) {
+      break;
+    }
+
+    size = (size * 10 + digit) | 0;
+  }
+
+  if (i === first) {
+    return null;
+  }
+
+  // Flash wraps the size in signed 32-bit twips before applying the pixel limits.
+  const twips = (relative ? Math.round(inherited * 20) : 0) + (negative ? -size : size) * 20;
+  return Math.max(1, (twips | 0) / 20);
 }
 
 /** Flash reads a signed hexadecimal prefix after #, keeping its low 24 bits. */
