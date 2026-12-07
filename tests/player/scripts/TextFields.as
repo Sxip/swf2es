@@ -9,6 +9,39 @@ package
 	{
 		public function TextFields()
 		{
+			var sized:TextField = new TextField();
+			sized.scaleX = -2;
+			sized.scaleY = 3;
+			sized.width = 20.033;
+			sized.height = 10.087;
+			trace("scaled size", sized.width, sized.height, sized.getRect(sized));
+			sized.scaleX = 0;
+			sized.width = 30;
+			sized.scaleX = 1;
+			trace("width set at zero scale", sized.width);
+			sized.scaleY = 1;
+			sized.width = 100;
+			sized.height = 30;
+			for each (var angle:Number in [20, -20])
+			{
+				sized.rotation = angle;
+				trace("rotated size", angle, sized.width, sized.height);
+			}
+
+			sized.rotation = 0;
+			sized.width = 0.05;
+			sized.height = 0.15;
+			sized.scaleX = 0.5;
+			sized.scaleY = -0.5;
+			sized.x = 0.05;
+			trace("half-twip edges", sized.width, sized.height);
+			sized.scaleX = 1;
+			sized.width = Infinity;
+			trace("overflow width", sized.width, sized.getRect(sized).x);
+			sized.width = 107374170;
+			sized.scaleX = 2;
+			trace("overflow transformed width", sized.width);
+
 			var f:TextFormat = new TextFormat();
 			trace("format", f.font, f.size, f.color, f.bold, f.italic, f.underline, f.url, f.target, f.align, f.leftMargin, f.rightMargin, f.indent, f.leading, f.blockIndent, f.letterSpacing, f.kerning, f.bullet, f.tabStops, f.display);
 			var g:TextFormat = new TextFormat("Verdana", 14, 0xFF0000, true, false, true, "http://x", "_blank", "center", 1, 2, 3, 4);

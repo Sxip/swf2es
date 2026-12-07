@@ -87,10 +87,68 @@ function stageToLocal(s: Scripting, d: DisplayObject, p: Value): [number, number
 /** Flash keeps positions in twips, so what it reports of bounds is a multiple of a twentieth. */
 const twips = (v: number) => Math.round(v * 20) / 20;
 
-/** The object's width and height in its parent's space, or what that would be for one with no parent: its bounds through its own matrix. */
-function size(d: DisplayObject): [number, number] {
-  const r = placedRect(d, reportedBounds(d, true) ?? { xMin: 0, yMin: 0, xMax: 0, yMax: 0 });
-  return [twips(r.xMax - r.xMin), twips(r.yMax - r.yMin)];
+/** The matrix's float result made a signed twip. Overflow maps to the least int. */
+function edgeTwip(x: number, y: number): number {
+  const edge = Math.fround(x + y);
+  return edge >= -0x80000000 && edge < 0x80000000 ? halfEven(edge) : -0x80000000;
+}
+
+const f32 = Math.fround;
+
+/** A local coordinate made a single float in twips before the matrix multiplies it. */
+function scaledEdge(coordinate: number, scale: number): number {
+  return f32(f32(Math.round(coordinate * 20)) * f32(scale));
+}
+
+/** With neither skew nor rotation Flash translates the sorted endpoints as signed twips. */
+function axisExtent(low: number, high: number, scale: number, translation: number): number {
+  const a = edgeTwip(scaledEdge(low, scale), 0);
+  const b = edgeTwip(scaledEdge(high, scale), 0);
+  const tx = Math.round(translation * 20);
+  return ((Math.max(a, b) + tx) | 0) - ((Math.min(a, b) + tx) | 0);
+}
+
+/** One extent in the parent's space. A flat TextField rounds each transformed corner
+ * to a whole twip before measuring between them. */
+function size(d: DisplayObject, horizontal: boolean): number {
+  const local = reportedBounds(d, true);
+  if (!local) {
+    return 0;
+  }
+
+  if (d instanceof TextObject && (!d.space || d.parent?.space)) {
+    const m = d.flatPlaced;
+    if (m.b === 0 && m.c === 0) {
+      const width = axisExtent(local.xMin, local.xMax, m.a, m.tx);
+      const height = axisExtent(local.yMin, local.yMax, m.d, m.ty);
+      // A translation that wraps either extent past the signed limit leaves an empty box.
+      return width < 0 || height < 0 ? 0 : ((horizontal ? width : height) | 0) / 20;
+    }
+
+    const a = horizontal ? m.a : m.b;
+    const b = horizontal ? m.c : m.d;
+    const shift = Math.round((horizontal ? m.tx : m.ty) * 20);
+    const x0 = scaledEdge(local.xMin, a);
+    const x1 = scaledEdge(local.xMax, a);
+    const y0 = scaledEdge(local.yMin, b);
+    const y1 = scaledEdge(local.yMax, b);
+    const p0 = (edgeTwip(x0, y0) + shift) | 0;
+    const p1 = (edgeTwip(x1, y0) + shift) | 0;
+    const p2 = (edgeTwip(x0, y1) + shift) | 0;
+    const p3 = (edgeTwip(x1, y1) + shift) | 0;
+    const low = Math.min(p0, p1, p2, p3);
+    const high = Math.max(p0, p1, p2, p3);
+    return ((high - low) | 0) / 20;
+  }
+
+  const r = placedRect(d, local);
+  const low = horizontal ? r.xMin : r.yMin;
+  const high = horizontal ? r.xMax : r.yMax;
+  if (d instanceof TextObject) {
+    return (Math.round(high * 20) - Math.round(low * 20)) / 20;
+  }
+
+  return twips(high - low);
 }
 
 function rectangle(s: Scripting, r: Rect): Value {
@@ -440,7 +498,7 @@ export function displayObjectNatives(s: Scripting): avm2.Natives {
 
     /** The bounds through the object's own matrix, in its parent's space. */
     get width(): number {
-      return size(this.$display)[0];
+      return size(this.$display, true);
     }
 
     /**
@@ -460,10 +518,10 @@ export function displayObjectNatives(s: Scripting): avm2.Natives {
 
       const d = this.$display;
       d.touch();
-      // A TextField's is its field's, resized at its scale, the text as it was.
+      // A TextField takes its local rectangle in twips, even when scaled.
       if (d instanceof TextObject) {
         d.settle();
-        d.width = value / (Math.abs(d.scaleX) || 1);
+        d.width = wholeTwips(value);
         d.invalidate(CONTENT);
         d.deferFit();
         return;
@@ -471,7 +529,7 @@ export function displayObjectNatives(s: Scripting): avm2.Natives {
 
       const r = reportedBounds(d, true);
       const base = r ? twips(r.xMax - r.xMin) : 0;
-      const current = d.rotation === 0 && d.skew === 0 ? base : size(d)[0];
+      const current = d.rotation === 0 && d.skew === 0 ? base : size(d, true);
       // Nothing to measure that way: a scale of 0, as adl gives it, and of 0 the other way too
       // where there is nothing at all, so that content drawn later stays unseen (size-of-empty).
       if (!(current > 0)) {
@@ -487,7 +545,7 @@ export function displayObjectNatives(s: Scripting): avm2.Natives {
     }
 
     get height(): number {
-      return size(this.$display)[1];
+      return size(this.$display, false);
     }
 
     set height(v: Value) {
@@ -498,10 +556,10 @@ export function displayObjectNatives(s: Scripting): avm2.Natives {
 
       const d = this.$display;
       d.touch();
-      // A TextField's is its field's, resized at its scale, the text as it was.
+      // A TextField takes its local rectangle in twips, even when scaled.
       if (d instanceof TextObject) {
         d.settle();
-        d.height = value / (Math.abs(d.scaleY) || 1);
+        d.height = wholeTwips(value);
         d.invalidate(CONTENT);
         d.deferFit();
         return;
@@ -509,7 +567,7 @@ export function displayObjectNatives(s: Scripting): avm2.Natives {
 
       const r = reportedBounds(d, true);
       const base = r ? twips(r.yMax - r.yMin) : 0;
-      const current = d.rotation === 0 && d.skew === 0 ? base : size(d)[1];
+      const current = d.rotation === 0 && d.skew === 0 ? base : size(d, false);
       // Nothing to measure that way: a scale of 0, as adl gives it, and of 0 the other way too
       // where there is nothing at all, so that content drawn later stays unseen (size-of-empty).
       if (!(current > 0)) {

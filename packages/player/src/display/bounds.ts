@@ -71,7 +71,14 @@ export function ownBounds(d: DisplayObject, lines: boolean, reported = false): R
 
   if (d instanceof TextObject) {
     d.settle();
-    return { xMin: d.left, yMin: d.top, xMax: d.left + d.width, yMax: d.top + d.height };
+    const right = d.left + d.width;
+    const bottom = d.top + d.height;
+    return {
+      xMin: Math.min(d.left, right),
+      yMin: Math.min(d.top, bottom),
+      xMax: Math.max(d.left, right),
+      yMax: Math.max(d.top, bottom),
+    };
   }
 
   if (d instanceof VideoObject) {
