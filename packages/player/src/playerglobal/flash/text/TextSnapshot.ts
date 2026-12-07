@@ -105,23 +105,6 @@ class GlyphBox {
     this.x3 = twip(this.x + m.c * top);
     this.y3 = twip(this.y + m.d * top);
   }
-
-  contains(x: number, y: number): boolean {
-    const dx = this.x1 - this.x0,
-      dy = this.y1 - this.y0;
-    const ex = this.x3 - this.x0,
-      ey = this.y3 - this.y0;
-    const det = dx * ey - dy * ex;
-    if (det === 0) {
-      return false;
-    }
-
-    const px = x - this.x0,
-      py = y - this.y0;
-    const u = (px * ey - py * ex) / det,
-      v = (dx * py - dy * px) / det;
-    return u >= 0 && u <= 1 && v >= 0 && v <= 1;
-  }
 }
 
 export function textSnapshotNatives(s: Scripting): avm2.Natives {
@@ -252,26 +235,42 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
     }
 
     hitTestTextNearPos(x: number, y: number, maxDistance = 0): number {
-      const box = new GlyphBox();
-      // Sub-twip mouse coordinates are truncated before the bounds test.
-      x = Math.trunc(x * 20) / 20;
-      y = Math.trunc(y * 20) / 20;
+      const px = Math.trunc(x * 20);
+      const py = Math.trunc(y * 20);
       let nearest = -1;
-      let limit = Math.max(0, maxDistance) ** 2;
+      let limit = Math.trunc(Math.max(0, maxDistance) * 20) ** 2;
       for (const span of this.$snapshotSpans) {
         const m = glyphMatrix(span);
+        const a = m.a * 20,
+          b = m.b * 20,
+          c = m.c * 20,
+          d = m.d * 20;
+        const det = a * d - b * c;
+        const dx = px - m.tx * 20;
+        const dy = py - m.ty * 20;
+        const localX = (dx * d - dy * c) / det;
+        const localY = (dy * a - dx * b) / det;
         for (let i = 0; i < span.glyphs.length; i++) {
-          box.set(m, span.glyphs[i]);
-          if (box.contains(x, y)) {
+          const g = span.glyphs[i];
+          const scale = g.height / g.font.em;
+          // Flash inverts the glyph placement before comparing font metrics.
+          // A singular placement falls back to the identity in font space.
+          const gx = det && scale ? (localX - g.x) / scale : px;
+          const gy = det && scale ? (localY - g.y) / scale : py;
+          if (gx >= 0 && gx <= g.glyph.advance && gy >= -g.font.ascent && gy <= g.font.descent) {
             return span.start + i;
           }
 
-          const dx = (box.x0 + box.x2) / 2 - x,
-            dy = (box.y0 + box.y2) / 2 - y;
-          const distance = dx * dx + dy * dy;
-          if (distance < limit) {
-            nearest = span.start + i;
-            limit = distance;
+          if (limit > 0) {
+            const cx = g.x + (g.glyph.advance * scale) / 2;
+            const cy = g.y + ((g.font.descent - g.font.ascent) * scale) / 2;
+            const gapX = halfEven((m.a * cx + m.c * cy + m.tx) * 20) - px;
+            const gapY = halfEven((m.b * cx + m.d * cy + m.ty) * 20) - py;
+            const distance = gapX * gapX + gapY * gapY;
+            if (distance < limit || (distance === limit && nearest < 0)) {
+              nearest = span.start + i;
+              limit = distance;
+            }
           }
         }
       }
