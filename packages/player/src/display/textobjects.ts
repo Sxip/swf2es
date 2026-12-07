@@ -13,7 +13,7 @@ import {
   type TextLayout,
   TWIPS,
 } from "../text/layout.js";
-import { type PlacedGlyph, placeGlyphs } from "../text/static.js";
+import { placeGlyphs, type StaticGlyphs } from "../text/static.js";
 import { type CharFormat, TextModel } from "../text/text.js";
 import { CONTENT, DisplayObject } from "./displayobject.js";
 import { halfEven } from "./geometry.js";
@@ -21,7 +21,7 @@ import type { Character, Library, StaticTextCharacter, TextCharacter } from "./t
 
 /** A StaticText: DefineText's glyphs, which only a timeline places; its bounds the tag's. */
 export class StaticTextObject extends DisplayObject {
-  private laidGlyphs: { glyphs: PlacedGlyph[]; text: string | null } | null = null;
+  private laidGlyphs: StaticGlyphs | null = null;
 
   constructor(
     public definition: StaticTextCharacter,
@@ -67,7 +67,7 @@ export class StaticTextObject extends DisplayObject {
    * asked for: by then its SWF's fonts are all read, those defined after it
    * too.
    */
-  get glyphs(): { glyphs: PlacedGlyph[]; text: string | null } {
+  get glyphs(): StaticGlyphs {
     this.laidGlyphs ??= placeGlyphs(this.definition, this.characters);
     return this.laidGlyphs;
   }

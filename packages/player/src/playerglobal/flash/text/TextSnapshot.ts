@@ -3,10 +3,11 @@
 import type { Matrix } from "@swf2es/format";
 import { avm2 } from "@swf2es/runtime";
 import { type Container, StaticTextObject } from "../../../display/display.js";
+import { CONTENT } from "../../../display/displayobject.js";
 import { concat, halfEven } from "../../../display/geometry.js";
 import type { StaticTextCharacter } from "../../../display/timeline.js";
 import type { Scripting } from "../../../scripting.js";
-import type { PlacedGlyph } from "../../../text/static.js";
+import type { PlacedGlyph, StaticGlyphs } from "../../../text/static.js";
 import { onStage } from "../display/DisplayObject.js";
 
 interface SnapshotSpan {
@@ -15,7 +16,7 @@ interface SnapshotSpan {
   firstBreak: number;
   object: StaticTextObject;
   definition: StaticTextCharacter;
-  glyphs: PlacedGlyph[];
+  placed: StaticGlyphs;
   recordEnds?: number[];
 }
 
@@ -47,13 +48,21 @@ export function textSnapshotOf(s: Scripting, container: Container): avm2.AsObjec
     }
 
     if (attached && text.length > start) {
+      // A new attached snapshot clears the selection seen by earlier snapshots.
+      if (placed.selected) {
+        placed.selected = undefined;
+        placed.selectedCount = 0;
+        child.invalidate(CONTENT);
+      }
+
+      placed.selectColor = undefined;
       spans.push({
         start,
         end: text.length,
         firstBreak,
         object: child,
         definition: child.definition,
-        glyphs: placed.glyphs,
+        placed,
       });
     }
   }
@@ -160,6 +169,95 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
       return result;
     }
 
+    getSelected(beginIndex: number, endIndex: number): boolean {
+      const begin = Math.max(0, Math.min(this.$snapshotText.length - 1, beginIndex));
+      const end = Math.max(begin + 1, endIndex);
+      for (const { start, end: stop, placed } of this.$snapshotSpans) {
+        if (placed.selected && begin < stop && start < end) {
+          const to = Math.min(end, stop) - start;
+          for (let i = Math.max(0, begin - start); i < to; i++) {
+            if (placed.selected[i]) {
+              return true;
+            }
+          }
+        }
+      }
+
+      return false;
+    }
+
+    setSelected(beginIndex: number, endIndex: number, select: boolean): void {
+      const begin = Math.max(0, Math.min(this.$snapshotText.length - 1, beginIndex));
+      const end = Math.max(begin + 1, endIndex);
+      for (const span of this.$snapshotSpans) {
+        const from = Math.max(begin, span.start) - span.start;
+        const to = Math.min(end, span.end) - span.start;
+        const placed = span.placed;
+        if (from >= to || (!select && !placed.selected)) {
+          continue;
+        }
+
+        placed.selected ??= new Uint8Array(span.end - span.start);
+        const bits = placed.selected;
+        const value = select ? 1 : 0;
+        let changed = 0;
+        for (let i = from; i < to; i++) {
+          if (bits[i] !== value) {
+            bits[i] = value;
+            changed++;
+          }
+        }
+
+        if (changed) {
+          placed.selectedCount = (placed.selectedCount ?? 0) + (select ? changed : -changed);
+          if (!placed.selectedCount) {
+            placed.selected = undefined;
+          }
+
+          span.object.invalidate(CONTENT);
+        }
+      }
+    }
+
+    getSelectedText(includeLineEndings = false): string {
+      let result = "";
+      for (const span of this.$snapshotSpans) {
+        const bits = span.placed.selected;
+        if (!bits) {
+          continue;
+        }
+
+        if (includeLineEndings && result) {
+          result += "\n";
+        }
+
+        for (let i = bits.indexOf(1); i >= 0; i = bits.indexOf(1, i + 1)) {
+          result += this.$snapshotText[span.start + i];
+          if (
+            includeLineEndings &&
+            span.placed.glyphs[i + 1] &&
+            span.placed.glyphs[i].y !== span.placed.glyphs[i + 1].y
+          ) {
+            result += "\n";
+          }
+        }
+      }
+
+      return result;
+    }
+
+    setSelectColor(hexColor = 0xffff00): void {
+      const color = (0xff000000 | hexColor) >>> 0;
+      for (const { placed, object } of this.$snapshotSpans) {
+        if (placed.selectColor !== color) {
+          placed.selectColor = color;
+          if (placed.selected) {
+            object.invalidate(CONTENT);
+          }
+        }
+      }
+    }
+
     getTextRunInfo(beginIndex: number, endIndex: number): avm2.AsObject {
       const result: avm2.Value[] = [];
       const length = this.$snapshotText.length;
@@ -177,21 +275,21 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
         let rec = 0;
         for (
           let i = Math.max(0, from - span.start);
-          i < Math.min(span.glyphs.length, to - span.start);
+          i < Math.min(span.placed.glyphs.length, to - span.start);
           i++
         ) {
           while (rec + 1 < ends.length && i >= ends[rec]) {
             rec++;
           }
 
-          const g = span.glyphs[i];
+          const g = span.placed.glyphs[i];
           box.set(m, g);
           result.push(
             s.rt.newObject([
               "indexInRun",
               i - (rec ? ends[rec - 1] : 0),
               "selected",
-              false,
+              Boolean(span.placed.selected?.[i]),
               "font",
               g.font.name,
               "color",
@@ -250,8 +348,8 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
         const dy = py - m.ty * 20;
         const localX = (dx * d - dy * c) / det;
         const localY = (dy * a - dx * b) / det;
-        for (let i = 0; i < span.glyphs.length; i++) {
-          const g = span.glyphs[i];
+        for (let i = 0; i < span.placed.glyphs.length; i++) {
+          const g = span.placed.glyphs[i];
           const scale = g.height / g.font.em;
           // Flash inverts the glyph placement before comparing font metrics.
           // A singular placement falls back to the identity in font space.

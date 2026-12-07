@@ -209,7 +209,7 @@ export class TextItems {
       row = rows.add(a * item.width, b * item.width, -b * normal, a * normal, x, y, colored);
     } else {
       let m = this.rectPlace;
-      if (item.kind === "glyph") {
+      if (item.kind === "glyph" || item.kind === "highlight") {
         m = item.m;
       } else {
         m.a = item.width;

@@ -26,3 +26,10 @@ edited 111000000 111000000 "abW" "ab\nW"
 fresh 000000000 000000000 "" ""
 after fresh 000000000 000000000 "" ""
 final 100100001 100100001 "acΣ" "ac\nΣ"
+final range 0,3 true
+final range 1,3 false
+final range 1,4 true
+final range 9,9 true
+final range -2,0 true
+final range 4,8 false
+final range 4,9 true

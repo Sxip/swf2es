@@ -214,4 +214,6 @@ search text but returns an empty range even after the container is added.
 Run information reports character cells in container coordinates. Hit
 testing checks those cells, and a positive search distance can also find
 the nearest center. Both use the text object's current transform.
-Selection remains unimplemented.
+Selection belongs to the placed static text. Snapshots share it until a
+fresh snapshot clears it. Selected glyphs get a highlight behind their
+outlines, including glyphs without a visible fill.

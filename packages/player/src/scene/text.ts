@@ -125,7 +125,13 @@ export interface DeviceItem {
   pens: number[];
 }
 
-export type TextItem = GlyphItem | RectItem | DeviceItem;
+interface HighlightItem {
+  kind: "highlight";
+  m: Affine;
+  color: number;
+}
+
+export type TextItem = GlyphItem | RectItem | DeviceItem | HighlightItem;
 
 type Affine = { a: number; b: number; c: number; d: number; tx: number; ty: number };
 
@@ -297,7 +303,32 @@ export function staticItems(o: StaticTextObject, omitted: TextOmissions): TextIt
   omitted.advanced ||= Boolean(o.definition.csm?.useFlashType);
   const items: TextItem[] = [];
 
-  for (const placed of o.glyphs.glyphs) {
+  const layout = o.glyphs;
+  const bits = layout.selected;
+  if (bits) {
+    for (let i = bits.indexOf(1); i >= 0; i = bits.indexOf(1, i + 1)) {
+      const g = layout.glyphs[i];
+      const unit = g.height / g.font.em / 20;
+      const x = g.x / 20;
+      const y = g.y / 20 - g.font.ascent * unit;
+      const w = g.glyph.advance * unit;
+      const h = (g.font.ascent + g.font.descent) * unit;
+      items.push({
+        kind: "highlight",
+        color: layout.selectColor ?? 0xffffff00,
+        m: {
+          a: m.a * w,
+          b: m.b * w,
+          c: m.c * h,
+          d: m.d * h,
+          tx: m.a * x + m.c * y + m.tx / 20,
+          ty: m.b * x + m.d * y + m.ty / 20,
+        },
+      });
+    }
+  }
+
+  for (const placed of layout.glyphs) {
     // The fill is in the font's units over 20: a height in twips over the em puts it in pixels.
     const s = placed.height / placed.font.em;
     const x = placed.x / 20;
