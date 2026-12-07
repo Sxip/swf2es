@@ -71,7 +71,7 @@ export function scrollMoved(a: readonly number[], b: readonly number[]): boolean
  * as HTML if the tag says so, in the format the tag gives.
  */
 export class TextObject extends DisplayObject {
-  readonly model = new TextModel();
+  readonly model: TextModel;
   /** The embedded fonts its text may be in: its SWF's. */
   fonts: FontSet | null = null;
   private laid: { key: string; layout: TextLayout } | null = null;
@@ -100,7 +100,14 @@ export class TextObject extends DisplayObject {
   selectable = true;
   maxChars = 0;
   displayAsPassword = false;
-  condenseWhite = false;
+  get condenseWhite(): boolean {
+    return this.model.condenseWhite;
+  }
+
+  set condenseWhite(value: boolean) {
+    this.model.condenseWhite = value;
+  }
+
   antiAliasType = "normal";
   gridFitType = "pixel";
   sharpness = 0;
@@ -148,6 +155,7 @@ export class TextObject extends DisplayObject {
   ) {
     super();
     this.fonts = library?.fonts ?? null;
+    this.model = new TextModel(swfVersion > 0 && swfVersion < 8);
     this.model.changed = this.textChanged;
     this.character = definition;
     const edit = definition?.definition;

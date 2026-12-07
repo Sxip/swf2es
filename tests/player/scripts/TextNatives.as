@@ -26,6 +26,17 @@ package
 				field.htmlText = html;
 				trace("nested fonts", field.htmlText);
 			}
+			field.multiline = true;
+			field.condenseWhite = true;
+			field.htmlText = " <b> a </b> <i> b </i><br>  c&#32; d&nbsp; e ";
+			trace("condensed HTML", field.text.split("\r").join("|"), field.getTextFormat(1, 2).bold);
+			field.condenseWhite = false;
+			trace("toggle after HTML", "[" + field.text.split("\r").join("|") + "]");
+			field.condenseWhite = true;
+			field.htmlText = "&#9;&#32;x  &#32;  y&#13;<b> z</b>";
+			trace("condensed entities", field.text, field.length, field.getTextFormat(field.length - 1).bold);
+			field.htmlText = "<li><b><br></b></li>x<font color='#113355'><br></font>";
+			trace("empty bullet", field.htmlText);
 		}
 
 		private function style(o:Object):String

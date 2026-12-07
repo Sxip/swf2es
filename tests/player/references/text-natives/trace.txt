@@ -42,3 +42,7 @@ nested fonts <P ALIGN="LEFT"><FONT FACE="Times New Roman" SIZE="12" COLOR="#0000
 nested fonts <P ALIGN="LEFT"><FONT FACE="Times New Roman" SIZE="12" COLOR="#000000" LETTERSPACING="0" KERNING="0"><A HREF="x" TARGET="a">a</A><FONT SIZE="20">b<FONT SIZE="12"><A HREF="x" TARGET="b">c</A>d</FONT></FONT></FONT></P>
 nested fonts <P ALIGN="LEFT"><FONT FACE="Times New Roman" SIZE="12" COLOR="#000000" LETTERSPACING="0" KERNING="0">a<FONT SIZE="20">b<FONT SIZE="12"><B>c</B>d</FONT></FONT></FONT></P>
 nested fonts <P ALIGN="LEFT"><FONT FACE="Times New Roman" SIZE="12" COLOR="#000000" LETTERSPACING="0" KERNING="0">a<FONT SIZE="20">b</FONT>cd</FONT></P>
+condensed HTML a b |c  d  e  true
+toggle after HTML [a b |c  d  e ]
+condensed entities x   yz 7 true
+empty bullet <LI><FONT FACE="Times New Roman" SIZE="12" COLOR="#000000" LETTERSPACING="0" KERNING="0"><B></B></FONT></LI><LI><FONT FACE="Times New Roman" SIZE="12" COLOR="#000000" LETTERSPACING="0" KERNING="0"></FONT></LI><P ALIGN="LEFT"><FONT FACE="Times New Roman" SIZE="12" COLOR="#000000" LETTERSPACING="0" KERNING="0">x<FONT COLOR="#113355"></FONT></FONT></P>
