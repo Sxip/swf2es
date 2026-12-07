@@ -164,7 +164,7 @@ function normalize(text: string): string {
 export class TextModel {
   condenseWhite = false;
 
-  constructor(private readonly legacyHtmlWhitespace = false) {}
+  constructor(private readonly swfVersion = 8) {}
 
   text = "";
   // For HTML and scripted replacements a literal CR occupies a layout index
@@ -454,7 +454,9 @@ export class TextModel {
     this.revision++;
     let text = "";
     const condense = this.condenseWhite;
-    const acrossTags = condense && !this.legacyHtmlWhitespace;
+    const legacy = this.swfVersion < 8;
+    multiline ||= this.swfVersion < 7;
+    const acrossTags = condense && !legacy;
     let skipSpace = true;
     let links = false;
     let lastFont = this.defaultFormat;
@@ -495,7 +497,7 @@ export class TextModel {
         let part = html.slice(at, end);
         // Flash condenses literal whitespace before expanding entities.
         // Through SWF 7 a node made entirely of literal whitespace disappears.
-        if (!this.legacyHtmlWhitespace || NON_HTML_SPACE.test(part)) {
+        if (!legacy || NON_HTML_SPACE.test(part)) {
           if (condense) {
             part = part.replace(HTML_SPACE_RUN, " ");
           }
@@ -537,7 +539,10 @@ export class TextModel {
       const closing = m[1] === "/";
       const name = m[2].toLowerCase();
       if (name === "br") {
-        line();
+        if (!closing) {
+          line();
+        }
+
         continue;
       }
 
@@ -546,6 +551,7 @@ export class TextModel {
         continue;
       }
 
+      const insideHiddenTag = open[open.length - 1]?.hides;
       if (closing && open[open.length - 1]?.name === name) {
         const element = open.pop() as (typeof open)[number];
         hidden -= element.hides ? 1 : 0;
@@ -574,7 +580,9 @@ export class TextModel {
             paragraph = "closed";
             break;
           case "li":
-            line();
+            if (!insideHiddenTag) {
+              line();
+            }
             break;
         }
 
@@ -633,8 +641,10 @@ export class TextModel {
 
       switch (name) {
         case "p":
-          if (attributes.align) {
-            f.align = attributes.align.toLowerCase();
+          if (attributes.align !== undefined) {
+            const align = attributes.align.toLowerCase();
+            f.align =
+              align === "center" || align === "right" || align === "justify" ? align : "left";
           }
           break;
         case "font":
@@ -656,11 +666,11 @@ export class TextModel {
             f.color = htmlColor(attributes.color, f.color);
           }
 
-          if (attributes.letterspacing) {
+          if (!legacy && attributes.letterspacing) {
             f.letterSpacing = Number(attributes.letterspacing) || 0;
           }
 
-          if (attributes.kerning) {
+          if (!legacy && attributes.kerning) {
             f.kerning = attributes.kerning !== "0";
           }
           break;
@@ -678,6 +688,10 @@ export class TextModel {
           f.target = attributes.target ?? "";
           break;
         case "li":
+          if (!insideHiddenTag && text.length && !text.endsWith("\n") && !text.endsWith("\r")) {
+            line();
+          }
+
           f.bullet = true;
           break;
         case "textformat":
