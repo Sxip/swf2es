@@ -273,6 +273,54 @@ body.dragging .player-app .stage {
   font-size: 0.9rem;
 }
 
+.player-app .render-switches {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+
+.player-app .render-switches label {
+  min-height: 36px;
+  cursor: pointer;
+}
+
+.player-app input[role="switch"] {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  width: 2rem;
+  height: 1.125rem;
+  min-height: 0;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--muted);
+  border-radius: 1rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.player-app input[role="switch"]::before {
+  content: "";
+  width: 0.75rem;
+  height: 0.75rem;
+  background: currentColor;
+  border-radius: 50%;
+}
+
+.player-app input[role="switch"]:checked {
+  justify-content: flex-end;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+
+@media (forced-colors: active) {
+  .player-app input[role="switch"]::before {
+    background: ButtonText;
+  }
+}
+
 .player-app .panels {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
@@ -323,8 +371,7 @@ body.dragging .player-app .stage {
   font-size: 0.85rem;
 }
 
-.player-app .trace-toggle input,
-.player-app .controls input[type="checkbox"] {
+.player-app .trace-toggle input {
   min-height: 0;
   margin: 0;
   padding: 0;
