@@ -1181,6 +1181,15 @@ export const textCases: PlayerCase[] = [
     maxOutliers: 0,
   },
   {
+    name: "field-autosize-geometry",
+    swf: (abc) => textDraw(abc, "FieldAutosizeGeometry"),
+    script: "FieldAutosizeGeometry",
+    frames: 1,
+    capture: [],
+    tolerance: 0,
+    maxOutliers: 0,
+  },
+  {
     name: "text-field-markup",
     swf: (abc) => textDraw(abc, "TextFieldMarkup"),
     script: "TextFieldMarkup",

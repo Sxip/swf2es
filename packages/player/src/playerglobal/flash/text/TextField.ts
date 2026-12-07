@@ -646,8 +646,8 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
       }
 
       // A field placed from a DefineEditText tag gives them from its origin and two pixels on (adl).
-      const dx = field.definition ? field.left + 2 : 0;
-      const dy = field.definition ? field.top + 2 : 0;
+      const dx = field.left + (field.definition ? 2 : 0);
+      const dy = field.top + (field.definition ? 2 : 0);
       const scroll = field.swfVersion >= 13 ? layout.lines[first].y - GUTTER : 0;
       return s.rt.construct(
         s.rt.classNamed("flash.geom::Rectangle"),
