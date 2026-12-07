@@ -335,29 +335,31 @@ export class TextModel {
   private paragraphs(): { format: CharFormat; text: string }[][] {
     const out: { format: CharFormat; text: string }[][] = [];
     let runs: { format: CharFormat; text: string }[] = [];
+    let start = 0;
     for (let i = 0; i < this.text.length; i++) {
-      const c = this.text[i];
-      if (c === "\r") {
-        // Flash serializes the break's format even when its run has no text.
-        const last = runs[runs.length - 1];
-        if (!last || !same(last.format, this.formats[i])) {
-          runs.push({ format: this.formats[i], text: "" });
-        }
-
-        out.push(runs);
-        runs = [];
-        continue;
+      const format = this.formats[i];
+      const first = this.formats[start];
+      // Only the first run writes paragraph attributes. A change to a margin
+      // or bullet mid-line does not close and reopen its inline HTML tags.
+      if (
+        first !== format &&
+        format !== this.formats[i - 1] &&
+        (fontDifference(first, format) || styleDifference(first, format))
+      ) {
+        runs.push({ format: first, text: this.text.slice(start, i) });
+        start = i;
       }
 
-      const last = runs[runs.length - 1];
-      if (last && same(last.format, this.formats[i])) {
-        last.text += c;
-      } else {
-        runs.push({ format: this.formats[i], text: c });
+      if (this.text.charCodeAt(i) === 13) {
+        runs.push({ format: this.formats[start], text: this.text.slice(start, i) });
+        out.push(runs);
+        runs = [];
+        start = i + 1;
       }
     }
 
-    if (runs.length) {
+    if (start < this.text.length) {
+      runs.push({ format: this.formats[start], text: this.text.slice(start) });
       out.push(runs);
     }
 

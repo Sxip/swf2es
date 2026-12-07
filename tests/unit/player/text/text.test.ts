@@ -96,6 +96,16 @@ test("a long append keeps a format for every character", async () => {
   assert.deepEqual([model.text.length, model.formats.length], [1_004, 1_004]);
 });
 
+test("HTML keeps an inline style across changes to paragraph formatting", async () => {
+  const { TextModel } = await import("../../../../packages/player/dist/text/text.js");
+  const model = new TextModel();
+  model.setHtml("<i>ab<textformat leftmargin='10'>cd</textformat>ef</i>", false);
+  assert.equal(model.formats[2].leftMargin, 10);
+  assert.match(model.toHtml(), /<I>abcdef<\/I><\/FONT>/);
+  model.setFormat({ underline: true }, 2, 4);
+  assert.match(model.toHtml(), /<U>cd<\/U>/);
+});
+
 test("compact HTML removes only the final line break", async () => {
   const { TextModel } = await import("../../../../packages/player/dist/text/text.js");
   const model = new TextModel();
