@@ -164,7 +164,10 @@ function normalize(text: string): string {
 export class TextModel {
   condenseWhite = false;
 
-  constructor(private readonly swfVersion = 8) {}
+  constructor(
+    private readonly swfVersion = 8,
+    private readonly legacyHtmlFontCap = false,
+  ) {}
 
   text = "";
   // For HTML and scripted replacements a literal CR occupies a layout index
@@ -449,7 +452,7 @@ export class TextModel {
     multiline: boolean,
     trimTrailingBreak = false,
     styles: ((selector: string) => PartialFormat | null) | null = null,
-    legacyFontCap: boolean | (() => boolean) = false,
+    legacyFontCap: boolean | (() => boolean) = this.legacyHtmlFontCap,
   ): void {
     this.revision++;
     let text = "";
