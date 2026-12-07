@@ -18,6 +18,7 @@
 // shown at changes and holds for a few frames.
 
 import type { TextureHandle, Textures } from "@swf2es/render";
+import { LAYER_STEP, layerSide } from "@swf2es/render/webgl";
 import { BitmapStore } from "../bitmap/bitmap.js";
 import type { PixelRect } from "../bitmap/pixel-rect.js";
 import {
@@ -38,7 +39,7 @@ const MOST_ZOOM = 4;
 const LEAST_ZOOM = 1.1;
 /** The most texels one store's texture holds: 64 MB. */
 const STORE_TEXELS = 1 << 24;
-/** The most texels a draw's samples take at once: a tile's side is this's root over the samples. */
+/** The most texels a tile's supersampled draw takes at once. */
 const TILE_TEXELS = 1 << 24;
 /** The most texels a draw whose filters reach too far for a tile's margin takes drawn whole, its samples fewer. */
 const WHOLE_TEXELS = 1 << 24;
@@ -667,33 +668,44 @@ export class DisplayBitmaps {
     const most = Math.min(limit, Math.sqrt(TILE_TEXELS));
     // Filters read past what they draw: each tile drawn that much wider, only its own composited.
     let margin = step.reach > 0 ? Math.ceil(step.reach * zoom) + 2 : 0;
-    let side = Math.floor(most / samples) - 2 * margin;
+    const side = Math.floor(most / samples) - 2 * margin;
+    const width = x1 - x0;
+    const height = y1 - y0;
+    let tileWidth = side;
+    let tileHeight = side;
     if (side < LEAST_TILE) {
       // Too far for a margin: drawn whole, at fewer samples where it is large.
       margin = 0;
       while (
         samples > 1 &&
-        (Math.max(x1 - x0, y1 - y0) * samples > limit ||
-          (x1 - x0) * (y1 - y0) * samples * samples > WHOLE_TEXELS)
+        (Math.max(width, height) * samples > limit ||
+          width * height * samples * samples > WHOLE_TEXELS)
       ) {
         samples /= 2;
       }
 
-      side = Math.max(x1 - x0, y1 - y0);
+      tileWidth = width;
+      tileHeight = height;
+    } else if (width > side || height > side) {
+      const strip = stripLength(width, height, side, margin, samples, limit);
+      if (strip > 0) {
+        tileWidth = width >= height ? strip : width;
+        tileHeight = width >= height ? height : strip;
+      }
     }
 
     // The matrix places the object in the store's pixels from (x, y): each tile from its own corner.
     const m = step.matrix;
 
-    for (let ty = y0; ty < y1; ty += side) {
-      for (let tx = x0; tx < x1; tx += side) {
+    for (let ty = y0; ty < y1; ty += tileHeight) {
+      for (let tx = x0; tx < x1; tx += tileWidth) {
         const placed = {
           ...m,
           tx: m.tx + step.x - tx / zoom,
           ty: m.ty + step.y - ty / zoom,
         };
-        const w = Math.min(side, x1 - tx);
-        const h = Math.min(side, y1 - ty);
+        const w = Math.min(tileWidth, x1 - tx);
+        const h = Math.min(tileHeight, y1 - ty);
         if (
           !this.host.draw(
             step.object,
@@ -735,6 +747,41 @@ export class DisplayBitmaps {
       repaint(store);
     }
   }
+}
+
+/** Length along the longer axis of strips spanning the draw, or zero to keep square tiles. */
+function stripLength(
+  width: number,
+  height: number,
+  side: number,
+  margin: number,
+  samples: number,
+  limit: number,
+): number {
+  const shorter = Math.min(width, height);
+  const longer = Math.max(width, height);
+  const pad = 2 * margin;
+  const sampled = layerSide((shorter + pad) * samples);
+  // Size the strip in whole pool blocks so rounding its layer up still fits the sample budget.
+  const blocks = Math.floor(Math.min(limit, TILE_TEXELS / sampled) / LAYER_STEP);
+  const usable = Math.floor((blocks * LAYER_STEP) / samples) - pad;
+  if (shorter <= 0 || sampled > limit || usable <= 0) {
+    return 0;
+  }
+
+  const strips = Math.ceil(longer / usable);
+  const columns = Math.ceil(width / side);
+  const rows = Math.ceil(height / side);
+  // Each tile walks the same artwork. Save walks only if their filter margins also fit
+  // within the number of pixels the square grid would draw.
+  if (
+    strips >= columns * rows ||
+    (longer + strips * pad) * (shorter + pad) > (width + columns * pad) * (height + rows * pad)
+  ) {
+    return 0;
+  }
+
+  return Math.ceil(longer / strips);
 }
 
 /** The Bitmaps showing `store` walked again, as what they show changed though the store did not. */
