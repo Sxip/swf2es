@@ -1126,7 +1126,7 @@
   "avm2/edittext_tab_stops": {"matched":60,"lines":60,"traced":60,"error":null},
   "avm2/edittext_tag_indent": {"matched":51,"lines":51,"traced":51,"error":null},
   "avm2/edittext_underline": {"matched":40,"lines":40,"traced":40,"error":null},
-  "avm2/edittext_width_height": {"matched":42,"lines":104,"traced":104,"error":null},
+  "avm2/edittext_width_height": {"matched":104,"lines":104,"traced":104,"error":null},
   "avm2/edittext_wordwrap_word": {"matched":150,"lines":150,"traced":150,"error":null},
   "avm2/edittext_wrap_breaks": {"matched":33,"lines":2375,"traced":42,"error":null},
   "avm2/element_format_clone": {"matched":0,"lines":44,"traced":0,"error":"Error: swf2es: native flash.text.engine::ElementFormat#get:fontDescription is not supported yet"},
