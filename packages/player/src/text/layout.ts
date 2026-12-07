@@ -3,6 +3,9 @@
 // metrics, the line and character queries, autoSize and the renderer all
 // read. adl sets the rules, with fonts of rectangles from the tests' SWF
 // writer.
+// Word-break classes after Ruffle's html/line_wrapping.rs and wstr/src/utils.rs
+// (https://github.com/ruffle-rs/ruffle), MIT OR Apache-2.0,
+// Copyright (c) 2018-2022 Ruffle LLC and Ruffle contributors.
 import { type Font, type Glyph, glyphOf } from "@swf2es/format";
 import { deviceMetrics, type FontSet } from "./fonts.js";
 import type { CharFormat } from "./text.js";
@@ -293,6 +296,7 @@ export function layoutText(field: LayoutField): TextLayout {
           first ? firstRoom : room,
           first ? firstLeft : left,
           stops,
+          (field.swfVersion ?? 8) < 8,
         );
       }
 
@@ -472,6 +476,19 @@ function justify(text: string, chars: LaidChar[], room: number): void {
   }
 }
 
+// These bind to the preceding or following character even in scripts that normally break
+// between any two characters. AIR's line breaks include small kana and presentation forms.
+const BOTH = "\u00a0\u0f0c\u2007\u2011\u202f\ufeff";
+const OPENING = "([{（［｛〈《「⁅『【〖〚﴾﹙〝︻﹁﹃︵༺༼᚛〈〔〘︷︹︽︿﹛﹝｢‚„⁽₍" + BOTH;
+const CLOSING =
+  ")]}）］｝〉》?!;:,.」⁆』】〕〙﹞﴿﹚？！；：，．、。〜︺﹀﹂﹄︶〟" +
+  "։‼⁄⁾₎๚๛༻༽᚜។៖ៗ៘៙៚〉々〗〛〞ぁぃぅぇぉっゃゅょゎ゛゜ゝゞァィゥェォッャュョヮヵヶ・ヽ︸︼︾﹐﹒﹔﹕﹖﹗﹜｡｣､･ｧｨｩｪｫｬ" +
+  BOTH;
+
+function looseBreak(code: number): boolean {
+  return code >= 0x2300 || (code >= 0x600 && code < 0x1e00) || (code >= 0x500 && code < 0x530);
+}
+
 /** The end, exclusive, of a wrapped line from `from` with `room` twips. */
 function wrap(
   text: string,
@@ -481,6 +498,7 @@ function wrap(
   room: number,
   origin: number,
   stops: number[] | null,
+  legacy: boolean,
 ): number {
   let width = 0;
   let i = from;
@@ -490,9 +508,31 @@ function wrap(
     let wordEnd = i;
     let wordWidth = width;
     let fitOffset = 0;
-    while (wordEnd < measures.length && text[start + wordEnd] !== " ") {
+    let previous = 0;
+    while (wordEnd < measures.length) {
+      const index = start + wordEnd;
+      const code = text.charCodeAt(index);
+      if (wordEnd > i) {
+        if (code === 32 && !(looseBreak(previous) && OPENING.includes(text[index - 1]))) {
+          break;
+        }
+
+        if (looseBreak(previous) || looseBreak(code)) {
+          if (
+            !(previous >= 0xd800 && previous <= 0xdbff && code >= 0xdc00 && code <= 0xdfff) &&
+            !OPENING.includes(text[index - 1]) &&
+            !CLOSING.includes(text[index])
+          ) {
+            break;
+          }
+        } else if (previous === 32 || previous === 45 || (legacy && code === 45)) {
+          break;
+        }
+      }
+
+      previous = code;
       const m = measures[wordEnd];
-      if (text.charCodeAt(start + wordEnd) === 9) {
+      if (code === 9) {
         const at = Math.trunc(wordWidth);
         wordWidth = nextTab(origin + at, m.pen, stops) - origin;
         if (i !== from) {
@@ -506,17 +546,18 @@ function wrap(
       }
 
       if (Math.trunc(wordWidth + fitOffset) > room) {
-        // A tab wider than an empty line still takes its trailing spaces with it.
-        if (wordEnd === from && text.charCodeAt(start + from) === 9) {
-          do {
-            wordEnd++;
-          } while (text[start + wordEnd] === " ");
+        // Trailing spaces stay with the line, including NBSP. Inside a word NBSP binds.
+        let end = i > from ? i : Math.max(wordEnd, from + 1);
+        while (end < measures.length) {
+          const trailing = text.charCodeAt(start + end);
+          if (trailing !== 32 && trailing !== 160) {
+            break;
+          }
 
-          return wordEnd;
+          end++;
         }
 
-        // On a line of its own, it breaks before the character that runs past, one at least.
-        return i > from ? i : Math.max(wordEnd, from + 1);
+        return end;
       }
 
       wordEnd++;
