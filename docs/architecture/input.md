@@ -509,7 +509,11 @@ it goes in at the caret, over the selection, and `Event.CHANGE` follows.
 Backspace, Delete, the arrows, Home and End move and delete, Up and Down
 by a line, Shift extends the selection, Ctrl+A selects all (Ctrl with
 Alt is AltGr, and types), and Enter adds a line only to a multiline
-field. A press in a selectable field puts its caret at the nearer side
+field. Published static labels stored as DefineEditText pass a hit on
+nonselectable plain text to the artwork behind them. Selection and links
+can take the pointer. Over an active static label Flash Player 32 keeps
+the previous hover chain and handles focus, links and the wheel.
+A press in a selectable field puts its caret at the nearer side
 of the character pressed, and a drag from there selects, by words after
 a double click and by lines after a triple click, as Ruffle's does (two
 presses within half a second and two pixels make a double). A click

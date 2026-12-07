@@ -184,6 +184,14 @@ package
 			{
 				trace("replaceText with a sheet", e.errorID);
 			}
+			var hidden:TextField = new TextField();
+			hidden.multiline = true;
+			hidden.styleSheet = sheet;
+			hidden.htmlText = "a<li class='gone'>b</li>c";
+			trace("hidden list item", hidden.text.split("\r").join("|"), hidden.length);
+			hidden.htmlText = "a<span class='gone'><li></li></span>c";
+			trace("list item in hidden span", hidden.text.split("\r").join("|"));
+
 			field.styleSheet = null;
 			trace("no sheet", field.styleSheet, field.htmlText);
 		}
