@@ -1397,6 +1397,68 @@ async function check(): Promise<void> {
           },
         ],
         [
+          "the sidebar filters pages, opens matching groups and restores them when cleared",
+          async () => {
+            try {
+              for (const width of [1360, 390]) {
+                await send("Emulation.setDeviceMetricsOverride", {
+                  width,
+                  height: 1100,
+                  deviceScaleFactor: 1,
+                  mobile: false,
+                });
+                const previous = await value<number>("performance.timeOrigin");
+                await send("Page.navigate", { url: `${base}docs/install/` });
+                await until(
+                  `performance.timeOrigin !== ${previous} && document.readyState === 'complete' && !!document.getElementById('sidebar-filter') && !document.getElementById('sidebar-filter').disabled`,
+                );
+                if (width === 390) {
+                  await value("document.querySelector('.sl-menu-button').click()");
+                }
+
+                const originalLinks = await value<string[]>(
+                  "[...document.querySelectorAll('#sidebar-navigation .top-level a')].map(e => e.href)",
+                );
+                const groups = "[...document.querySelectorAll('#sidebar-navigation details')]";
+                const before = await value<boolean[]>(
+                  `(() => { ${groups}.at(2).open = false; return ${groups}.map(e => e.open); })()`,
+                );
+                await value("document.getElementById('sidebar-filter').focus()");
+                await send("Input.insertText", { text: " HEADLESS " });
+                const visible =
+                  "[...document.querySelectorAll('#sidebar-navigation .top-level a')].filter(e => !e.closest('li').hidden)";
+                assert.deepEqual(await value(`${visible}.map(e => e.textContent.trim())`), [
+                  "Run a SWF headless in node",
+                ]);
+                assert.equal(await value(`${visible}[0].closest('details').open`), true);
+                await value("document.getElementById('sidebar-filter').select()");
+                await send("Input.insertText", { text: "no-such-sidebar-page" });
+                assert.equal(
+                  await value("document.getElementById('sidebar-filter-status').textContent"),
+                  "No matching pages.",
+                );
+                assert.equal(await value(`${visible}.length`), 0);
+                await value(
+                  "(() => { const input = document.getElementById('sidebar-filter'); input.value = ''; input.dispatchEvent(new Event('input')); })()",
+                );
+                assert.deepEqual(await value(`${visible}.map(e => e.href)`), originalLinks);
+                assert.equal(
+                  await value("document.getElementById('sidebar-filter-status').textContent"),
+                  "",
+                );
+                assert.deepEqual(await value(`${groups}.map(e => e.open)`), before);
+              }
+            } finally {
+              await send("Emulation.setDeviceMetricsOverride", {
+                width: 1000,
+                height: 1100,
+                deviceScaleFactor: 1,
+                mobile: false,
+              });
+            }
+          },
+        ],
+        [
           "the guide's pages are there, and every link within the site leads somewhere",
           async () => {
             const crawled = await value<{ pages: [string, string][]; broken: string[] }>(
