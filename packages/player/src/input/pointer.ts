@@ -15,7 +15,7 @@ import { dispatchEvent, heard } from "../scripting/events.js";
 import type { Scripting } from "../scripting.js";
 import { maxScrollV } from "../text/layout.js";
 import { type Drag, dragTo, dropTargets, objectUnder } from "./drag.js";
-import { pickChecks, pointerTarget } from "./hit-test.js";
+import { pickChecks, pointerTarget, textLinkAt } from "./hit-test.js";
 import type { KeyboardInput } from "./keyboard.js";
 
 export interface PointerState {
@@ -259,7 +259,10 @@ export class PointerInput implements Pointer {
     related: DisplayObject | null = null,
     delta = 0,
   ): void {
-    if (!target.object) {
+    if (
+      !target.object ||
+      (target instanceof TextObject && target.wasStatic && type !== "mouseWheel")
+    ) {
       return;
     }
 
@@ -627,7 +630,9 @@ export class PointerInput implements Pointer {
   /** Move the hover to `target`: out and roll outs from what it was over, roll overs and over on what it is. */
   private hoverTo(target: DisplayObject | null, p: PointerState, down: boolean): void {
     const previous = this.hover;
-    if (target === previous) {
+    // A published static label can act on its links and selection while
+    // Flash keeps the hover chain at the last ordinary mouse target.
+    if (target === previous || (target instanceof TextObject && target.wasStatic)) {
       return;
     }
 
@@ -712,21 +717,13 @@ export class PointerInput implements Pointer {
     }
   }
 
-  private linkAt(field: TextObject, p: PointerState): string {
-    if (!field.model.mayHaveLinks) {
-      return "";
-    }
-
-    const m = invert(toStage(field, this.stage));
-    return m ? field.linkAt(...apply(m, p.x, p.y)) : "";
-  }
-
   /** The left button pressed or let go over `target`: focus, a button's state, and the mouse events. */
   private button(type: "down" | "up", target: DisplayObject | null, p: PointerState): void {
     if (type === "down") {
       this.held = true;
       this.pressed = target;
-      this.pressedLink = target instanceof TextObject ? this.linkAt(target, p) : "";
+      this.pressedLink =
+        target instanceof TextObject ? textLinkAt(target, this.stage, p.x, p.y) : "";
       // Ruffle's rule: within half a second and two pixels of the last
       // press; and on its target, as Flash Player 32 counts a double click.
       const last = this.lastPress;
@@ -767,7 +764,7 @@ export class PointerInput implements Pointer {
         down &&
         Math.abs(p.x - down.x) < 5 &&
         Math.abs(p.y - down.y) < 5 &&
-        this.linkAt(target, p) === url
+        textLinkAt(target, this.stage, p.x, p.y) === url
       ) {
         const s = this.scripting;
         const event = s.rt.construct(
@@ -816,7 +813,7 @@ export class PointerInput implements Pointer {
     const name = button === 2 ? "right" : "middle";
     if (type === "down") {
       this.pressedOther[button] = target;
-      const object = target?.object;
+      const object = target instanceof TextObject && target.wasStatic ? null : target?.object;
       this.heardOther[button] =
         !!object && (heard(object, `${name}MouseDown`) || heard(object, `${name}Click`));
       if (target) {
@@ -876,14 +873,17 @@ export class PointerInput implements Pointer {
       return legacy;
     }
 
-    const d = this.hover;
+    const d =
+      this.last && this.found instanceof TextObject && this.found.wasStatic
+        ? this.found
+        : this.hover;
     // A disabled button keeps its hand, as Ruffle's AVM2 button does.
     if (d instanceof ButtonObject) {
       return d.useHandCursor ? "pointer" : "default";
     }
 
     if (d instanceof TextObject) {
-      if (this.last && this.linkAt(d, this.last)) {
+      if (this.last && textLinkAt(d, this.stage, this.last.x, this.last.y)) {
         return "pointer";
       }
 

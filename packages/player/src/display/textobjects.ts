@@ -13,7 +13,7 @@ import {
   TWIPS,
 } from "../text/layout.js";
 import { type PlacedGlyph, placeGlyphs } from "../text/static.js";
-import { TextModel } from "../text/text.js";
+import { type CharFormat, TextModel } from "../text/text.js";
 import { CONTENT, DisplayObject, TRANSFORM } from "./displayobject.js";
 import type { Character, Library, StaticTextCharacter, TextCharacter } from "./timeline.js";
 
@@ -98,6 +98,11 @@ export class TextObject extends DisplayObject {
    */
   private fitPending = false;
   selectable = true;
+
+  get wasStatic(): boolean {
+    return this.definition?.definition.wasStatic ?? false;
+  }
+
   maxChars = 0;
   displayAsPassword = false;
   get condenseWhite(): boolean {
@@ -336,12 +341,7 @@ export class TextObject extends DisplayObject {
     const layout = this.layout;
     const height = (layout.height + 2 * GUTTER) / 20;
     if (!this.wordWrap) {
-      // An input field is a little wider, by its default size, so that a caret
-      // at its text's end is in view (adl: 97 twips at 20 points).
-      const room =
-        this.type === "input"
-          ? Math.trunc((Math.max(0, this.model.defaultFormat.size) * TWIPS * 250) / 1024)
-          : 0;
+      const room = this.type === "input" ? this.caretRoom() : 0;
       const width = (layout.width + 2 * GUTTER + room) / 20;
       const moved =
         this.autoSize === "center"
@@ -359,6 +359,45 @@ export class TextObject extends DisplayObject {
 
     this.height = height;
     this.invalidate(CONTENT);
+  }
+
+  /** Flash reserves a quarter of the default embedded font's line height for the caret,
+   * even when the last run uses a different font or size. */
+  private caretRoom(): number {
+    const format = this.model.defaultFormat;
+    if (!this.embedFonts) {
+      return Math.trunc((Math.max(0, format.size) * TWIPS * 250) / 1024);
+    }
+
+    const quarter = this.caretQuarter(format);
+    let room = Math.trunc(quarter);
+    if (format.italic) {
+      const text = this.model.text;
+      if (text.length === 0) {
+        room += Math.ceil(quarter);
+      } else if (text.endsWith("\r")) {
+        // The extra allowance uses the break's own font and rounds down.
+        const end = this.model.formats[text.length - 1];
+        room += Math.trunc(end === format ? quarter : this.caretQuarter(end));
+      }
+    }
+
+    return room;
+  }
+
+  private caretQuarter(format: CharFormat): number {
+    const font = this.fonts?.find(format.font, format.bold, format.italic);
+    if (
+      !font?.layout ||
+      (this.avm1 && (font.bold !== format.bold || font.italic !== format.italic))
+    ) {
+      return 0;
+    }
+
+    const size = Math.max(0, format.size) * TWIPS;
+    const ascent = Math.trunc((font.ascent * size) / font.em);
+    const descent = Math.trunc((font.descent * size) / font.em);
+    return (ascent + descent) / 4;
   }
 
   /** A script set its text, its size or its autoSize: under autoSize, the fit waits (fitPending). */

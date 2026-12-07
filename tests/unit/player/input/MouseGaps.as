@@ -16,6 +16,7 @@ package
 	// probe also logged each line, and took cmd, through ExternalInterface.
 	public class MouseGaps extends Sprite
 	{
+		public var label:TextField;
 		private var named:Object = {};
 
 		private function box(name:String, x:Number, y:Number, size:Number):Sprite
