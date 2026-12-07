@@ -55,6 +55,7 @@ matrix-hit 100,80,0 1
 matrix-hit 140,50,0 -1
 matrix-hit 162,85,0 -1
 matrix-hit 40,40,0 -1
+moved 0 5 -1 4
 corner 0 -1
 corner 1 -1
 corner 2 -1
@@ -74,3 +75,6 @@ singular 1000,0 2
 singular -0.05,0 -1
 singular 1000,1000 -1
 range 0 1 0
+detached child 0 -1
+detached parent 0 -1
+reattached parent 4 0

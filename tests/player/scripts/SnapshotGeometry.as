@@ -51,6 +51,7 @@ package
 			var isolated:Sprite = new Sprite();
 			addChild(isolated);
 			isolated.addChild(a);
+			trace("moved", n.getTextRunInfo(0, 3).length, n.getTextRunInfo(4, 8).length, n.hitTestTextNearPos(100, 50), n.hitTestTextNearPos(40, 100));
 			var one:TextSnapshot = isolated.textSnapshot;
 			a.transform.matrix = new Matrix(0.75, 0.5, -0.25, 1.3, -1.15, -3.3);
 			for each (var cell:Object in one.getTextRunInfo(0, 1))
@@ -69,6 +70,12 @@ package
 			var detached:Sprite = new Sprite();
 			detached.addChild(a);
 			rows(detached.textSnapshot, 0, 1);
+			trace("detached child", one.getTextRunInfo(0, 3).length, one.hitTestTextNearPos(30, 30));
+			isolated.addChild(a);
+			removeChild(isolated);
+			trace("detached parent", one.getTextRunInfo(0, 3).length, one.hitTestTextNearPos(30, 30));
+			addChild(isolated);
+			trace("reattached parent", one.getTextRunInfo(0, 3).length, one.hitTestTextNearPos(30, 30));
 		}
 	}
 }

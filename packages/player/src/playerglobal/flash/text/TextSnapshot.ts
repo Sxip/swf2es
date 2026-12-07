@@ -68,6 +68,7 @@ export function textSnapshotOf(s: Scripting, container: Container): avm2.AsObjec
   }
 
   snapshot.$snapshotSpans = spans;
+  snapshot.$snapshotContainer = spans.length ? container : null;
   snapshot.$snapshotText = text;
   return snapshot;
 }
@@ -120,6 +121,7 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
   const natives: avm2.Natives = {};
 
   class TextSnapshotNatives {
+    declare $snapshotContainer: Container | null;
     declare $snapshotText: string;
     declare $snapshotSpans: SnapshotSpan[];
     declare $snapshotLower: string | undefined;
@@ -260,12 +262,17 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
 
     getTextRunInfo(beginIndex: number, endIndex: number): avm2.AsObject {
       const result: avm2.Value[] = [];
+      const owner = this.$snapshotContainer;
+      if (!owner || !onStage(s, owner)) {
+        return s.rt.array(result);
+      }
+
       const length = this.$snapshotText.length;
       const from = Math.max(0, Math.min(length - 1, beginIndex));
       const to = Math.max(from, Math.min(length - 1, endIndex)) + 1;
       const box = new GlyphBox();
       for (const span of this.$snapshotSpans) {
-        if (span.end <= from || span.start >= to) {
+        if (span.object.parent !== owner || span.end <= from || span.start >= to) {
           continue;
         }
 
@@ -333,11 +340,20 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
     }
 
     hitTestTextNearPos(x: number, y: number, maxDistance = 0): number {
+      const owner = this.$snapshotContainer;
+      if (!owner || !onStage(s, owner)) {
+        return -1;
+      }
+
       const px = Math.trunc(x * 20);
       const py = Math.trunc(y * 20);
       let nearest = -1;
       let limit = Math.trunc(Math.max(0, maxDistance) * 20) ** 2;
       for (const span of this.$snapshotSpans) {
+        if (span.object.parent !== owner) {
+          continue;
+        }
+
         const m = glyphMatrix(span);
         const a = m.a * 20,
           b = m.b * 20,
