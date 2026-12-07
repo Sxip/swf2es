@@ -28,8 +28,6 @@
       "flash.text::TextField#insertXMLText",
       "flash.text::TextSnapshot#getSelected",
       "flash.text::TextSnapshot#getSelectedText",
-      "flash.text::TextSnapshot#getTextRunInfo",
-      "flash.text::TextSnapshot#hitTestTextNearPos",
       "flash.text::TextSnapshot#setSelectColor",
       "flash.text::TextSnapshot#setSelected",
       "flash.ui::GameInputControl#get:device",

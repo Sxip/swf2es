@@ -499,6 +499,10 @@ function textSnapshot(abc: Uint8Array, script = "SnapshotProbe"): Uint8Array {
       }),
       w.staticText({
         id: 3,
+        matrix:
+          script === "SnapshotGeometry"
+            ? { a: 1.5, b: 0.25, c: 0.5, d: 1.25, tx: 175, ty: -111 }
+            : undefined,
         bounds: [0, 1200, -800, 300],
         records: [
           {
@@ -1147,6 +1151,15 @@ export const textCases: PlayerCase[] = [
     capture: [1, 2, 3],
     tolerance: 32,
     maxOutliers: 60,
+  },
+  {
+    name: "text-snapshot-geometry",
+    swf: (abc) => textSnapshot(abc, "SnapshotGeometry"),
+    script: "SnapshotGeometry",
+    frames: 2,
+    capture: [],
+    tolerance: 0,
+    maxOutliers: 0,
   },
   {
     name: "text-snapshot-ranges",

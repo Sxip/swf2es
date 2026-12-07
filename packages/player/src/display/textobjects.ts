@@ -1,3 +1,4 @@
+import type { Font } from "@swf2es/format";
 // The text display objects: a StaticText's placed glyphs, and a
 // TextField's model, rectangle, layout and selection.
 import type { avm2 } from "@swf2es/runtime";
@@ -28,6 +29,29 @@ export class StaticTextObject extends DisplayObject {
   ) {
     super();
     this.character = definition;
+  }
+
+  /** Ends of the placed glyphs in each authoring record, for a snapshot's indexInRun. */
+  snapshotRecordEnds(definition: StaticTextCharacter): number[] {
+    const ends: number[] = [];
+    let count = 0;
+    let font: Font | null = null;
+    for (const record of definition.definition.records) {
+      if (record.font !== null) {
+        const c = this.characters.get(record.font);
+        font = c?.type === "font" ? c.font : null;
+      }
+
+      for (const entry of record.glyphs) {
+        if (font?.glyphs[entry.index]) {
+          count++;
+        }
+      }
+
+      ends.push(count);
+    }
+
+    return ends;
   }
 
   /** Show another text in its place, its glyphs laid out when next asked for. */

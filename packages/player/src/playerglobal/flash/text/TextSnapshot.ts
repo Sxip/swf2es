@@ -1,15 +1,22 @@
 // A snapshot's search indices count authored glyphs across the container's
 // direct static texts, including those on another line or in another text.
+import type { Matrix } from "@swf2es/format";
 import { avm2 } from "@swf2es/runtime";
 import { type Container, StaticTextObject } from "../../../display/display.js";
+import { concat, halfEven } from "../../../display/geometry.js";
+import type { StaticTextCharacter } from "../../../display/timeline.js";
 import type { Scripting } from "../../../scripting.js";
-
+import type { PlacedGlyph } from "../../../text/static.js";
 import { onStage } from "../display/DisplayObject.js";
 
 interface SnapshotSpan {
   start: number;
   end: number;
   firstBreak: number;
+  object: StaticTextObject;
+  definition: StaticTextCharacter;
+  glyphs: PlacedGlyph[];
+  recordEnds?: number[];
 }
 
 export function textSnapshotOf(s: Scripting, container: Container): avm2.AsObject {
@@ -40,13 +47,81 @@ export function textSnapshotOf(s: Scripting, container: Container): avm2.AsObjec
     }
 
     if (attached && text.length > start) {
-      spans.push({ start, end: text.length, firstBreak });
+      spans.push({
+        start,
+        end: text.length,
+        firstBreak,
+        object: child,
+        definition: child.definition,
+        glyphs: placed.glyphs,
+      });
     }
   }
 
   snapshot.$snapshotSpans = spans;
   snapshot.$snapshotText = text;
   return snapshot;
+}
+
+/** From the authored glyph coordinates in twips to the snapshot container in pixels. */
+function glyphMatrix(span: SnapshotSpan): Matrix {
+  const local = span.definition.definition.matrix;
+  const m = concat({ ...local, tx: local.tx / 20, ty: local.ty / 20 }, span.object.matrix);
+  m.a /= 20;
+  m.b /= 20;
+  m.c /= 20;
+  m.d /= 20;
+  return m;
+}
+
+/** Flash reports the transformed corners to the nearest twip. */
+const twip = (v: number): number => halfEven(v * 20) / 20;
+
+class GlyphBox {
+  x0 = 0;
+  y0 = 0;
+  x1 = 0;
+  y1 = 0;
+  x2 = 0;
+  y2 = 0;
+  x3 = 0;
+  y3 = 0;
+  x = 0;
+  y = 0;
+
+  set(m: Matrix, g: PlacedGlyph): void {
+    const scale = g.height / g.font.em;
+    const advance = g.glyph.advance * scale;
+    const top = -g.font.ascent * scale;
+    const bottom = g.font.descent * scale;
+    this.x = m.a * g.x + m.c * g.y + m.tx;
+    this.y = m.b * g.x + m.d * g.y + m.ty;
+    this.x0 = twip(this.x + m.c * bottom);
+    this.y0 = twip(this.y + m.d * bottom);
+    this.x1 = twip(this.x + m.a * advance + m.c * bottom);
+    this.y1 = twip(this.y + m.b * advance + m.d * bottom);
+    this.x2 = twip(this.x + m.a * advance + m.c * top);
+    this.y2 = twip(this.y + m.b * advance + m.d * top);
+    this.x3 = twip(this.x + m.c * top);
+    this.y3 = twip(this.y + m.d * top);
+  }
+
+  contains(x: number, y: number): boolean {
+    const dx = this.x1 - this.x0,
+      dy = this.y1 - this.y0;
+    const ex = this.x3 - this.x0,
+      ey = this.y3 - this.y0;
+    const det = dx * ey - dy * ex;
+    if (det === 0) {
+      return false;
+    }
+
+    const px = x - this.x0,
+      py = y - this.y0;
+    const u = (px * ey - py * ex) / det,
+      v = (dx * py - dy * px) / det;
+    return u >= 0 && u <= 1 && v >= 0 && v <= 1;
+  }
 }
 
 export function textSnapshotNatives(s: Scripting): avm2.Natives {
@@ -100,6 +175,107 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
       }
 
       return result;
+    }
+
+    getTextRunInfo(beginIndex: number, endIndex: number): avm2.AsObject {
+      const result: avm2.Value[] = [];
+      const length = this.$snapshotText.length;
+      const from = Math.max(0, Math.min(length - 1, beginIndex));
+      const to = Math.max(from, Math.min(length - 1, endIndex)) + 1;
+      const box = new GlyphBox();
+      for (const span of this.$snapshotSpans) {
+        if (span.end <= from || span.start >= to) {
+          continue;
+        }
+
+        const ends = (span.recordEnds ??= span.object.snapshotRecordEnds(span.definition));
+        const m = glyphMatrix(span);
+        let rec = 0;
+        for (
+          let i = Math.max(0, from - span.start);
+          i < Math.min(span.glyphs.length, to - span.start);
+          i++
+        ) {
+          while (rec + 1 < ends.length && i >= ends[rec]) {
+            rec++;
+          }
+
+          const g = span.glyphs[i];
+          box.set(m, g);
+          result.push(
+            s.rt.newObject([
+              "indexInRun",
+              i - (rec ? ends[rec - 1] : 0),
+              "selected",
+              false,
+              "font",
+              g.font.name,
+              "color",
+              g.color >>> 0,
+              "height",
+              g.height / 20,
+              "matrix_a",
+              m.a,
+              "matrix_b",
+              m.b,
+              "matrix_c",
+              m.c,
+              "matrix_d",
+              m.d,
+              "matrix_tx",
+              twip(box.x),
+              "matrix_ty",
+              twip(box.y),
+              "corner0x",
+              box.x0,
+              "corner0y",
+              box.y0,
+              "corner1x",
+              box.x1,
+              "corner1y",
+              box.y1,
+              "corner2x",
+              box.x2,
+              "corner2y",
+              box.y2,
+              "corner3x",
+              box.x3,
+              "corner3y",
+              box.y3,
+            ]),
+          );
+        }
+      }
+
+      return s.rt.array(result);
+    }
+
+    hitTestTextNearPos(x: number, y: number, maxDistance = 0): number {
+      const box = new GlyphBox();
+      // Sub-twip mouse coordinates are truncated before the bounds test.
+      x = Math.trunc(x * 20) / 20;
+      y = Math.trunc(y * 20) / 20;
+      let nearest = -1;
+      let limit = Math.max(0, maxDistance) ** 2;
+      for (const span of this.$snapshotSpans) {
+        const m = glyphMatrix(span);
+        for (let i = 0; i < span.glyphs.length; i++) {
+          box.set(m, span.glyphs[i]);
+          if (box.contains(x, y)) {
+            return span.start + i;
+          }
+
+          const dx = (box.x0 + box.x2) / 2 - x,
+            dy = (box.y0 + box.y2) / 2 - y;
+          const distance = dx * dx + dy * dy;
+          if (distance < limit) {
+            nearest = span.start + i;
+            limit = distance;
+          }
+        }
+      }
+
+      return nearest;
     }
 
     findText(beginIndex: number, textToFind: string | null, caseSensitive: boolean): number {
