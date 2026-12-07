@@ -32,11 +32,17 @@ package
 			show("longer replacement", second);
 			g.setChildIndex(b, 0);
 			first.setSelected(2, 2, true);
-			trace("virtual glyph", first.getSelected(2, 2), first.getSelectedText(), second.getSelectedText(), first.getTextRunInfo(2, 2).length);
+			trace("virtual glyph", first.getSelected(2, 2), first.getSelectedText(), JSON.stringify(first.getSelectedText(true)), second.getSelectedText(), JSON.stringify(second.getSelectedText(true)), first.getTextRunInfo(2, 2).length);
 			first.setSelected(0, 0, true);
-			trace("shared replacement", first.getSelectedText(), second.getSelectedText());
+			trace("shared replacement", first.getSelectedText(), JSON.stringify(first.getSelectedText(true)), second.getSelectedText(), JSON.stringify(second.getSelectedText(true)));
+			second.setSelected(0, 2, true);
+			trace("short writer", first.getSelectedText(), second.getSelectedText());
+			first.setSelected(3, 3, true);
+			trace("long writer", first.getSelectedText(), second.getSelectedText());
+			second.setSelected(0, 0, false);
+			trace("short clear", first.getSelectedText(), second.getSelectedText());
 			g.setChildIndex(a, 0);
-			trace("returns to original", first.getSelectedText(), second.getSelectedText());
+			trace("returns to original", first.getSelectedText(), JSON.stringify(first.getSelectedText(true)), second.getSelectedText(), JSON.stringify(second.getSelectedText(true)));
 		}
 	}
 }

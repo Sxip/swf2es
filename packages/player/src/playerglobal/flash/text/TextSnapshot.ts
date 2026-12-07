@@ -21,7 +21,6 @@ export function textSnapshotOf(s: Scripting, container: Container): avm2.AsObjec
   const spans: SnapshotSpan[] = [];
   const attached = onStage(s, container);
   let text = "";
-  let lineEnds: Set<number> | undefined;
   for (const child of container.children) {
     if (!(child instanceof StaticTextObject)) {
       continue;
@@ -34,16 +33,10 @@ export function textSnapshotOf(s: Scripting, container: Container): avm2.AsObjec
       text += placed.text;
     } else {
       // StaticText.text inserts line feeds at pen moves. Search indices only count glyphs.
-      let previousY = placed.glyphs[0]?.y;
+      const firstY = placed.glyphs[0]?.y;
       for (const { glyph, y } of placed.glyphs) {
-        if (y !== previousY) {
-          if (firstBreak < 0) {
-            firstBreak = text.length;
-          }
-
-          lineEnds ??= new Set();
-          lineEnds.add(text.length);
-          previousY = y;
+        if (firstBreak < 0 && y !== firstY) {
+          firstBreak = text.length;
         }
 
         text += String.fromCharCode(glyph.code);
@@ -68,7 +61,6 @@ export function textSnapshotOf(s: Scripting, container: Container): avm2.AsObjec
     }
   }
 
-  snapshot.$snapshotLineEnds = lineEnds;
   snapshot.$snapshotSpans = spans;
   let path: string[] | null = null;
   if (spans.length) {
@@ -197,7 +189,6 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
     declare $snapshotText: string;
     declare $snapshotSpans: SnapshotSpan[];
     declare $snapshotIndices?: Map<string, number>;
-    declare $snapshotLineEnds?: Set<number>;
     declare $snapshotLower: string | undefined;
 
     get charCount(): number {
@@ -285,26 +276,23 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
         }
 
         const placed = object.glyphs;
+        const length = span.end - span.start;
+        // A writer with a different captured length starts a new selection.
+        if (placed.selected && placed.selected.length !== length) {
+          placed.selected = undefined;
+          placed.selectedCount = 0;
+          object.invalidate(CONTENT);
+        }
+
         if (!select && !placed.selected) {
           continue;
         }
 
-        if (select && (!placed.selected || to > placed.selected.length)) {
-          const grown = new Uint8Array(span.end - span.start);
-          if (placed.selected) {
-            grown.set(placed.selected);
-          }
-
-          placed.selected = grown;
-        }
-
+        placed.selected ??= new Uint8Array(length);
         const bits = placed.selected;
-        if (!bits) {
-          continue;
-        }
         const value = select ? 1 : 0;
         let changed = 0;
-        for (let i = from; i < Math.min(to, bits.length); i++) {
+        for (let i = from; i < to; i++) {
           if (bits[i] !== value) {
             bits[i] = value;
             changed++;
@@ -330,9 +318,10 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
 
       let result = "";
       for (const span of this.$snapshotSpans) {
-        const bits = textAt(this, owner, span)?.glyphs.selected;
+        const layout = textAt(this, owner, span)?.glyphs;
+        const bits = layout?.selected;
         const first = bits?.indexOf(1) ?? -1;
-        if (!bits || first < 0 || first >= span.end - span.start) {
+        if (!layout || !bits || first < 0 || first >= span.end - span.start) {
           continue;
         }
 
@@ -341,9 +330,20 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
         }
 
         for (let i = first; i >= 0 && i < span.end - span.start; i = bits.indexOf(1, i + 1)) {
-          result += this.$snapshotText[span.start + i];
-          if (includeLineEndings && this.$snapshotLineEnds?.has(span.start + i + 1)) {
-            result += "\n";
+          if (!includeLineEndings) {
+            result += this.$snapshotText[span.start + i];
+            continue;
+          }
+
+          // With line endings Flash reads the current glyph, even when a
+          // different static text now has the captured instance name.
+          const index = Math.min(i, layout.glyphs.length - 1);
+          const glyph = layout.glyphs[index];
+          if (glyph) {
+            result += String.fromCharCode(glyph.glyph.code);
+            if (layout.glyphs[index + 1] && glyph.y !== layout.glyphs[index + 1].y) {
+              result += "\n";
+            }
           }
         }
       }
