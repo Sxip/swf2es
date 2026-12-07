@@ -45,6 +45,7 @@ export function textSnapshotOf(s: Scripting, container: Container): avm2.AsObjec
   }
 
   snapshot.$snapshotSpans = spans;
+  snapshot.$snapshotContainer = spans.length ? container : null;
   snapshot.$snapshotText = text;
   return snapshot;
 }
@@ -53,6 +54,7 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
   const natives: avm2.Natives = {};
 
   class TextSnapshotNatives {
+    declare $snapshotContainer: Container | null;
     declare $snapshotText: string;
     declare $snapshotSpans: SnapshotSpan[];
     declare $snapshotLower: string | undefined;
@@ -64,7 +66,7 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
     getText(beginIndex: number, endIndex: number, includeLineEndings = false): string {
       const text = this.$snapshotText;
       const spans = this.$snapshotSpans;
-      if (!spans.length) {
+      if (!this.$snapshotContainer || !onStage(s, this.$snapshotContainer)) {
         return "";
       }
 

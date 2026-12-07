@@ -23,6 +23,11 @@ package
 			trace("detached", before.charCount, JSON.stringify(before.getText(0, 10)), JSON.stringify(s.getText(0, 10)));
 			addChild(detached);
 			trace("added", JSON.stringify(before.getText(0, 10)), JSON.stringify(detached.textSnapshot.getText(0, 10)));
+			var attached:TextSnapshot = detached.textSnapshot;
+			removeChild(detached);
+			trace("removed container", attached.charCount, attached.findText(0, "W", true), JSON.stringify(attached.getText(0, 10)));
+			addChild(detached);
+			trace("returned container", JSON.stringify(attached.getText(0, 10)));
 			trace("empty", JSON.stringify(new Sprite().textSnapshot.getText(0, 0)));
 		}
 	}
