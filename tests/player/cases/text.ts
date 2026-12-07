@@ -7,6 +7,7 @@ import { as1, bare, cornerFont, type PlayerCase, probeFont, stemFont } from "./c
 
 function loadedFont(compile: Compile): Uint8Array {
   const inner = w.swf({
+    version: 13,
     width: 100,
     height: 50,
     frameRate: 24,
@@ -20,8 +21,12 @@ function loadedFont(compile: Compile): Uint8Array {
         descent: 200,
         glyphs: [{ char: "A", advance: 500, boxes: [[0, -500, 400, 0]] }],
       }),
+      w.editText(2, "", 2000, 480, 0, { multiline: true, font: 1, useOutlines: true }),
       w.doAbc(compile("LoadedFontInner"), "LoadedFontInner"),
-      w.symbolClass([[0, "LoadedFontInner"]]),
+      w.symbolClass([
+        [0, "LoadedFontInner"],
+        [2, "LinkedField"],
+      ]),
       w.showFrame(),
       w.end(),
     ],
@@ -513,6 +518,7 @@ function textInputScroll(abc: Uint8Array): Uint8Array {
 // (scripts/TextScrollHits.as): what the hit tests give for each.
 function textScrollHits(abc: Uint8Array): Uint8Array {
   return w.swf({
+    version: 12, // Last version with unscrolled character bounds.
     width: 330,
     height: 200,
     frameRate: 24,
@@ -984,11 +990,17 @@ function textIndent(abc: Uint8Array): Uint8Array {
       w.backgroundColor(0xffffff),
       pixelFont(1),
       chat,
+      w.editText(3, "a", 1600, 500, 0, {
+        font: 1,
+        fontHeight: 320,
+        layout: { leftMargin: 15, rightMargin: 31, indent: -35, leading: -15 },
+      }),
       w.doAbc(abc, "TextIndent"),
       w.symbolClass([[0, "TextIndent"]]),
       w.place({ depth: 1, character: 2, matrix: { tx: 100, ty: 100 } }),
       w.place({ depth: 2, character: 2, matrix: { tx: 100, ty: 1400 } }),
       w.place({ depth: 3, character: 2, matrix: { tx: 100, ty: 2000 } }),
+      w.place({ depth: 4, character: 3 }),
       w.showFrame(),
       w.end(),
     ],
@@ -1166,6 +1178,25 @@ export const textCases: PlayerCase[] = [
     frames: 1,
     capture: [],
     tolerance: 0,
+    maxOutliers: 0,
+  },
+  {
+    name: "field-autosize-geometry",
+    swf: (abc) => textDraw(abc, "FieldAutosizeGeometry"),
+    script: "FieldAutosizeGeometry",
+    frames: 1,
+    capture: [],
+    tolerance: 0,
+    maxOutliers: 0,
+  },
+  {
+    name: "text-field-markup",
+    swf: (abc) => textDraw(abc, "TextFieldMarkup"),
+    script: "TextFieldMarkup",
+    frames: 1,
+    capture: [1],
+    // The fractional ends of the rules differ by one shade.
+    tolerance: 1,
     maxOutliers: 0,
   },
   {

@@ -13,8 +13,9 @@ import {
   TWIPS,
 } from "../text/layout.js";
 import { type PlacedGlyph, placeGlyphs } from "../text/static.js";
-import { TextModel } from "../text/text.js";
-import { CONTENT, DisplayObject, TRANSFORM } from "./displayobject.js";
+import { type CharFormat, TextModel } from "../text/text.js";
+import { CONTENT, DisplayObject } from "./displayobject.js";
+import { halfEven } from "./geometry.js";
 import type { Character, Library, StaticTextCharacter, TextCharacter } from "./timeline.js";
 
 /** A StaticText: DefineText's glyphs, which only a timeline places; its bounds the tag's. */
@@ -48,6 +49,8 @@ export class StaticTextObject extends DisplayObject {
   }
 }
 
+const TAG_ALIGNS = ["left", "right", "center", "justify"];
+
 /** The fields whose fit a set size left pending, for the frame to settle before it is drawn. */
 const pendingFits = new Set<TextObject>();
 
@@ -71,7 +74,7 @@ export function scrollMoved(a: readonly number[], b: readonly number[]): boolean
  * as HTML if the tag says so, in the format the tag gives.
  */
 export class TextObject extends DisplayObject {
-  readonly model = new TextModel();
+  readonly model: TextModel;
   /** The embedded fonts its text may be in: its SWF's. */
   fonts: FontSet | null = null;
   private laid: { key: string; layout: TextLayout } | null = null;
@@ -98,9 +101,21 @@ export class TextObject extends DisplayObject {
    */
   private fitPending = false;
   selectable = true;
+
+  get wasStatic(): boolean {
+    return this.definition?.definition.wasStatic ?? false;
+  }
+
   maxChars = 0;
   displayAsPassword = false;
-  condenseWhite = false;
+  get condenseWhite(): boolean {
+    return this.model.condenseWhite;
+  }
+
+  set condenseWhite(value: boolean) {
+    this.model.condenseWhite = value;
+  }
+
   antiAliasType = "normal";
   gridFitType = "pixel";
   sharpness = 0;
@@ -136,6 +151,8 @@ export class TextObject extends DisplayObject {
   styleSheet: avm2.AsObject | null = null;
   /** Under a sheet, the HTML a script last set, which htmlText gives back as it was set. */
   htmlSource: string | null = null;
+  /** Setting AS3 defaultTextFormat makes the next whole-text assignment apply it, even to equal text. */
+  defaultFormatPending = false;
   /** Under a sheet, its HTML styled again, as a change to the sheet asks. */
   restyle: (() => void) | null = null;
 
@@ -143,8 +160,12 @@ export class TextObject extends DisplayObject {
     readonly definition: TextCharacter | null,
     initialText = true,
     library: Library | null = null,
+    /** The constructing movie can differ from a linked field's symbol library. */
+    readonly swfVersion = library?.version ?? 0,
   ) {
     super();
+    this.fonts = library?.fonts ?? null;
+    this.model = new TextModel(swfVersion || 8, library?.avm1?.legacyHtmlFontCap);
     this.model.changed = this.textChanged;
     this.character = definition;
     const edit = definition?.definition;
@@ -180,16 +201,17 @@ export class TextObject extends DisplayObject {
     const font =
       definition.font ?? (fontClass === null ? null : (library?.classFont?.(fontClass) ?? null));
     const color = edit.color;
+    const legacyHtml = !!library?.actions && edit.html;
     this.model.defaultFormat = {
       ...this.model.defaultFormat,
       font: font?.name ?? fontClass ?? this.model.defaultFormat.font,
-      bold: font?.bold ?? false,
-      italic: font?.italic ?? false,
+      bold: !legacyHtml && (font?.bold ?? false),
+      italic: !legacyHtml && (font?.italic ?? false),
       size: edit.fontHeight === null ? 12 : edit.fontHeight / 20,
       // RGBA as the tag stores it.
       color:
         color === null ? 0 : ((color & 0xff) << 16) | (color & 0xff00) | ((color >>> 16) & 0xff),
-      align: ["left", "right", "center", "justify"][edit.align] ?? "left",
+      align: legacyHtml && (!edit.hasText || swfVersion < 8) ? "left" : this.tagAlign,
       leftMargin: edit.leftMargin / 20,
       rightMargin: edit.rightMargin / 20,
       indent: edit.indent / 20,
@@ -214,6 +236,7 @@ export class TextObject extends DisplayObject {
         layout: layoutText({
           // A password's characters are laid out, and drawn, as asterisks; its lines stay.
           text: this.displayAsPassword ? text.replace(/[^\r]/g, "*") : text,
+          swfVersion: this.swfVersion,
           formats: this.model.formats,
           defaultFormat: this.model.defaultFormat,
           width: this.width,
@@ -322,29 +345,71 @@ export class TextObject extends DisplayObject {
     const layout = this.layout;
     const height = (layout.height + 2 * GUTTER) / 20;
     if (!this.wordWrap) {
-      // An input field is a little wider, by its default size, so that a caret
-      // at its text's end is in view (adl: 97 twips at 20 points).
-      const room =
-        this.type === "input"
-          ? Math.trunc((Math.max(0, this.model.defaultFormat.size) * TWIPS * 250) / 1024)
-          : 0;
-      const width = (layout.width + 2 * GUTTER + room) / 20;
-      const moved =
-        this.autoSize === "center"
-          ? (this.width - width) / 2
-          : this.autoSize === "right"
-            ? this.width - width
-            : 0;
-      if (moved !== 0) {
-        this.matrix = { ...this.matrix, tx: Math.round((this.matrix.tx + moved) * 20) / 20 };
-        this.invalidate(TRANSFORM);
+      const room = this.type === "input" ? this.caretRoom() : 0;
+      let width = layout.width + 2 * GUTTER + room;
+
+      // Flash moves the local edges around the anchor. Its matrix stays put.
+      switch (this.autoSize) {
+        case "center": {
+          const left = Math.round(this.left * TWIPS);
+          const oldWidth = Math.round(this.width * TWIPS);
+          const center = Math.trunc((2 * left + oldWidth) / 2);
+          const half = Math.trunc(width / 2);
+          this.left = (center - half) / TWIPS;
+          width = 2 * half;
+          break;
+        }
+        case "right": {
+          const right = Math.round(this.left * TWIPS) + Math.round(this.width * TWIPS);
+          this.left = (right - width) / TWIPS;
+          break;
+        }
       }
 
-      this.width = width;
+      this.width = width / TWIPS;
     }
 
     this.height = height;
     this.invalidate(CONTENT);
+  }
+
+  /** Flash reserves a quarter of the default embedded font's line height for the caret,
+   * even when the last run uses a different font or size. */
+  private caretRoom(): number {
+    const format = this.model.defaultFormat;
+    if (!this.embedFonts) {
+      return Math.trunc((Math.max(0, format.size) * TWIPS * 250) / 1024);
+    }
+
+    const quarter = this.caretQuarter(format);
+    let room = Math.trunc(quarter);
+    if (format.italic) {
+      const text = this.model.text;
+      if (text.length === 0) {
+        room += Math.ceil(quarter);
+      } else if (text.endsWith("\r")) {
+        // The extra allowance uses the break's own font and rounds down.
+        const end = this.model.formats[text.length - 1];
+        room += Math.trunc(end === format ? quarter : this.caretQuarter(end));
+      }
+    }
+
+    return room;
+  }
+
+  private caretQuarter(format: CharFormat): number {
+    const font = this.fonts?.find(format.font, format.bold, format.italic);
+    if (
+      !font?.layout ||
+      (this.avm1 && (font.bold !== format.bold || font.italic !== format.italic))
+    ) {
+      return 0;
+    }
+
+    const size = Math.max(0, format.size) * TWIPS;
+    const ascent = Math.trunc((font.ascent * size) / font.em);
+    const descent = Math.trunc((font.descent * size) / font.em);
+    return (ascent + descent) / 4;
   }
 
   /** A script set its text, its size or its autoSize: under autoSize, the fit waits (fitPending). */
@@ -367,9 +432,49 @@ export class TextObject extends DisplayObject {
     }
   }
 
+  /** The link under a field-local point, inside the visible part of a laid-out character. */
+  linkAt(x: number, y: number): string {
+    const lines = this.layout.lines;
+    const first = Math.min(this.scrollV - 1, lines.length - 1);
+    const px = x - this.left;
+    const py = y - this.top;
+    const gutter = GUTTER / TWIPS;
+    if (
+      px < gutter ||
+      px >= this.width - gutter ||
+      py < gutter ||
+      py >= this.textClipBottom(first)
+    ) {
+      return "";
+    }
+
+    const last = first + shownLines(this, first);
+    const tx = (px + this.scrollH) * TWIPS;
+    const ty = py * TWIPS + lines[first].y - GUTTER;
+    for (let i = first; i < last; i++) {
+      const line = lines[i];
+      if (ty >= line.y && ty < line.y + line.ascent + line.descent) {
+        for (const c of line.chars) {
+          if (c.shown && c.x <= tx && tx < c.x + c.advance) {
+            return c.format.url;
+          }
+        }
+
+        break;
+      }
+    }
+
+    return "";
+  }
+
   /** The text, \r between its lines. */
   get text(): string {
     return this.model.text;
+  }
+
+  /** The raw paragraph alignment of the authored field, including before any text is present. */
+  get tagAlign(): string {
+    return TAG_ALIGNS[this.definition?.definition.align ?? 0] ?? "left";
   }
 
   /** The alignment of its first paragraph. */
@@ -494,20 +599,22 @@ export class TextObject extends DisplayObject {
 
 const NO_OFFSET: readonly [number, number] = [0, 0];
 
-/**
- * Where a text field's x and y are from its origin, in twips: its box's
- * corner, its DefineEditText bounds' corner scaled, as Flash and Ruffle
- * read and set a field's position, in AS3 and AVM1 alike. A box authored
- * inset from its origin so moves to where a script puts it. The offset is
- * whole twips, cut toward zero as Ruffle's is, and none for a NaN scale;
- * none for any other display object.
- */
+/** The matrix's offset to a field's local top-left corner, in whole twips. */
 export function fieldOffset(d: DisplayObject): readonly [number, number] {
   // Shared: every clip's _x and _y ask, the AVM1 hot path.
   if (!(d instanceof TextObject)) {
     return NO_OFFSET;
   }
 
-  const twips = (v: number) => Math.trunc(v) || 0;
-  return [twips(d.scaleX * d.left * 20), twips(d.scaleY * d.top * 20)];
+  if (d.left === 0 && d.top === 0) {
+    return NO_OFFSET;
+  }
+
+  const m = d.matrix;
+  const x = Math.round(d.left * TWIPS);
+  const y = Math.round(d.top * TWIPS);
+  return [
+    halfEven(Math.fround(Math.fround(m.a * x) + Math.fround(m.c * y))) || 0,
+    halfEven(Math.fround(Math.fround(m.b * x) + Math.fround(m.d * y))) || 0,
+  ];
 }
