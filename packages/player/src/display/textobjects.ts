@@ -143,6 +143,8 @@ export class TextObject extends DisplayObject {
   styleSheet: avm2.AsObject | null = null;
   /** Under a sheet, the HTML a script last set, which htmlText gives back as it was set. */
   htmlSource: string | null = null;
+  /** Setting AS3 defaultTextFormat makes the next whole-text assignment apply it, even to equal text. */
+  defaultFormatPending = false;
   /** Under a sheet, its HTML styled again, as a change to the sheet asks. */
   restyle: (() => void) | null = null;
 
