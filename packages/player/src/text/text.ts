@@ -485,7 +485,8 @@ export class TextModel {
     // own is a block unless inline, ending its line when closed by name, as
     // adl has it (the corpus's `edittext_stylesheet_display`); one displayed
     // as none hides what it holds until then.
-    const open: { name: string; block: boolean; hides: boolean; carry: boolean }[] = [];
+    type StyledTag = { name: string; block: boolean; hides: boolean; carry: boolean };
+    const open: (string | StyledTag)[] = [];
     let hidden = 0;
 
     const tag = /<(\/?)([^\t\n\r />]+)((?:[\t\n\r /](?:[^<>"']|"[^"<]*"|'[^'<]*')*)?)>/y;
@@ -551,45 +552,56 @@ export class TextModel {
         continue;
       }
 
-      const insideHiddenTag = open[open.length - 1]?.hides;
-      if (closing && open[open.length - 1]?.name === name) {
-        const element = open.pop() as (typeof open)[number];
-        hidden -= element.hides ? 1 : 0;
-        if (element.carry) {
+      const current = open[open.length - 1];
+      const style = typeof current === "string" ? undefined : current;
+      if (closing) {
+        if (name === "span" || name === "font") {
           lastFont = top();
         }
 
-        if (element.block && !text.endsWith("\n") && !text.endsWith("\r")) {
-          add("\n", top());
-        }
-      }
-
-      if (closing) {
-        switch (name) {
-          case "span":
-          case "font":
+        const matches = (style?.name ?? current) === name;
+        // A crossed P end terminates the current paragraph and carries its
+        // break format forward. The intervening element keeps its own end tag.
+        if (name === "p" && paragraph !== "closed") {
+          if (paragraph === "styled") {
             lastFont = top();
-            break;
-          case "p":
-            if (paragraph === "styled") {
-              lastFont = top();
+          }
+
+          if (multiline || !matches) {
+            const end = paragraphEnd(lastFont, top());
+            if (multiline) {
+              add("\n", end);
             }
-            if (paragraph !== "closed" && multiline) {
-              add("\n", paragraphEnd(lastFont, top()));
+
+            if (!matches) {
+              stack[stack.length - 1] = end;
             }
-            paragraph = "closed";
-            break;
-          case "li":
-            if (!insideHiddenTag) {
-              line();
-            }
-            break;
+          }
+
+          paragraph = "closed";
         }
 
-        if (stack.length > 1) {
-          stack.pop();
+        if (!matches) {
+          continue;
         }
 
+        open.pop();
+        if (style) {
+          hidden -= style.hides ? 1 : 0;
+          if (style.carry) {
+            lastFont = top();
+          }
+
+          if (style.block && !text.endsWith("\n") && !text.endsWith("\r")) {
+            add("\n", top());
+          }
+        }
+
+        if (name === "li" && !style?.hides) {
+          line();
+        }
+
+        stack.pop();
         continue;
       }
 
@@ -625,6 +637,10 @@ export class TextModel {
           }
         }
 
+        if (custom && !matched) {
+          continue;
+        }
+
         if (matched && name === "p") {
           paragraph = "styled";
         }
@@ -637,6 +653,8 @@ export class TextModel {
           carry: matched && (name === "li" || custom),
         });
         hidden += hides ? 1 : 0;
+      } else {
+        open.push(name);
       }
 
       switch (name) {
@@ -688,7 +706,7 @@ export class TextModel {
           f.target = attributes.target ?? "";
           break;
         case "li":
-          if (!insideHiddenTag && text.length && !text.endsWith("\n") && !text.endsWith("\r")) {
+          if (!style?.hides && text.length && !text.endsWith("\n") && !text.endsWith("\r")) {
             line();
           }
 

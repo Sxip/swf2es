@@ -259,3 +259,32 @@ test("text a horizontal scroll moves past the gutter is clipped", async () => {
   field.scrollH = 30;
   assert.ok(clip());
 });
+
+test("crossed inline ends keep the innermost format until it closes", () => {
+  const model = new TextModel();
+  model.setHtml("<b>a<i>b</b>c</i>d</b>e", true);
+  assert.equal(model.text, "abcde");
+  assert.deepEqual(
+    model.formats.map((f) => [f.bold, f.italic]),
+    [
+      [true, false],
+      [true, true],
+      [true, true],
+      [true, false],
+      [false, false],
+    ],
+  );
+
+  model.setHtml("<p align='right'>a<textformat indent='4'>b</p>c</textformat>d</p>e", true);
+  assert.equal(model.text, "ab\rcde");
+  assert.deepEqual(
+    model.formats.map((f) => f.indent),
+    [0, 4, 4, 4, 0, 0],
+  );
+
+  model.setHtml("<b>a<unknown>b</b>c</unknown>d", true, false, () => null);
+  assert.deepEqual(
+    model.formats.map((f) => f.bold),
+    [true, true, false, false],
+  );
+});
