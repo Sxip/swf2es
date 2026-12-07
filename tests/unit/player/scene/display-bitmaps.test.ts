@@ -11,10 +11,13 @@ import {
   Container,
   ShapeObject,
 } from "../../../../packages/player/dist/display/display.js";
+import { StaleCache } from "../../../../packages/player/dist/display/shapeobject.js";
+import type { ShapeCharacter } from "../../../../packages/player/dist/display/timeline.js";
 import {
   DisplayBitmaps,
   texelsOf,
 } from "../../../../packages/player/dist/scene/display-bitmaps.js";
+import { StaleShapes } from "../../../../packages/player/dist/scene/stale-shapes.js";
 import { Textures } from "../../../../packages/render/dist/index.js";
 
 const IDENTITY = { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
@@ -180,6 +183,32 @@ test("visibility belongs to each recorded draw's root, including when that root 
   display.shown(changed, 2);
   display.frame();
   assert.equal(display.texture(changed), null);
+});
+
+test("a stale cached shape keeps the artwork in the bitmap even after a stage frame retires its cache", (t) => {
+  const { display } = follower();
+  t.after(() => display.destroy());
+  const store = new BitmapStore(20, 20, true, 0);
+  const old: ShapeCharacter = {
+    type: "shape",
+    id: 1,
+    shape: { bounds: { xMin: 0, xMax: 400, yMin: 0, yMax: 400 }, edgeBounds: null },
+    layers: [],
+  };
+  const replacement = { ...old, id: 2 };
+  const shape = new ShapeObject(replacement);
+  shape.stale = new StaleCache(old, shape);
+  shape.setVisible(false);
+
+  const stage = new StaleShapes();
+  const matrix = Float64Array.of(1, 0, 0, 1, 0, 0);
+  assert.equal(stage.staleShape(shape, false, true, matrix, 0), old);
+  draw(display, store, shape);
+  shape.setVisible(true);
+  assert.equal(stage.staleShape(shape, false, false, matrix, 0), replacement);
+  display.shown(store, 2);
+  display.frame();
+  assert.equal(display.texture(store), null);
 });
 
 test("a record no Bitmap shows for 300 frames lets go of what it drew; a lost context ends it", (t) => {

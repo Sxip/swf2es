@@ -25,6 +25,7 @@ import {
   Container,
   type DisplayObject,
   pickWork,
+  ShapeObject,
   VideoObject,
 } from "../display/display.js";
 import type { Paint } from "../display/shapes.js";
@@ -807,6 +808,8 @@ function drawsAgain(
     o.projection !== null ||
     o.blendShader !== null ||
     o instanceof VideoObject ||
+    // A stage frame can retire a shape’s stale bitmap cache without changing the shape.
+    (o instanceof ShapeObject && o.stale !== null) ||
     (self !== null && o instanceof BitmapObject && o.store === self)
   ) {
     return false;
