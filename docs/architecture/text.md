@@ -16,7 +16,8 @@ TextFormat sets.
 `htmlText` is written as adl writes it: a `P` for each paragraph (an
 `LI` alone for a bullet's), in a `TEXTFORMAT` for its margins, indent,
 leading or tab stops, with a `FONT` of all five font attributes and,
-for each later run, a `FONT` inside it of what changed; `A`, `B`, `I`
+a nested `FONT` for the attributes that change. Returning to an open font
+with its original emphasis and link closes the intervening tags. `A`, `B`, `I`
 and `U` about a run's text, in that order out to in. It is read as adl
 reads it, a paragraph's end and a `BR` a line only in a multiline field.
 A TextFormat keeps each value as Flash converts it, null for one it does

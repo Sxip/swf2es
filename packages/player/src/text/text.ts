@@ -83,11 +83,19 @@ export function applied(base: CharFormat, change: PartialFormat): CharFormat {
 }
 
 function same(a: CharFormat, b: CharFormat): boolean {
-  return (
-    a === b ||
-    FORMAT_KEYS.every((k) =>
-      k === "tabStops" ? a.tabStops.join() === b.tabStops.join() : a[k] === b[k],
-    )
+  if (a === b) {
+    return true;
+  }
+
+  // Most neighboring runs already differ in one of these font attributes.
+  if (a.font !== b.font || a.size !== b.size || a.color !== b.color) {
+    return false;
+  }
+
+  return FORMAT_KEYS.every((k) =>
+    k === "tabStops"
+      ? a.tabStops === b.tabStops || a.tabStops.join() === b.tabStops.join()
+      : a[k] === b[k],
   );
 }
 
@@ -289,13 +297,17 @@ export class TextModel {
       // A bullet's paragraph is an LI alone, with no P.
       block.push(first.bullet ? "<LI>" : `<P ALIGN="${first.align.toUpperCase()}">`);
 
-      let open = 0;
-      let current: CharFormat | null = null;
+      block.push(`<FONT ${fontAttributes(first, null)}>`);
+      let current = first;
+      let fonts: OpenFonts | undefined;
       for (const { format, text } of runs) {
-        const attributes = fontAttributes(format, current);
-        if (attributes) {
-          block.push(`<FONT ${attributes}>`);
-          open++;
+        const difference = format === current ? null : fontDifference(format, current);
+        if (difference) {
+          fonts ??= new OpenFonts(first, difference);
+          const closed = fonts.enter(format);
+          block.push(
+            closed ? "</FONT>".repeat(closed) : `<FONT ${fontAttributes(format, current)}>`,
+          );
         }
 
         current = format;
@@ -319,12 +331,7 @@ export class TextModel {
         block.push(run);
       }
 
-      if (!runs.length) {
-        block.push(`<FONT ${fontAttributes(first, null)}>`);
-        open++;
-      }
-
-      block.push("</FONT>".repeat(open));
+      block.push("</FONT>".repeat(fonts?.stack.length ?? 1));
       block.push(first.bullet ? "</LI>" : "</P>");
       out.push(
         extra.length
@@ -539,6 +546,125 @@ export class TextModel {
     this.formats = formats;
     this.mayHaveLinks = links;
     this.changed?.();
+  }
+}
+
+type FontField =
+  | "font"
+  | "size"
+  | "color"
+  | "letterSpacing"
+  | "kerning"
+  | "bold"
+  | "italic"
+  | "underline"
+  | "url"
+  | "target";
+type FontValue = CharFormat[FontField];
+
+function fontDifference(a: CharFormat, b: CharFormat): FontField | null {
+  if (a.font !== b.font) {
+    return "font";
+  }
+  if (a.size !== b.size && !(Number.isNaN(a.size) && Number.isNaN(b.size))) {
+    return "size";
+  }
+  if (a.color !== b.color && !(Number.isNaN(a.color) && Number.isNaN(b.color))) {
+    return "color";
+  }
+  if (
+    a.letterSpacing !== b.letterSpacing &&
+    !(Number.isNaN(a.letterSpacing) && Number.isNaN(b.letterSpacing))
+  ) {
+    return "letterSpacing";
+  }
+  if (a.kerning !== b.kerning) {
+    return "kerning";
+  }
+
+  return null;
+}
+
+function styleDifference(a: CharFormat, b: CharFormat): FontField | null {
+  for (const key of ["bold", "italic", "underline", "url", "target"] as const) {
+    if (a[key] !== b[key]) {
+      return key;
+    }
+  }
+
+  return null;
+}
+
+/** Each index splits open FONTs by one differing attribute. Even a paragraph
+ * with thousands of distinct styles takes at most ten lookups per transition. */
+interface FontIndex {
+  key: FontField;
+  entries: Map<FontValue, number | FontIndex>;
+}
+
+class OpenFonts {
+  readonly stack: CharFormat[];
+  private readonly root: FontIndex;
+
+  constructor(first: CharFormat, key: FontField) {
+    this.stack = [first];
+    this.root = { key, entries: new Map([[first[key], 0]]) };
+  }
+
+  /** Reuse an ancestor opened with this font, style and link, or push a new FONT. */
+  enter(format: CharFormat): number {
+    let node = this.root;
+    for (;;) {
+      const value = format[node.key];
+      const entry = node.entries.get(value);
+      if (entry === undefined) {
+        node.entries.set(value, this.stack.length);
+        break;
+      }
+
+      if (typeof entry !== "number") {
+        node = entry;
+        continue;
+      }
+
+      const other = this.stack[entry];
+      const key =
+        format === other ? null : (fontDifference(format, other) ?? styleDifference(format, other));
+      if (key) {
+        node.entries.set(value, {
+          key,
+          entries: new Map([
+            [other[key], entry],
+            [format[key], this.stack.length],
+          ]),
+        });
+        break;
+      }
+
+      const closed = this.stack.length - entry - 1;
+      for (let i = this.stack.length - 1; i > entry; i--) {
+        this.remove(this.root, this.stack[i]);
+      }
+      this.stack.length = entry + 1;
+
+      return closed;
+    }
+
+    this.stack.push(format);
+    return 0;
+  }
+
+  private remove(node: FontIndex, format: CharFormat): void {
+    const value = format[node.key];
+    const entry = node.entries.get(value);
+    if (typeof entry === "object") {
+      this.remove(entry, format);
+      if (entry.entries.size > 0) {
+        return;
+      }
+    }
+
+    node.entries.delete(value);
   }
 }
 
