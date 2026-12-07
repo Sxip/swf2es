@@ -4,7 +4,6 @@ import type { Matrix } from "@swf2es/format";
 import { avm2 } from "@swf2es/runtime";
 import { Container, StaticTextObject } from "../../../display/display.js";
 import { concat, halfEven } from "../../../display/geometry.js";
-import type { StaticTextCharacter } from "../../../display/timeline.js";
 import type { Scripting } from "../../../scripting.js";
 import type { PlacedGlyph } from "../../../text/static.js";
 import { onStage } from "../display/DisplayObject.js";
@@ -13,10 +12,7 @@ interface SnapshotSpan {
   start: number;
   end: number;
   firstBreak: number;
-  object: StaticTextObject;
-  definition: StaticTextCharacter;
-  glyphs: PlacedGlyph[];
-  recordEnds?: number[];
+  name: string;
 }
 
 export function textSnapshotOf(s: Scripting, container: Container): avm2.AsObject {
@@ -51,9 +47,7 @@ export function textSnapshotOf(s: Scripting, container: Container): avm2.AsObjec
         start,
         end: text.length,
         firstBreak,
-        object: child,
-        definition: child.definition,
-        glyphs: placed.glyphs,
+        name: child.name,
       });
     }
   }
@@ -73,9 +67,9 @@ export function textSnapshotOf(s: Scripting, container: Container): avm2.AsObjec
 }
 
 /** From the authored glyph coordinates in twips to the snapshot container in pixels. */
-function glyphMatrix(span: SnapshotSpan): Matrix {
-  const local = span.definition.definition.matrix;
-  const m = concat({ ...local, tx: local.tx / 20, ty: local.ty / 20 }, span.object.matrix);
+function glyphMatrix(object: StaticTextObject): Matrix {
+  const local = object.definition.definition.matrix;
+  const m = concat({ ...local, tx: local.tx / 20, ty: local.ty / 20 }, object.matrix);
   m.a /= 20;
   m.b /= 20;
   m.c /= 20;
@@ -139,6 +133,45 @@ function snapshotOwner(stage: Container | null, path: string[] | null): Containe
   return owner;
 }
 
+interface SnapshotTargets {
+  $snapshotPath: string[] | null;
+  $snapshotSpans: SnapshotSpan[];
+  $snapshotIndices?: Map<string, number>;
+}
+
+/** Resolve all authored names in one walk, keeping only indices between calls. */
+function liveTexts(s: Scripting, snapshot: SnapshotTargets): Container | null {
+  const owner = snapshotOwner(s.stage, snapshot.$snapshotPath);
+  if (!owner) {
+    return null;
+  }
+
+  snapshot.$snapshotIndices ??= new Map();
+  const indices = snapshot.$snapshotIndices;
+  for (const span of snapshot.$snapshotSpans) {
+    indices.set(span.name, -1);
+  }
+
+  for (let i = 0; i < owner.children.length; i++) {
+    const name = owner.children[i].name;
+    if (indices.get(name) === -1) {
+      indices.set(name, i);
+    }
+  }
+
+  return owner;
+}
+
+function textAt(
+  snapshot: SnapshotTargets,
+  owner: Container,
+  span: SnapshotSpan,
+): StaticTextObject | null {
+  const i = snapshot.$snapshotIndices?.get(span.name) ?? -1;
+  const object = owner.children[i];
+  return object instanceof StaticTextObject ? object : null;
+}
+
 export function textSnapshotNatives(s: Scripting): avm2.Natives {
   const natives: avm2.Natives = {};
 
@@ -146,6 +179,7 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
     declare $snapshotPath: string[] | null;
     declare $snapshotText: string;
     declare $snapshotSpans: SnapshotSpan[];
+    declare $snapshotIndices?: Map<string, number>;
     declare $snapshotLower: string | undefined;
 
     get charCount(): number {
@@ -195,7 +229,7 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
 
     getTextRunInfo(beginIndex: number, endIndex: number): avm2.AsObject {
       const result: avm2.Value[] = [];
-      const owner = snapshotOwner(s.stage, this.$snapshotPath);
+      const owner = liveTexts(s, this);
       if (!owner) {
         return s.rt.array(result);
       }
@@ -205,24 +239,25 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
       const to = Math.max(from, Math.min(length - 1, endIndex)) + 1;
       const box = new GlyphBox();
       for (const span of this.$snapshotSpans) {
-        if (span.object.parent !== owner || span.end <= from || span.start >= to) {
+        const object = textAt(this, owner, span);
+        if (!object || span.end <= from || span.start >= to) {
           continue;
         }
 
-        span.recordEnds ??= span.object.snapshotRecordEnds(span.definition);
-        const ends = span.recordEnds;
-        const m = glyphMatrix(span);
+        const ends = object.snapshotRecordEnds;
+        const glyphs = object.glyphs.glyphs;
+        const m = glyphMatrix(object);
         let rec = 0;
         for (
           let i = Math.max(0, from - span.start);
-          i < Math.min(span.glyphs.length, to - span.start);
+          i < Math.min(glyphs.length, span.end - span.start, to - span.start);
           i++
         ) {
           while (rec + 1 < ends.length && i >= ends[rec]) {
             rec++;
           }
 
-          const g = span.glyphs[i];
+          const g = glyphs[i];
           box.set(m, g);
           result.push(
             s.rt.newObject([
@@ -273,7 +308,7 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
     }
 
     hitTestTextNearPos(x: number, y: number, maxDistance = 0): number {
-      const owner = snapshotOwner(s.stage, this.$snapshotPath);
+      const owner = liveTexts(s, this);
       if (!owner) {
         return -1;
       }
@@ -283,11 +318,13 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
       let nearest = -1;
       let limit = Math.trunc(Math.max(0, maxDistance) * 20) ** 2;
       for (const span of this.$snapshotSpans) {
-        if (span.object.parent !== owner) {
+        const object = textAt(this, owner, span);
+        if (!object) {
           continue;
         }
 
-        const m = glyphMatrix(span);
+        const glyphs = object.glyphs.glyphs;
+        const m = glyphMatrix(object);
         const a = m.a * 20,
           b = m.b * 20,
           c = m.c * 20,
@@ -297,8 +334,8 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
         const dy = py - m.ty * 20;
         const localX = (dx * d - dy * c) / det;
         const localY = (dy * a - dx * b) / det;
-        for (let i = 0; i < span.glyphs.length; i++) {
-          const g = span.glyphs[i];
+        for (let i = 0; i < glyphs.length; i++) {
+          const g = glyphs[i];
           const scale = g.height / g.font.em;
           // Flash inverts the glyph placement before comparing font metrics.
           // A singular placement falls back to the identity in font space.
