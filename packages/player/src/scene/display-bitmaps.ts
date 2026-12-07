@@ -25,6 +25,7 @@ import {
   Container,
   type DisplayObject,
   pickWork,
+  ShapeObject,
   VideoObject,
 } from "../display/display.js";
 import type { Paint } from "../display/shapes.js";
@@ -770,7 +771,7 @@ function stillDraws(steps: readonly (DrawStep | FillStep)[]): boolean {
       continue;
     }
 
-    if (!drawsAgain(step.object, step.epoch, null, null)) {
+    if (!drawsAgain(step.object, step.epoch, null, null, true)) {
       return false;
     }
 
@@ -797,15 +798,18 @@ function drawsAgain(
   epoch: number,
   sampled: [BitmapStore, number][] | null,
   self: BitmapStore | null,
+  root = false,
 ): boolean {
   if (
-    o.changedAt > epoch ||
+    (root ? o.changedForDrawAt : o.changedAt) > epoch ||
     o.mask !== null ||
     o.maskOf !== null ||
     o.space !== null ||
     o.projection !== null ||
     o.blendShader !== null ||
     o instanceof VideoObject ||
+    // A stage frame can retire a shape’s stale bitmap cache without changing the shape.
+    (o instanceof ShapeObject && o.stale !== null) ||
     (self !== null && o instanceof BitmapObject && o.store === self)
   ) {
     return false;

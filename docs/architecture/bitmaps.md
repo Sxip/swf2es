@@ -295,7 +295,8 @@ with the option off, until a fill of the whole of it starts its record again.
 A record can be drawn again only while what it drew would draw the same:
 `DisplayObject.invalidate` stamps each object with `pickWork.changes`
 (`changedAt`), and a draw's object qualifies while nothing in its subtree is
-stamped later than the draw, none of the stores its fills sample changed
+stamped later than the draw (a visibility change on the source itself is ignored,
+as in the original draw), none of the stores its fills sample changed
 version, and nothing in it hangs on what lies outside the subtree or changes
 unseen: a mask, 3D, a shader, a displacement map or a video. Where it no
 longer does, the record ends and the Bitmap shows the store. When the scale
