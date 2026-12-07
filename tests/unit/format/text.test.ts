@@ -108,6 +108,8 @@ test("DefineEditText reads conditional fields before the variable and initial te
   assert.equal(edit.align, 2);
   assert.equal(edit.leading, -2);
   assert.equal(edit.variable, "caption");
+  assert.equal(edit.hasText, true);
+  assert.equal(edit.hasLayout, true);
   assert.equal(edit.text, "Loading");
   assert.equal(edit.html, true);
 });
@@ -124,6 +126,8 @@ test("DefineEditText without initial text still reads its variable", () => {
     long: false,
   });
 
+  assert.equal(edit.hasText, false);
+  assert.equal(edit.hasLayout, false);
   assert.equal(edit.variable, "status");
   assert.equal(edit.text, "");
   assert.equal(edit.fontHeight, null);

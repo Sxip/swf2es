@@ -38,7 +38,7 @@ test("a field's tag text is read as HTML where the tag says so, in the tag's fon
   const first = field.model.formats[0];
   assert.deepEqual(
     [first.font, first.bold, first.size, first.color],
-    ["Verdana", true, 14, 0x336699],
+    ["Verdana", false, 14, 0x336699],
   );
   assert.equal(field.model.formats[4].color, 0xff0000);
 });

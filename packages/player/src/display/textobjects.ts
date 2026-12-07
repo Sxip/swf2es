@@ -48,6 +48,8 @@ export class StaticTextObject extends DisplayObject {
   }
 }
 
+const TAG_ALIGNS = ["left", "right", "center", "justify"];
+
 /** The fields whose fit a set size left pending, for the frame to settle before it is drawn. */
 const pendingFits = new Set<TextObject>();
 
@@ -193,16 +195,17 @@ export class TextObject extends DisplayObject {
     const font =
       definition.font ?? (fontClass === null ? null : (library?.classFont?.(fontClass) ?? null));
     const color = edit.color;
+    const legacyHtml = !!library?.actions && edit.html;
     this.model.defaultFormat = {
       ...this.model.defaultFormat,
       font: font?.name ?? fontClass ?? this.model.defaultFormat.font,
-      bold: font?.bold ?? false,
-      italic: font?.italic ?? false,
+      bold: !legacyHtml && (font?.bold ?? false),
+      italic: !legacyHtml && (font?.italic ?? false),
       size: edit.fontHeight === null ? 12 : edit.fontHeight / 20,
       // RGBA as the tag stores it.
       color:
         color === null ? 0 : ((color & 0xff) << 16) | (color & 0xff00) | ((color >>> 16) & 0xff),
-      align: ["left", "right", "center", "justify"][edit.align] ?? "left",
+      align: legacyHtml && (!edit.hasText || swfVersion < 8) ? "left" : this.tagAlign,
       leftMargin: edit.leftMargin / 20,
       rightMargin: edit.rightMargin / 20,
       indent: edit.indent / 20,
@@ -419,6 +422,11 @@ export class TextObject extends DisplayObject {
   /** The text, \r between its lines. */
   get text(): string {
     return this.model.text;
+  }
+
+  /** The raw paragraph alignment of the authored field, including before any text is present. */
+  get tagAlign(): string {
+    return TAG_ALIGNS[this.definition?.definition.align ?? 0] ?? "left";
   }
 
   /** The alignment of its first paragraph. */
