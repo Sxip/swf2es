@@ -54,6 +54,9 @@ export const DEFAULT_FORMAT: CharFormat = {
   display: "block",
 };
 
+const NON_HTML_SPACE = /[^ \t\n\r]/;
+const LEADING_HTML_SPACE = /^[ \t\n\r]+/;
+const HTML_SPACE_RUN = /[ \t\n\r]{2,}|[\t\n\r]/g;
 const HTML_TAGS = new Set(["p", "font", "b", "i", "u", "a", "textformat", "li", "span"]);
 
 const FORMAT_KEYS = Object.keys(DEFAULT_FORMAT) as (keyof CharFormat)[];
@@ -159,6 +162,10 @@ function normalize(text: string): string {
 }
 
 export class TextModel {
+  condenseWhite = false;
+
+  constructor(private readonly legacyHtmlWhitespace = false) {}
+
   text = "";
   // For HTML and scripted replacements a literal CR occupies a layout index
   // but is absent from the text getter. Keep the source only when it contains one.
@@ -317,6 +324,12 @@ export class TextModel {
     for (let i = 0; i < this.text.length; i++) {
       const c = this.text[i];
       if (c === "\r") {
+        // Flash serializes the break's format even when its run has no text.
+        const last = runs[runs.length - 1];
+        if (!last || !same(last.format, this.formats[i])) {
+          runs.push({ format: this.formats[i], text: "" });
+        }
+
         out.push(runs);
         runs = [];
         continue;
@@ -341,7 +354,7 @@ export class TextModel {
   toHtml(): string {
     const out: string[] = [];
     for (const runs of this.paragraphs()) {
-      const first = runs[0]?.format ?? this.defaultFormat;
+      const first = runs[0].format;
       const block: string[] = [];
       const extra: string[] = [];
       for (const [key, name] of [
@@ -424,6 +437,9 @@ export class TextModel {
   ): void {
     this.revision++;
     let text = "";
+    const condense = this.condenseWhite;
+    const acrossTags = condense && !this.legacyHtmlWhitespace;
+    let skipSpace = true;
     let links = false;
     let lastFont = this.defaultFormat;
     let paragraph: "closed" | "plain" | "styled" = "closed";
@@ -432,6 +448,11 @@ export class TextModel {
     const top = () => stack[stack.length - 1];
     const add = (s: string, format: CharFormat) => {
       text += s;
+      if (acrossTags) {
+        const last = s.charCodeAt(s.length - 1);
+        skipSpace = last === 32 || last === 9 || last === 10 || last === 13;
+      }
+
       links ||= !!format.url;
       for (let k = 0; k < s.length; k++) {
         formats.push(format);
@@ -455,7 +476,23 @@ export class TextModel {
       const start = html.indexOf("<", at);
       const end = start < 0 ? html.length : start;
       if (hidden === 0 && at < end) {
-        add(unescapeHtml(html.slice(at, end)), top());
+        let part = html.slice(at, end);
+        // Flash condenses literal whitespace before expanding entities.
+        // Through SWF 7 a node made entirely of literal whitespace disappears.
+        if (!this.legacyHtmlWhitespace || NON_HTML_SPACE.test(part)) {
+          if (condense) {
+            part = part.replace(HTML_SPACE_RUN, " ");
+          }
+
+          part = unescapeHtml(part);
+          if (acrossTags && skipSpace) {
+            part = part.replace(LEADING_HTML_SPACE, "");
+          }
+
+          if (part.length) {
+            add(part, top());
+          }
+        }
       }
 
       if (start < 0) {
@@ -887,6 +924,10 @@ function escapeHtml(text: string): string {
 }
 
 function unescapeHtml(text: string): string {
+  if (!text.includes("&")) {
+    return text;
+  }
+
   return text.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (whole, name: string) => {
     if (name[0] === "#") {
       const code =
