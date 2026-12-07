@@ -108,6 +108,7 @@ interface Shot {
 interface Run {
   trace: string[];
   error: string | null;
+  corner: number[];
   shots: Shot[];
 }
 
@@ -241,6 +242,7 @@ await withPage("displayBitmapsSwf", async (evaluate) => {
     }
 
     assert.equal(value.error, null, `${mode}: ${value.error}`);
+    assert.deepEqual(value.corner, [255, 255, 255, 255], `${mode}: first frame's stage corner`);
     const read = new Map<string, number[]>();
     for (const line of value.trace) {
       const [name, ...values] = line.split(" ");

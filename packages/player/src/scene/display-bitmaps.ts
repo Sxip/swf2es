@@ -448,7 +448,7 @@ export class DisplayBitmaps {
   }
 
   /**
-   * At the start of a frame: textures that no longer stand for their stores
+   * At the end of a frame: textures that no longer stand for their stores
    * let go of, a texture made for a store shown larger than a pixel a stage
    * pixel, and one drawn again at a scale it has been shown at since a few
    * frames.
