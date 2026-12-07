@@ -60,6 +60,32 @@ function matrixObject(s: Scripting, m: Linear): AsObject {
   ) as AsObject;
 }
 
+/** Scale from local pixels into the quality-dependent raster space Flash reports off stage. */
+function offstageScale(quality: string): number {
+  switch (quality) {
+    case "LOW":
+      return 20;
+    case "MEDIUM":
+      return 10;
+    case "8X8":
+    case "8X8LINEAR":
+      return 2.5;
+    case "16X16":
+    case "16X16LINEAR":
+      return 1.25;
+    default:
+      return 5;
+  }
+}
+
+/** Flash multiplies float32 local twips into a signed raster coordinate before sampling it. */
+function offstageTranslation(pixels: number, scale: number): number {
+  const twips = Math.trunc(pixels * 20);
+  const local = twips >= -0x80000000 && twips <= 0x7fffffff ? Math.fround(twips) : 0;
+  const raster = (local * 20) | 0;
+  return Math.trunc((raster * scale) / 20) / 20;
+}
+
 /** The matrix a flash.geom.Matrix holds. */
 export function matrixOf(s: Scripting, o: AsObject): Linear {
   const value = (i: number) => Number(s.rt.getProperty(o, MATRIX_NAMES[i]));
@@ -148,12 +174,30 @@ export function transformNatives(s: Scripting): avm2.Natives {
       }
 
       let m = d.matrix;
+      let root = d;
       let p = d.parent;
       for (; p && p !== s.stage && !p.space; p = p.parent) {
+        root = p;
         m = concat(m, p.placed);
       }
 
-      const r = p?.space ? bounds(p, true) : null;
+      if (!p) {
+        // With no stage ancestor (including the Stage itself), Flash reports
+        // the object's own matrix in raster samples, ignoring detached parents.
+        const quality = s.air && d !== s.stage ? s.lifecycle.detachedQuality(root) : s.quality;
+        const scale = offstageScale(quality);
+        const local = d.matrix;
+        return matrixObject(s, {
+          a: Math.fround(Math.fround(local.a) * scale),
+          b: Math.fround(Math.fround(local.b) * scale),
+          c: Math.fround(Math.fround(local.c) * scale),
+          d: Math.fround(Math.fround(local.d) * scale),
+          tx: offstageTranslation(local.tx, scale),
+          ty: offstageTranslation(local.ty, scale),
+        });
+      }
+
+      const r = p.space ? bounds(p, true) : null;
       if (r) {
         m = { ...m, tx: m.tx + 2 - Math.floor(r.xMin), ty: m.ty + 2 - Math.floor(r.yMin) };
       }
