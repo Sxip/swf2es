@@ -54,6 +54,8 @@ export const DEFAULT_FORMAT: CharFormat = {
   display: "block",
 };
 
+const HTML_TAGS = new Set(["p", "font", "b", "i", "u", "a", "textformat", "li", "span"]);
+
 const FORMAT_KEYS = Object.keys(DEFAULT_FORMAT) as (keyof CharFormat)[];
 // Flash compares the whole-pixel sizes exposed to ActionScript across a range.
 const RANGE_KEYS = FORMAT_KEYS.filter((key) => key !== "size");
@@ -118,6 +120,36 @@ function same(a: CharFormat, b: CharFormat): boolean {
       ? a.tabStops === b.tabStops || a.tabStops.join() === b.tabStops.join()
       : a[k] === b[k],
   );
+}
+
+/** A paragraph break carries its paragraph's layout and the last FONT, SPAN or styled block's character format. */
+function paragraphEnd(font: CharFormat, paragraph: CharFormat): CharFormat {
+  if (
+    font.align === paragraph.align &&
+    font.leftMargin === paragraph.leftMargin &&
+    font.rightMargin === paragraph.rightMargin &&
+    font.indent === paragraph.indent &&
+    font.leading === paragraph.leading &&
+    font.blockIndent === paragraph.blockIndent &&
+    font.bullet === paragraph.bullet &&
+    font.tabStops === paragraph.tabStops &&
+    font.display === paragraph.display
+  ) {
+    return font;
+  }
+
+  return {
+    ...font,
+    align: paragraph.align,
+    leftMargin: paragraph.leftMargin,
+    rightMargin: paragraph.rightMargin,
+    indent: paragraph.indent,
+    leading: paragraph.leading,
+    blockIndent: paragraph.blockIndent,
+    bullet: paragraph.bullet,
+    tabStops: paragraph.tabStops,
+    display: paragraph.display,
+  };
 }
 
 /** Text as a field keeps it: Flash's line ends are \r. */
@@ -393,6 +425,8 @@ export class TextModel {
     this.revision++;
     let text = "";
     let links = false;
+    let lastFont = this.defaultFormat;
+    let paragraph: "closed" | "plain" | "styled" = "closed";
     const formats: CharFormat[] = [];
     const stack: CharFormat[] = [this.defaultFormat];
     const top = () => stack[stack.length - 1];
@@ -412,7 +446,7 @@ export class TextModel {
     // own is a block unless inline, ending its line when closed by name, as
     // adl has it (the corpus's `edittext_stylesheet_display`); one displayed
     // as none hides what it holds until then.
-    const open: { name: string; block: boolean; hides: boolean }[] = [];
+    const open: { name: string; block: boolean; hides: boolean; carry: boolean }[] = [];
     let hidden = 0;
 
     const tag = /<(\/?)([^\t\n\r />]+)((?:[\t\n\r /](?:[^<>"']|"[^"<]*"|'[^'<]*')*)?)>/y;
@@ -454,24 +488,41 @@ export class TextModel {
         continue;
       }
 
-      // Under a style sheet any tag may carry a style.
-      const known = ["p", "font", "b", "i", "u", "a", "textformat", "li", "span"];
-      if (!known.includes(name) && !styles) {
+      const custom = !HTML_TAGS.has(name);
+      if (custom && !styles) {
         continue;
       }
 
       if (closing && open[open.length - 1]?.name === name) {
         const element = open.pop() as (typeof open)[number];
         hidden -= element.hides ? 1 : 0;
+        if (element.carry) {
+          lastFont = top();
+        }
+
         if (element.block && !text.endsWith("\n") && !text.endsWith("\r")) {
           add("\n", top());
         }
       }
 
       if (closing) {
-        // A paragraph's line end is in the paragraph's format, as adl has it.
-        if (name === "p" || name === "li") {
-          line();
+        switch (name) {
+          case "span":
+          case "font":
+            lastFont = top();
+            break;
+          case "p":
+            if (paragraph === "styled") {
+              lastFont = top();
+            }
+            if (paragraph !== "closed" && multiline) {
+              add("\n", paragraphEnd(lastFont, top()));
+            }
+            paragraph = "closed";
+            break;
+          case "li":
+            line();
+            break;
         }
 
         if (stack.length > 1) {
@@ -483,25 +534,47 @@ export class TextModel {
 
       const attributes = attributesOf(m[3]);
       let f = { ...top() };
+      if (name === "p") {
+        paragraph = "plain";
+      }
+
       if (styles) {
-        // The tag's style, a link's, then its class's, each over the last;
-        // the display decides the element, not its characters' format.
-        const selectors = [name, ...(name === "a" ? ["a:link"] : [])];
-        if (attributes.class) {
+        // P, LI and A accept tag and class selectors. A SPAN takes only its
+        // class, and a custom element only its tag.
+        const named = name === "p" || name === "li" || name === "a";
+        const selectors: string[] = [];
+        if (custom || named) {
+          selectors.push(name);
+        }
+        if (name === "a") {
+          selectors.push("a:link");
+        }
+        if ((named || name === "span") && attributes.class) {
           selectors.push(`.${attributes.class.toLowerCase()}`);
         }
 
         let display = "block";
+        let matched = false;
         for (const selector of selectors) {
           const style = styles(selector);
           if (style) {
             f = applied(f, { ...style, display: null });
             display = style.display ?? display;
+            matched = true;
           }
         }
 
+        if (matched && name === "p") {
+          paragraph = "styled";
+        }
+
         const hides = display === "none";
-        open.push({ name, block: !known.includes(name) && display !== "inline", hides });
+        open.push({
+          name,
+          block: custom && matched && display !== "inline",
+          hides,
+          carry: matched && (name === "li" || custom),
+        });
         hidden += hides ? 1 : 0;
       }
 

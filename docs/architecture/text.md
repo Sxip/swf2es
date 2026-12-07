@@ -20,6 +20,9 @@ a nested `FONT` for the attributes that change. Returning to an open font
 with its original emphasis and link closes the intervening tags. `A`, `B`, `I`
 and `U` about a run's text, in that order out to in. It is read as adl
 reads it, a paragraph's end and a `BR` a line only in a multiline field.
+The break at a paragraph's end keeps its paragraph attributes and the
+character format of the last closed font, span or matching styled block.
+A list item's end and a BR use their current format.
 A TextFormat keeps each value as Flash converts it, null for one it does
 not set: whole numbers rounded, a half away from zero, NaN and the
 infinities -2147483648 as x86 converts them, `align` one of Flash's or
