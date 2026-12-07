@@ -112,11 +112,39 @@ function same(a: CharFormat, b: CharFormat): boolean {
 
 /** Text as a field keeps it: Flash's line ends are \r. */
 function normalize(text: string): string {
-  return text.replace(/\r\n|\n/g, "\r");
+  // Flash counts CR and LF separately, including the two in CRLF.
+  return text.replaceAll("\n", "\r");
 }
 
 export class TextModel {
   text = "";
+  // For HTML and scripted replacements a literal CR occupies a layout index
+  // but is absent from the text getter. Keep the source only when it contains one.
+  private literalReturns: { source: string; visible?: string } | null = null;
+
+  samePlainText(text: string): boolean {
+    return this.literalReturns === null && this.text === text;
+  }
+
+  get visibleText(): string {
+    const returns = this.literalReturns;
+    if (!returns) {
+      return this.text;
+    }
+
+    returns.visible ??= normalize(returns.source.replaceAll("\r", ""));
+    return returns.visible;
+  }
+
+  /** An empty line exposes its original terminator, LF for an ordinary line break. */
+  lineText(begin: number, end: number): string {
+    if (end === begin + 1 && this.text.charCodeAt(begin) === 13) {
+      return this.literalReturns?.source[begin] === "\r" ? "\r" : "\n";
+    }
+
+    return this.text.slice(begin, end);
+  }
+
   /** Each character's format; runs share one object. */
   formats: CharFormat[] = [];
   /** Counts the changes, text, formats or the default, for a layout to know it is current. */
@@ -140,6 +168,7 @@ export class TextModel {
   /** The text, all in the default format, as `text` sets it. */
   setText(text: string): void {
     this.revision++;
+    this.literalReturns = null;
     this.text = normalize(text);
     this.mayHaveLinks = !!this.defaultFormat.url;
     this.formats = new Array(this.text.length).fill(this.defaultFormat);
@@ -151,9 +180,18 @@ export class TextModel {
    * in the format of the character before, else of the one it replaces,
    * else the default.
    */
-  replace(begin: number, end: number, text: string): void {
+  replace(begin: number, end: number, text: string, scripted = false): void {
     this.revision++;
     const inserted = normalize(text);
+    if (this.literalReturns || (scripted && text.includes("\r"))) {
+      const previous = this.literalReturns?.source ?? this.text.replaceAll("\r", "\n");
+      const source =
+        previous.slice(0, begin) +
+        (scripted ? text : inserted.replaceAll("\r", "\n")) +
+        previous.slice(end);
+      this.literalReturns = source.includes("\r") ? { source } : null;
+    }
+
     const format = this.formats[begin - 1] ?? this.formats[begin] ?? this.defaultFormat;
     this.mayHaveLinks ||= !!format.url;
     this.text = this.text.slice(0, begin) + inserted + this.text.slice(end);
@@ -357,7 +395,7 @@ export class TextModel {
     };
     const line = () => {
       if (multiline) {
-        add("\r", top());
+        add("\n", top());
       }
     };
     // Under a sheet, the elements a style displays: a tag of the sheet's
@@ -373,7 +411,7 @@ export class TextModel {
       const start = html.indexOf("<", at);
       const end = start < 0 ? html.length : start;
       if (hidden === 0 && at < end) {
-        add(normalize(unescapeHtml(html.slice(at, end))), top());
+        add(unescapeHtml(html.slice(at, end)), top());
       }
 
       if (start < 0) {
@@ -415,8 +453,8 @@ export class TextModel {
       if (closing && open[open.length - 1]?.name === name) {
         const element = open.pop() as (typeof open)[number];
         hidden -= element.hides ? 1 : 0;
-        if (element.block && !text.endsWith("\r")) {
-          add("\r", top());
+        if (element.block && !text.endsWith("\n") && !text.endsWith("\r")) {
+          add("\n", top());
         }
       }
 
@@ -528,12 +566,13 @@ export class TextModel {
       stack.push(f);
     }
 
-    if (trimTrailingBreak && text.endsWith("\r")) {
+    if (trimTrailingBreak && (text.endsWith("\n") || text.endsWith("\r"))) {
       text = text.slice(0, -1);
       formats.pop();
     }
 
-    this.text = text;
+    this.literalReturns = text.includes("\r") ? { source: text } : null;
+    this.text = normalize(text);
     this.formats = formats;
     this.mayHaveLinks = links;
     this.changed?.();

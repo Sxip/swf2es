@@ -57,3 +57,21 @@ t.removeTextField(); createTextField("r", 9, 0, 0, 1, 1); r.removeTextField(); t
     ],
   );
 });
+
+test("plain text and htmlText assignments replace invisible carriage returns", async () => {
+  assert.deepEqual(
+    await traces([
+      `var f = createTextField("f", 5, 0, 0, 100, 100);
+f.multiline = true;
+f.replaceText(0, 0, "a\\r\\nb");
+trace(f.length + "/" + f.text.length);
+f.htmlText = f.text;
+trace(f.length + "/" + f.text.length);
+f.html = true;
+f.htmlText = "a\\r\\nb";
+f.text = f.text;
+trace(f.length + "/" + f.text.length);`,
+    ]),
+    ["4/3", "3/3", "3/3"],
+  );
+});
