@@ -4,6 +4,7 @@ import { test } from "node:test";
 import type { TextObject } from "../../../../packages/player/dist/display/display.js";
 import { Player } from "../../../../packages/player/dist/player.js";
 import { fieldItems, type TextOmissions } from "../../../../packages/player/dist/scene/text.js";
+import { TextModel } from "../../../../packages/player/dist/text/text.js";
 import { probeFont } from "../../../player/cases/common.ts";
 import * as w from "../../../swf-writer.ts";
 
@@ -41,6 +42,19 @@ test("a field's tag text is read as HTML where the tag says so, in the tag's fon
     ["Verdana", true, 14, 0x336699],
   );
   assert.equal(field.model.formats[4].color, 0xff0000);
+});
+
+test("HTML line breaks, list items and font attributes follow the field's SWF version", () => {
+  for (const version of [6, 7, 8]) {
+    const model = new TextModel(version);
+    const html = "a<br>b</br>c<li><font kerning='1' letterspacing='3'>d</font></li>e";
+    model.setHtml(html, false);
+    assert.equal(model.text, version === 6 ? "a\rbc\rd\re" : "abcde");
+    model.setHtml(html, true);
+    assert.equal(model.text, "a\rbc\rd\re");
+    assert.equal(model.formats[5].kerning, version >= 8);
+    assert.equal(model.formats[5].letterSpacing, version >= 8 ? 3 : 0);
+  }
 });
 
 test("a centred field's text is drawn where its layout centres it, past the 2 pixel gutter", () => {
@@ -85,8 +99,7 @@ test("SWF 7 and 8 measure justified text before stretching its spaces", () => {
   }
 });
 
-test("a long append keeps a format for every character", async () => {
-  const { TextModel } = await import("../../../../packages/player/dist/text/text.js");
+test("a long append keeps a format for every character", () => {
   const model = new TextModel();
   model.setText("ab");
   model.replace(2, 2, "x".repeat(200_000));
@@ -96,8 +109,7 @@ test("a long append keeps a format for every character", async () => {
   assert.deepEqual([model.text.length, model.formats.length], [1_004, 1_004]);
 });
 
-test("compact HTML removes only the final line break", async () => {
-  const { TextModel } = await import("../../../../packages/player/dist/text/text.js");
+test("compact HTML removes only the final line break", () => {
   const model = new TextModel();
   const html = "first<br>second<br>";
 
@@ -109,8 +121,7 @@ test("compact HTML removes only the final line break", async () => {
   assert.equal(model.formats.length, "first\rsecond".length);
 });
 
-test("a long unterminated HTML tag ends the text at its opening bracket", async () => {
-  const { TextModel } = await import("../../../../packages/player/dist/text/text.js");
+test("a long unterminated HTML tag ends the text at its opening bracket", () => {
   const model = new TextModel();
   model.setHtml("abc<" + "9".repeat(100_000), false);
   assert.equal(model.text, "abc");

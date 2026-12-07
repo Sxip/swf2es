@@ -155,7 +155,7 @@ export class TextObject extends DisplayObject {
   ) {
     super();
     this.fonts = library?.fonts ?? null;
-    this.model = new TextModel(swfVersion > 0 && swfVersion < 8);
+    this.model = new TextModel(swfVersion || 8);
     this.model.changed = this.textChanged;
     this.character = definition;
     const edit = definition?.definition;
