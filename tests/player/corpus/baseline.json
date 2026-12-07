@@ -1016,7 +1016,7 @@
   "avm2/displayobject_set_matrix_nested": {"matched":0,"lines":0,"traced":0,"error":null},
   "avm2/displayobject_set_name_loaded": {"matched":0,"lines":3,"traced":0,"error":null},
   "avm2/displayobject_subclass": {"matched":2,"lines":2,"traced":2,"error":null},
-  "avm2/displayobject_transform": {"matched":1,"lines":89,"traced":89,"error":null},
+  "avm2/displayobject_transform": {"matched":36,"lines":89,"traced":89,"error":null},
   "avm2/displayobject_visible": {"matched":23,"lines":23,"traced":23,"error":null},
   "avm2/displayobject_width": {"matched":203,"lines":4852,"traced":4852,"error":null},
   "avm2/displayobject_x": {"matched":614,"lines":614,"traced":614,"error":null},
