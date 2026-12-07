@@ -696,8 +696,10 @@ new text, a format, an edit or a caret; AVM1's `replaceText` scrolls the field
 back to its start. adl measures a field anew only now and then, so a new
 size tells late, at the next change, and sometimes twice, and Flash
 Player 32 kept a field scrolled past a deleted line till the next frame,
-telling that twice: none of these is followed. Nor does AVM1's wheel scroll a field yet, which the corpus's
-`edittext_onscroller` drives.
+telling that twice. For wheel input, Flash Player 32 scrolls the field before
+`Mouse.onMouseWheel`. The field delivers one `onScroller` per frame
+for the final position, even across several wheel steps. This also works without a global Mouse listener
+(`edittext_onscroller`).
 
 A key's release goes elsewhere when the page or the window loses focus
 while it is held, and never reaches the player. The host tells the
