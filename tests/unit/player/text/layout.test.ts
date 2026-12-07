@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { readFont, tags } from "../../../../packages/format/dist/index.js";
 import { TextObject } from "../../../../packages/player/dist/display/display.js";
 import { FontSet } from "../../../../packages/player/dist/text/fonts.js";
+import { emptyFormat } from "../../../../packages/player/dist/text/text.js";
 import { stemFont } from "../../../player/cases.ts";
 import { font3 } from "../../../swf-writer.ts";
 
@@ -185,4 +186,17 @@ test("an autosized input reserves room from its default embedded font", () => {
   trailing.model.setHtml("<font size='24'>a<br></font>", true);
   assert.equal(extra(trailing), 55 + 134);
   assert.equal(extra(formatted("normal", 10, "", { font: "Missing" })), 0);
+});
+
+test("a hard break contributes its own font height to the preceding line", () => {
+  const o = field("normal", "pixel", 20, "a\ra");
+  o.model.setFormat({ ...emptyFormat(), size: 10 }, 0, 1);
+  assert.deepEqual([o.layout.lines[0].ascent, o.layout.lines[0].descent], [351, 97]);
+  o.model.setFormat({ ...emptyFormat(), size: 10 }, 1, 2);
+  assert.deepEqual([o.layout.lines[0].ascent, o.layout.lines[0].descent], [175, 48]);
+
+  o.embedFonts = false;
+  o.model.setFormat({ ...emptyFormat(), size: 0 }, 1, 2);
+  assert.ok(Number.isFinite(o.layout.height));
+  assert.ok(o.layout.lines[0].ascent > 0);
 });
