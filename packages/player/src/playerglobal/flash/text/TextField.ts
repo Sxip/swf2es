@@ -2,7 +2,7 @@
 // TextModel (text/text.ts), its properties as adl reports them; a TextFormat's
 // values stored as Flash converts them, null for one it does not set.
 import { avm2 } from "@swf2es/runtime";
-import { CONTENT, scrollMoved, type TextObject } from "../../../display/display.js";
+import { CONTENT, pickWork, scrollMoved, type TextObject } from "../../../display/display.js";
 import { dispatchEvent, heard } from "../../../scripting/events.js";
 import type { Scripting } from "../../../scripting.js";
 import { GUTTER, lineOf, maxScrollH, maxScrollV, shownLines, TWIPS } from "../../../text/layout.js";
@@ -507,7 +507,12 @@ export function textFieldNatives(s: Scripting): avm2.Natives {
       return this.$display.selectable;
     }
     set selectable(v: Value) {
-      this.$display.selectable = !!v;
+      const field = this.$display;
+      if (field.wasStatic && field.selectable !== !!v) {
+        pickWork.changes++;
+      }
+
+      field.selectable = !!v;
     }
     get displayAsPassword(): boolean {
       return this.$display.displayAsPassword;
