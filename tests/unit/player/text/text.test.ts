@@ -4,7 +4,7 @@ import { test } from "node:test";
 import type { TextObject } from "../../../../packages/player/dist/display/display.js";
 import { Player } from "../../../../packages/player/dist/player.js";
 import { fieldItems, type TextOmissions } from "../../../../packages/player/dist/scene/text.js";
-import { TextModel } from "../../../../packages/player/dist/text/text.js";
+import { emptyFormat, TextModel } from "../../../../packages/player/dist/text/text.js";
 import { probeFont } from "../../../player/cases/common.ts";
 import * as w from "../../../swf-writer.ts";
 
@@ -114,10 +114,15 @@ test("HTML keeps an inline style across changes to paragraph formatting", () => 
   model.setHtml("<i>ab<textformat leftmargin='10'>cd</textformat>ef</i>", false);
   assert.equal(model.formats[2].leftMargin, 10);
   assert.match(model.toHtml(), /<I>abcdef<\/I><\/FONT>/);
-  model.setFormat({ underline: true }, 2, 4);
+  model.setFormat({ ...emptyFormat(), underline: true }, 2, 4);
   assert.match(model.toHtml(), /<U>cd<\/U>/);
   model.defaultFormat = { ...model.defaultFormat, align: "right" };
-  for (const [attrs, align] of [["", "right"], [" align=''", "left"], [" align='end'", "left"], [" align='CENTER'", "center"]]) {
+  for (const [attrs, align] of [
+    ["", "right"],
+    [" align=''", "left"],
+    [" align='end'", "left"],
+    [" align='CENTER'", "center"],
+  ]) {
     model.setHtml(`<p${attrs}>a</p>`, false);
     assert.equal(model.formats[0].align, align);
   }
