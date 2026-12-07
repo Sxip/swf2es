@@ -13,6 +13,11 @@ the default format; `appendText` and `replaceText` put theirs in the
 format of the character before; `getTextFormat` of a range gives null
 for what its characters differ in, and `setTextFormat` sets what a
 TextFormat sets.
+AVM1 reads authored HTML with the tag's font, size and color. The HTML
+supplies bold and italic. Before SWF 8 the default alignment resets to left.
+From SWF 8 a tag with layout restores its alignment and margins, while a
+field without layout keeps its scripted paragraph settings. An absent
+initial HTML string starts left even when the tag specifies an alignment.
 `htmlText` is written as adl writes it: a `P` for each paragraph (an
 `LI` alone for a bullet's), in a `TEXTFORMAT` for its margins, indent,
 leading or tab stops, with a `FONT` of all five font attributes and,
@@ -159,9 +164,11 @@ created by SWF 13 or later measure y from the first visible line. The x
 coordinate ignores horizontal scrolling. For a timeline field, adl offsets
 the bounds two pixels from its origin.
 `autoSize` makes the field the text's size and 4 pixels, keeping its
-left, centre or right edge; an input field's a little more, 250/1024 of
-its default size, so that a caret at its text's end needs no scroll
-(`text-input-scroll`). The fit a script's change of the text, the
+left, centre or right edge. An unwrapped input field reserves room for
+its caret. With an embedded font this is a quarter of its default
+ascent and descent combined, each truncated to twips first. An empty
+final italic line gets an additional allowance based on its height. Device fonts
+use 250/1024 of the default size (`text-input-scroll`). The fit a script's change of the text, the
 size or `autoSize` asks for waits, as Flash's does, until the field's
 place, size or bounds are asked, it is drawn or hit, or the frame is
 drawn, and is by the `autoSize` of then: a label given its text and then
