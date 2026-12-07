@@ -211,7 +211,9 @@ The snapshot builds its case-insensitive search string on the first such
 search. A snapshot of a container on stage can read inclusive character
 ranges with `getText`. A snapshot taken off stage keeps its count and
 search text but returns an empty range even after the container is added.
-Run information reports character cells in container coordinates. Hit
+Flash looks the original container up again by its instance-name path.
+Moving or renaming it can hide its captured ranges until the path resolves
+again. Run information reports character cells in container coordinates. Hit
 testing checks those cells, and a positive search distance can also find
 the nearest center. Both use the text object's current transform.
 Selection belongs to the placed static text. Snapshots share it until a

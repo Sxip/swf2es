@@ -139,7 +139,7 @@ export class TextItems {
     // made of them copies them.
     if (item.kind === "highlight") {
       // Flash paints selections in their own colour, even under a tinted parent.
-      if (color && color.aMul + color.aAdd / 255 <= 0) {
+      if (color && color.aMul === 0 && color.aAdd === 0) {
         return;
       }
 

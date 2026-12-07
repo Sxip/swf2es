@@ -108,6 +108,8 @@ package
 				pixel("tinted parent");
 				group.alpha = 0;
 				pixel("zero alpha");
+				group.transform.colorTransform = new ColorTransform(1, 1, 1, 0, 0, 0, 0, -1);
+				pixel("negative alpha offset");
 				group.transform.colorTransform = new ColorTransform();
 				child.transform.colorTransform = new ColorTransform();
 				var fill:Shape = new Shape();
