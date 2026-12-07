@@ -82,7 +82,7 @@ package
 			shown.width = ART_WIDTH;
 			shown.height = ART_HEIGHT;
 			left.addChildAt(shown, left.getChildIndex(ground));
-			left.removeChild(ground);
+			ground.visible = false;
 			left.removeChild(details);
 
 			_strip = new Sprite();

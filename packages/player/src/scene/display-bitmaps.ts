@@ -770,7 +770,7 @@ function stillDraws(steps: readonly (DrawStep | FillStep)[]): boolean {
       continue;
     }
 
-    if (!drawsAgain(step.object, step.epoch, null, null)) {
+    if (!drawsAgain(step.object, step.epoch, null, null, true)) {
       return false;
     }
 
@@ -797,9 +797,10 @@ function drawsAgain(
   epoch: number,
   sampled: [BitmapStore, number][] | null,
   self: BitmapStore | null,
+  root = false,
 ): boolean {
   if (
-    o.changedAt > epoch ||
+    (root ? o.changedForDrawAt : o.changedAt) > epoch ||
     o.mask !== null ||
     o.maskOf !== null ||
     o.space !== null ||

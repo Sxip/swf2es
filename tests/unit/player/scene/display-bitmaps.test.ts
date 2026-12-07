@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { BitmapStore } from "../../../../packages/player/dist/bitmap/bitmap.js";
 import {
   BitmapObject,
+  CONTENT,
   Container,
   ShapeObject,
 } from "../../../../packages/player/dist/display/display.js";
@@ -148,6 +149,34 @@ test("a draw that changes colours, shows the store itself or whose object change
   const shape = new ShapeObject(null);
   draw(display, changed, shape);
   shape.invalidate(4);
+  display.shown(changed, 2);
+  display.frame();
+  assert.equal(display.texture(changed), null);
+});
+
+test("visibility belongs to each recorded draw's root, including when that root is another draw's child", (t) => {
+  const { display } = follower();
+  t.after(() => display.destroy());
+  const parent = new Container();
+  const child = new ShapeObject(null);
+  parent.addChildAt(child, 0);
+  const own = new BitmapStore(20, 20, true, 0);
+  const nested = new BitmapStore(20, 20, true, 0);
+  draw(display, own, child);
+  draw(display, nested, parent);
+
+  child.setVisible(false);
+  parent.setVisible(false);
+  display.shown(own, 2);
+  display.shown(nested, 2);
+  display.frame();
+  assert.equal(display.texture(own)?.zoom, 2);
+  assert.equal(display.texture(nested), null);
+
+  const changed = new BitmapStore(20, 20, true, 0);
+  draw(display, changed, child);
+  child.invalidate(CONTENT);
+  child.setVisible(true);
   display.shown(changed, 2);
   display.frame();
   assert.equal(display.texture(changed), null);
