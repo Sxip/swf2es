@@ -120,3 +120,27 @@ test("a pen a negative spacing takes left of 0 lands at 0, not -0", () => {
     assert.ok(!Object.is(c.x, -0) && !Object.is(c.advance, -0));
   }
 });
+
+test("an autosized input reserves room from its default embedded font", () => {
+  function extra(o: TextObject): number {
+    o.autoSize = "left";
+    o.fit();
+    const dynamic = o.width;
+    o.type = "input";
+    o.fit();
+    return Math.round((o.width - dynamic) * 20);
+  }
+
+  // Stem at 10 px: 175 twips of ascent and 48 of descent.
+  assert.equal(extra(field("normal", "pixel", 10, "")), 55);
+  const larger = field("normal", "pixel", 10, "");
+  larger.model.setHtml("<font size='24'>a</font>", false);
+  assert.equal(extra(larger), 55);
+  assert.equal(extra(formatted("normal", 10, "", { italic: true })), 111);
+  assert.equal(extra(formatted("normal", 10, "a", { italic: true })), 55);
+  assert.equal(extra(formatted("normal", 10, "a\r", { italic: true })), 110);
+  const trailing = formatted("normal", 10, "", { italic: true });
+  trailing.model.setHtml("<font size='24'>a<br></font>", true);
+  assert.equal(extra(trailing), 55 + 134);
+  assert.equal(extra(formatted("normal", 10, "", { font: "Missing" })), 0);
+});
