@@ -6,7 +6,12 @@
 import type { Matrix as Linear } from "@swf2es/format";
 import { avm2 } from "@swf2es/runtime";
 import { bounds, boundsIn, toStage } from "../../../display/bounds.js";
-import { type DisplayObject, ShapeObject, TextObject, TRANSFORM } from "../../../display/display.js";
+import {
+  type DisplayObject,
+  ShapeObject,
+  TextObject,
+  TRANSFORM,
+} from "../../../display/display.js";
 import { apply, concat, type Rect } from "../../../display/geometry.js";
 import {
   determinant3D,
