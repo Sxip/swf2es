@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { readFont, tags } from "../../../../packages/format/dist/index.js";
 import { TextObject } from "../../../../packages/player/dist/display/display.js";
 import { FontSet } from "../../../../packages/player/dist/text/fonts.js";
+import { emptyFormat } from "../../../../packages/player/dist/text/text.js";
 import { stemFont } from "../../../player/cases.ts";
 
 function field(antiAliasType: string, gridFitType: string, size: number, text: string): TextObject {
@@ -119,4 +120,17 @@ test("a pen a negative spacing takes left of 0 lands at 0, not -0", () => {
   for (const c of o.layout.lines[0].chars) {
     assert.ok(!Object.is(c.x, -0) && !Object.is(c.advance, -0));
   }
+});
+
+test("a hard break contributes its own font height to the preceding line", () => {
+  const o = field("normal", "pixel", 20, "a\ra");
+  o.model.setFormat({ ...emptyFormat(), size: 10 }, 0, 1);
+  assert.deepEqual([o.layout.lines[0].ascent, o.layout.lines[0].descent], [351, 97]);
+  o.model.setFormat({ ...emptyFormat(), size: 10 }, 1, 2);
+  assert.deepEqual([o.layout.lines[0].ascent, o.layout.lines[0].descent], [175, 48]);
+
+  o.embedFonts = false;
+  o.model.setFormat({ ...emptyFormat(), size: 0 }, 1, 2);
+  assert.ok(Number.isFinite(o.layout.height));
+  assert.ok(o.layout.lines[0].ascent > 0);
 });

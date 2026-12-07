@@ -107,8 +107,10 @@ function heightOf(field: LayoutField, format: CharFormat): { ascent: number; des
       : { ascent: 0, descent: 0 };
   }
 
-  const m = deviceMetrics(format.font, size, format.bold, format.italic);
-  return { ascent: twips(m.ascent, size, size), descent: twips(m.descent, size, size) };
+  // Flash measures a nonpositive device font at one pixel.
+  const deviceSize = Math.max(1, size);
+  const m = deviceMetrics(format.font, deviceSize, format.bold, format.italic);
+  return { ascent: Math.trunc(m.ascent * TWIPS), descent: Math.trunc(m.descent * TWIPS) };
 }
 
 function measure(field: LayoutField, code: number, format: CharFormat, previous: number): Measure {
@@ -342,6 +344,15 @@ export function layoutText(field: LayoutField): TextLayout {
       const last = k === breaks.length - 1;
       const lineEnd = last && newline ? end + 1 : start + b;
       if (last && newline) {
+        // A hard break carries a format of its own. Flash includes its font
+        // in this line's height even though the break advances no glyph.
+        const endFormat = formats[end];
+        if (b > a && endFormat !== formats[end - 1]) {
+          const metrics = heightOf(field, endFormat);
+          ascent = Math.max(ascent, metrics.ascent);
+          descent = Math.max(descent, metrics.descent);
+        }
+
         chars.push({
           index: end,
           x,
