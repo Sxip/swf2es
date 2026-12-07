@@ -69,11 +69,21 @@ export function emptyFormat(): PartialFormat {
   return out;
 }
 
-/** A field hands scripts a whole-pixel size and their own tab stops. */
+/** Truncating a negative fraction still exposes a positive zero to ActionScript. */
+function wholePixels(value: number | null): number | null {
+  return value === null ? null : Math.trunc(value) + 0;
+}
+
+/** A field hands scripts whole-pixel measurements and their own tab stops. */
 export function scriptFormat(format: PartialFormat): PartialFormat {
   return {
     ...format,
-    size: format.size === null ? null : Math.trunc(format.size),
+    size: wholePixels(format.size),
+    leftMargin: wholePixels(format.leftMargin),
+    rightMargin: wholePixels(format.rightMargin),
+    indent: wholePixels(format.indent),
+    leading: wholePixels(format.leading),
+    blockIndent: wholePixels(format.blockIndent),
     tabStops: format.tabStops === null ? null : [...format.tabStops],
   };
 }
@@ -310,7 +320,7 @@ export class TextModel {
         ["blockIndent", "BLOCKINDENT"],
       ] as const) {
         if (first[key] !== 0) {
-          extra.push(`${name}="${first[key]}"`);
+          extra.push(`${name}="${Math.trunc(first[key])}"`);
         }
       }
 
