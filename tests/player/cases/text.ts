@@ -456,6 +456,74 @@ function staticTextProbe(abc: Uint8Array): Uint8Array {
   });
 }
 
+function textSnapshot(abc: Uint8Array): Uint8Array {
+  const ab: [number, number][] = [
+    [2, 300],
+    [3, 400],
+  ];
+  return w.swf({
+    width: 200,
+    height: 120,
+    frameRate: 24,
+    frameCount: 2,
+    tags: [
+      w.fileAttributes(true),
+      w.backgroundColor(0xffffff),
+      probeFont(5),
+      w.staticText({
+        id: 1,
+        version: 2,
+        bounds: [0, 1400, -800, 800],
+        records: [
+          { font: 5, height: 400, color: 0xff000000, x: 0, y: 0, glyphs: ab },
+          {
+            y: 600,
+            glyphs: [
+              [1, 450],
+              [4, 200],
+            ],
+          },
+        ],
+      }),
+      w.staticText({
+        id: 2,
+        bounds: [0, 1400, -800, 300],
+        records: [{ font: 5, height: 400, x: 0, y: 0, glyphs: ab }],
+      }),
+      w.font3({
+        id: 6,
+        name: "Snapshot",
+        ascent: 800,
+        descent: 200,
+        glyphs: ["É", "İ", "Σ"].map((char) => ({ char, advance: 500, boxes: [] })),
+      }),
+      w.staticText({
+        id: 3,
+        bounds: [0, 1200, -800, 300],
+        records: [
+          {
+            font: 6,
+            height: 400,
+            glyphs: [
+              [0, 300],
+              [1, 300],
+              [2, 300],
+            ],
+          },
+        ],
+      }),
+      w.place({ depth: 3, character: 3 }),
+      w.doAbc(abc, "SnapshotProbe"),
+      w.symbolClass([[0, "SnapshotProbe"]]),
+      w.place({ depth: 1, character: 1, matrix: { tx: 800, ty: 800 } }),
+      w.place({ depth: 2, character: 2, matrix: { tx: 800, ty: 2000 } }),
+      w.showFrame(),
+      w.showFrame(),
+      w.end(),
+    ],
+  });
+}
+
 // A field inset from its origin, as authored, for scripts/FieldPosition.as.
 function fieldPosition(abc: Uint8Array): Uint8Array {
   return w.swf({
@@ -1079,6 +1147,15 @@ export const textCases: PlayerCase[] = [
     capture: [1, 2, 3],
     tolerance: 32,
     maxOutliers: 60,
+  },
+  {
+    name: "text-snapshot",
+    swf: textSnapshot,
+    script: "SnapshotProbe",
+    frames: 2,
+    capture: [],
+    tolerance: 0,
+    maxOutliers: 0,
   },
   {
     name: "static-text-probe",

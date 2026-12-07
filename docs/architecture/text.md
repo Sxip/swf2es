@@ -203,3 +203,10 @@ and without the shape flag over its tag's rectangle; it is no
 InteractiveObject, so the mouse finds its parent there. adl clips a
 filtered one to its bounds, as it caches it as a bitmap of them; the
 player does not, which only shows for a glyph past them.
+
+AS3's `DisplayObjectContainer.textSnapshot` captures the direct static text
+children in display order. `charCount` and `findText` count glyphs across
+lines and children, and a snapshot keeps its text after a child moves.
+The snapshot builds its case-insensitive search string on the first such
+search. Range extraction, selection, run information and position hit
+testing remain unimplemented.
