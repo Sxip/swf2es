@@ -75,3 +75,14 @@ trace(f.length + "/" + f.text.length);`,
     ["4/3", "3/3", "3/3"],
   );
 });
+
+test("a standalone AVM1 field caps its HTML font sizes through SWF 11", async () => {
+  const script = `t.html = true;
+t.htmlText = "<font size='127'>a</font><font size='128'>b</font><font size='256'>c</font>";
+trace(t.getTextFormat(0, 1).size + " " + t.getTextFormat(1, 2).size + " " + t.getTextFormat(2, 3).size);`;
+  for (const version of [8, 11, 12]) {
+    assert.deepEqual(await traces([script], version), [
+      version < 12 ? "127 127 127" : "127 128 256",
+    ]);
+  }
+});
