@@ -40,6 +40,12 @@ near 52,40,9 -1
 near 52,40,10 0
 near 100,100,30 -1
 near 100,100,50 3
+near 52,40,-10 0
+near 100,100,-Infinity 3
+near 100,100,Infinity 3
+near Infinity,40,Infinity -1
+near 40,-Infinity,Infinity -1
+near NaN,40,Infinity -1
 range 0 1 2
 row 0 Probe 4278190080 20 0.0375 0.025 -0.0125 0.065 -1.15 -3.3 -2.15 1.8 5.2 6.65 10.1 -18.75 2.75 -23.6 false
 row 1 Probe 4278190080 20 0.0375 0.025 -0.0125 0.065 10.1 4.2 9.1 9.3 19.4 16.1 24.25 -9.3 14 -16.1 false
@@ -69,6 +75,13 @@ threshold 12.95 0
 threshold 13 0
 exact threshold 12.99 -1
 exact threshold 13 0
+large radius 2317 0
+large radius 2317.05 -1
+large radius 3277 0
+large radius 32766.9999 -1
+large radius 32767 0
+distant glyph 32766 0
+distant glyph 32767 -1
 singular 30,30 0
 singular 100,100 0
 singular 1000,0 2

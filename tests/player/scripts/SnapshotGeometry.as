@@ -35,7 +35,7 @@ package
 			rows(s, -10, 0);
 			for each (var p:Array in [[40, 40, 0], [39.95, 40, 0], [49.75, 40, 0], [49.8, 40, 0], [52, 40, 2], [52, 40, 2.25], [52, 40, 2.3], [52, 40, 3], [40, 24.4, 0], [40, 43.9, 0], [40, 44, 0], [43, 35, -1], [0, 0, 100]])
 				trace("hit", p, s.hitTestTextNearPos(p[0], p[1], p[2]));
-			for each (p in [[49.76, 35, 0], [49.774, 35, 0], [49.775, 35, 0], [49.78, 35, 0], [49.799, 35, 0], [40, 20, 20], [40, 44, 12], [52, 40, 9], [52, 40, 10], [100, 100, 30], [100, 100, 50]])
+			for each (p in [[49.76, 35, 0], [49.774, 35, 0], [49.775, 35, 0], [49.78, 35, 0], [49.799, 35, 0], [40, 20, 20], [40, 44, 12], [52, 40, 9], [52, 40, 10], [100, 100, 30], [100, 100, 50], [52, 40, -10], [100, 100, Number.NEGATIVE_INFINITY], [100, 100, Number.POSITIVE_INFINITY], [Number.POSITIVE_INFINITY, 40, Number.POSITIVE_INFINITY], [40, Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY], [NaN, 40, Number.POSITIVE_INFINITY]])
 				trace("near", p, s.hitTestTextNearPos(p[0], p[1], p[2]));
 			a.transform.matrix = new Matrix(0.75, 0.5, -0.25, 1.3, -1.15, -3.3);
 			rows(s, 0, 1);
@@ -64,6 +64,10 @@ package
 				trace("threshold", d, one.hitTestTextNearPos(-8, -6, d));
 			for each (d in [12.99, 13.00])
 				trace("exact threshold", d, one.hitTestTextNearPos(-8.1, -5.85, d));
+			for each (d in [2317, 2317.05, 3277, 32766.9999, 32767])
+				trace("large radius", d, one.hitTestTextNearPos(-8.1, -5.85, d));
+			for each (var gap:int in [32766, 32767])
+				trace("distant glyph", gap, one.hitTestTextNearPos((98 - gap) / 20, -117 / 20, Number.POSITIVE_INFINITY));
 			a.transform.matrix = new Matrix(0, 0, 0, 0, 30, 30);
 			for each (p in [[30, 30], [100, 100], [1000, 0], [-0.05, 0], [1000, 1000]])
 				trace("singular", p, one.hitTestTextNearPos(p[0], p[1]));
