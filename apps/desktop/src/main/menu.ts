@@ -104,23 +104,6 @@ export function buildMenu(): void {
           click: stopCapture,
         },
         { role: "togglefullscreen", accelerator: "F11" },
-        {
-          id: "fit-movie",
-          label: "Fit Fixed-Size Movie to Window",
-          type: "checkbox",
-          enabled: !current?.movie.air,
-          checked: !current?.movie.air && settings.fitMovie,
-          click: (item) => {
-            if (!settings.setFitMovie(item.checked)) {
-              refuse(
-                "The settings could not be saved.",
-                "The movie fit choice holds until you quit.",
-              );
-            }
-
-            window?.webContents.send("desktop:fit-movie", item.checked);
-          },
-        },
         themeMenu(nativeTheme.themeSource, chooseTheme),
         { type: "separator" },
         {
@@ -154,6 +137,23 @@ export function buildMenu(): void {
             }
 
             window?.webContents.reload();
+          },
+        },
+        {
+          id: "fit-movie",
+          label: "Fit Fixed-Size Movie to Window",
+          type: "checkbox",
+          enabled: !current?.movie.air,
+          checked: !current?.movie.air && settings.fitMovie,
+          click: (item) => {
+            if (!settings.setFitMovie(item.checked)) {
+              refuse(
+                "The settings could not be saved.",
+                "The movie fit choice holds until you quit.",
+              );
+            }
+
+            window?.webContents.send("desktop:fit-movie", item.checked);
           },
         },
         { type: "separator" },
