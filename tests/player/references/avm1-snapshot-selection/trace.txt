@@ -7,3 +7,6 @@ arity E undefined undefined undefined
 coerced BE
 custom B|C
 default AB|C|DE
+removed ABCDE DE
+gone false
+replaced ABDE DE|DE

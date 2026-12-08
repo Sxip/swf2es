@@ -3797,7 +3797,7 @@ function snapshotSelection(): Uint8Array {
     version: 8,
     width: 140,
     height: 80,
-    frameCount: 3,
+    frameCount: 5,
     tags: [
       w.fileAttributes(false),
       w.backgroundColor(0xffffff),
@@ -3847,8 +3847,8 @@ function snapshotSelection(): Uint8Array {
           },
         ],
       }),
-      w.place({ depth: 1, character: 2, matrix: { tx: 200, ty: 540 } }),
-      w.place({ depth: 3, character: 3, matrix: { tx: 1400, ty: 540 } }),
+      w.place({ depth: 1, character: 2, name: "Twin", matrix: { tx: 200, ty: 540 } }),
+      w.place({ depth: 3, character: 3, name: "Twin", matrix: { tx: 1400, ty: 540 } }),
       actions(`
         var s = this.getTextSnapshot(); trace("glyphs " + s.getCount() + " " + s.getText(0,100));
         s.setSelected(1,4,true);
@@ -3869,7 +3869,20 @@ function snapshotSelection(): Uint8Array {
       w.showFrame(),
       actions(`
         var u = this.getTextSnapshot(); u.setSelected(0,5,true);
-        trace("default " + s.getSelectedText(true).split("\n").join("|")); stop();
+        trace("default " + s.getSelectedText(true).split("\n").join("|"));
+      `),
+      w.showFrame(),
+      w.remove(1),
+      actions(`
+        trace("removed " + s.getText(0,5) + " " + s.getSelectedText());
+        s.setSelected(0,2,true); trace("gone " + s.getSelected(0,2));
+      `),
+      w.showFrame(),
+      w.place({ depth: 1, character: 3, name: "Replacement", matrix: { tx: 200, ty: 540 } }),
+      actions(`
+        s.setSelected(0,2,true);
+        trace("replaced " + s.getSelectedText() + " " + s.getSelectedText(true).split("\n").join("|"));
+        stop();
       `),
       w.showFrame(),
       w.end(),
@@ -3882,7 +3895,7 @@ export const avm1Cases: PlayerCase[] = [
     name: "avm1-snapshot-selection",
     swf: snapshotSelection,
     traced: true,
-    frames: 3,
+    frames: 5,
     capture: [2, 3],
     tolerance: 32,
     maxOutliers: 0,
