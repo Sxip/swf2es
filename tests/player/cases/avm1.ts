@@ -3901,7 +3901,154 @@ function snapshotSelection(): Uint8Array {
   });
 }
 
+/** AVM1 exposes per-glyph records and tests points in the snapshot clip's coordinates. */
+function snapshotGeometry(): Uint8Array {
+  return avm1Swf(
+    8,
+    [
+      cornerFont(1),
+      w.staticText({
+        id: 2,
+        bounds: [0, 1000, -400, 200],
+        records: [
+          {
+            font: 1,
+            height: 400,
+            color: 0x112233,
+            x: 0,
+            y: 0,
+            glyphs: [
+              [0, 220],
+              [1, 200],
+            ],
+          },
+          { color: 0xaabbcc, x: 430, glyphs: [[0, 200]] },
+        ],
+      }),
+      w.sprite(3, 1, [
+        w.place({ depth: 1, character: 2, matrix: { tx: 400, ty: 200 } }),
+        w.showFrame(),
+        w.end(),
+      ]),
+      w.sprite(4, 1, [
+        w.place({ depth: 1, character: 2, matrix: { tx: 600, ty: 200 } }),
+        w.showFrame(),
+        w.end(),
+      ]),
+    ],
+    [
+      [
+        w.place({ depth: 6, character: 3, name: "holder" }),
+        w.place({ depth: 1, character: 2, name: "first", matrix: { tx: 200, ty: 500 } }),
+        w.place({
+          depth: 2,
+          character: 2,
+          name: "second",
+          matrix: { a: 0, b: 1, c: -1, d: 0, tx: 1300, ty: 800 },
+        }),
+        as1(
+          `var nested = holder.getTextSnapshot();
+trace("nested " + nested.getTextRunInfo(0, 0)[0].matrix_tx);
+var s = this.getTextSnapshot();
+var r = s.getTextRunInfo(0, 20);
+var keys = [];
+for (var k in r[0]) { keys.push(k); }
+trace("keys " + keys.join(","));
+trace("types " + typeof r + " " + (r instanceof Array) + " " + (r[0] instanceof Object));
+for (var i = 0; i < r.length; i++) {
+  var row = [];
+  for (var j = 0; j < keys.length; j++) { row.push(r[i][keys[j]]); }
+  trace("glyph " + i + " " + row.join(","));
+}
+trace("range " + s.getTextRunInfo(-3, 0).length + " " + s.getTextRunInfo(1, 2).length +
+  " " + s.getTextRunInfo(4, 1).length + " " + s.getTextRunInfo(20, 21).length);
+trace("coerce " + s.getTextRunInfo(-3, 0)[0].matrix_tx + " " +
+  s.getTextRunInfo("1.9", "2.9")[0].matrix_tx + " " + s.getTextRunInfo(0/0, 0)[0].matrix_tx +
+  " " + s.hitTestTextNearPos("10", "25", "0"));
+trace("arity " + typeof s.getTextRunInfo() + " " + typeof s.getTextRunInfo(0) + " " +
+  typeof s.getTextRunInfo(0, 2, 1) + " " + typeof s.hitTestTextNearPos() +
+  " " + typeof s.hitTestTextNearPos(10) + " " + typeof s.hitTestTextNearPos(10, 25, 4, 1));
+trace("hits " + s.hitTestTextNearPos(10, 25) + " " + s.hitTestTextNearPos(21, 25, 0) +
+  " " + s.hitTestTextNearPos(65, 51, 0) + " " + s.hitTestTextNearPos(-100, 25) +
+  " " + s.hitTestTextNearPos(-100, 25, 1000));
+var empty = this.createEmptyMovieClip("empty", 100).getTextSnapshot();
+trace("empty " + empty.getTextRunInfo(0, 0).length + " " + empty.hitTestTextNearPos(10,25));
+s.setSelected(1, 2, true);
+trace("selection " + r[1].selected + " " + s.getTextRunInfo(1,1)[0].selected);
+trace("proto " + typeof r[0].toString + " " + typeof r[0].__proto__ + " " + ({} instanceof Object));
+`,
+          8,
+        ),
+      ],
+      [
+        w.remove(6),
+        w.place({ depth: 7, character: 4, name: "holder" }),
+        w.remove(1),
+        w.place({ depth: 2, move: true, matrix: { tx: 1100, ty: 200 } }),
+        as1(
+          `var moved = s.getTextRunInfo(0, 20);
+trace("nested other depth " + nested.getTextRunInfo(0, 0)[0].matrix_tx);
+trace("removed " + moved.length + " " + moved[0].matrix_tx + " " + s.hitTestTextNearPos(10,25) +
+  " " + s.hitTestTextNearPos(55,10));`,
+          8,
+        ),
+      ],
+      [
+        w.remove(7),
+        w.place({ depth: 6, character: 4, name: "changed" }),
+        w.place({ depth: 1, character: 2, name: "first", matrix: { tx: 300, ty: 200 } }),
+        as1(
+          `var replaced = s.getTextRunInfo(0, 20);
+trace("nested other name " + nested.getTextRunInfo(0, 0)[0].matrix_tx);
+trace("replaced " + replaced.length + " " + replaced[0].matrix_tx + " " + s.hitTestTextNearPos(15,10));`,
+          8,
+        ),
+      ],
+      [
+        w.remove(2),
+        w.place({ depth: 2, character: 2, name: "first", matrix: { tx: 1400, ty: 400 } }),
+        as1(
+          `var twins = this.getTextSnapshot();
+var rr = twins.getTextRunInfo(0, 10);
+trace("twins " + twins.getCount() + " " + rr.length + " " + rr[3].matrix_tx + " " +
+  twins.hitTestTextNearPos(70, 20));`,
+          8,
+        ),
+      ],
+      [
+        w.remove(1),
+        w.place({ depth: 1, character: 2, name: "different", matrix: { tx: 500, ty: 200 } }),
+        as1(
+          `var old = twins.getTextRunInfo(0, 10);
+trace("renamed " + old.length + " " + old[0].matrix_tx + " " + old[3].matrix_tx);
+trace("original " + s.getTextRunInfo(0, 10).length + " " + s.hitTestTextNearPos(25, 10));`,
+          8,
+        ),
+      ],
+      [
+        w.remove(1),
+        w.remove(2),
+        w.place({ depth: 5, character: 2, name: "first", matrix: { tx: 600, ty: 200 } }),
+        as1(
+          `var shifted = twins.getTextRunInfo(0, 10);
+trace("other depth " + shifted.length + " " + shifted[0].matrix_tx); stop();`,
+          8,
+        ),
+      ],
+    ],
+  );
+}
+
 export const avm1Cases: PlayerCase[] = [
+  {
+    name: "avm1-text-snapshot-geometry",
+    swf: snapshotGeometry,
+    traced: true,
+    frames: 6,
+    capture: [],
+    tolerance: 0,
+    maxOutliers: 0,
+  },
   {
     name: "avm1-snapshot-selection",
     swf: snapshotSelection,

@@ -1,12 +1,10 @@
 // A snapshot's search indices count authored glyphs across the container's
 // direct static texts, including those on another line or in another text.
-import type { Matrix } from "@swf2es/format";
 import { avm2 } from "@swf2es/runtime";
-import type { Container, StaticTextObject } from "../../../display/display.js";
-import { concat, halfEven } from "../../../display/geometry.js";
+import type { Container } from "../../../display/display.js";
 import type { Scripting } from "../../../scripting.js";
 import { StaticTextSnapshot } from "../../../text/snapshot.js";
-import type { PlacedGlyph } from "../../../text/static.js";
+import { hitSnapshot, type SnapshotRecord, snapshotRuns } from "../../../text/snapshot-geometry.js";
 
 export function textSnapshotOf(s: Scripting, container: Container): avm2.AsObject {
   const snapshot = s.rt.constructNative(s.rt.classNamed("flash.text::TextSnapshot"));
@@ -14,52 +12,50 @@ export function textSnapshotOf(s: Scripting, container: Container): avm2.AsObjec
   return snapshot;
 }
 
-/** From the authored glyph coordinates in twips to the snapshot container in pixels. */
-function glyphMatrix(object: StaticTextObject): Matrix {
-  const local = object.definition.definition.matrix;
-  const m = concat({ ...local, tx: local.tx / 20, ty: local.ty / 20 }, object.matrix);
-  m.a /= 20;
-  m.b /= 20;
-  m.c /= 20;
-  m.d /= 20;
-  return m;
-}
-
-/** Flash reports the transformed corners to the nearest twip. */
-const twip = (v: number): number => halfEven(v * 20) / 20;
-
-class GlyphBox {
-  x0 = 0;
-  y0 = 0;
-  x1 = 0;
-  y1 = 0;
-  x2 = 0;
-  y2 = 0;
-  x3 = 0;
-  y3 = 0;
-  x = 0;
-  y = 0;
-
-  set(m: Matrix, g: PlacedGlyph): void {
-    const scale = g.height / g.font.em;
-    const advance = g.glyph.advance * scale;
-    const top = -g.font.ascent * scale;
-    const bottom = g.font.descent * scale;
-    this.x = m.a * g.x + m.c * g.y + m.tx;
-    this.y = m.b * g.x + m.d * g.y + m.ty;
-    this.x0 = twip(this.x + m.c * bottom);
-    this.y0 = twip(this.y + m.d * bottom);
-    this.x1 = twip(this.x + m.a * advance + m.c * bottom);
-    this.y1 = twip(this.y + m.b * advance + m.d * bottom);
-    this.x2 = twip(this.x + m.a * advance + m.c * top);
-    this.y2 = twip(this.y + m.b * advance + m.d * top);
-    this.x3 = twip(this.x + m.c * top);
-    this.y3 = twip(this.y + m.d * top);
-  }
-}
-
 export function textSnapshotNatives(s: Scripting): avm2.Natives {
   const natives: avm2.Natives = {};
+
+  const record: SnapshotRecord<avm2.AsObject> = (indexInRun, selected, g, m, box) =>
+    s.rt.newObject([
+      "indexInRun",
+      indexInRun,
+      "selected",
+      selected,
+      "font",
+      g.font.name,
+      "color",
+      g.color >>> 0,
+      "height",
+      g.height / 20,
+      "matrix_a",
+      m.a,
+      "matrix_b",
+      m.b,
+      "matrix_c",
+      m.c,
+      "matrix_d",
+      m.d,
+      "matrix_tx",
+      box.x,
+      "matrix_ty",
+      box.y,
+      "corner0x",
+      box.x0,
+      "corner0y",
+      box.y0,
+      "corner1x",
+      box.x1,
+      "corner1y",
+      box.y1,
+      "corner2x",
+      box.x2,
+      "corner2y",
+      box.y2,
+      "corner3x",
+      box.x3,
+      "corner3y",
+      box.y3,
+    ]);
 
   class TextSnapshotNatives {
     declare $snapshot: StaticTextSnapshot;
@@ -98,138 +94,12 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
     }
 
     getTextRunInfo(beginIndex: number, endIndex: number): avm2.AsObject {
-      const result: avm2.Value[] = [];
-      const owner = this.$snapshot.liveOwner(s.stage);
-      if (!owner) {
-        return s.rt.array(result);
-      }
-
-      const length = this.$snapshot.text.length;
-      const from = Math.max(0, Math.min(length - 1, beginIndex));
-      const to = Math.max(from, Math.min(length - 1, endIndex)) + 1;
-      const box = new GlyphBox();
-      for (const span of this.$snapshot.spans) {
-        const object = this.$snapshot.textAt(owner, span);
-        if (!object || span.end <= from || span.start >= to) {
-          continue;
-        }
-
-        const ends = object.snapshotRecordEnds;
-        const glyphs = object.glyphs.glyphs;
-        const m = glyphMatrix(object);
-        let rec = 0;
-        for (
-          let i = Math.max(0, from - span.start);
-          i < Math.min(glyphs.length, span.end - span.start, to - span.start);
-          i++
-        ) {
-          while (rec + 1 < ends.length && i >= ends[rec]) {
-            rec++;
-          }
-
-          const g = glyphs[i];
-          box.set(m, g);
-          result.push(
-            s.rt.newObject([
-              "indexInRun",
-              i - (rec ? ends[rec - 1] : 0),
-              "selected",
-              Boolean(object.glyphs.selected?.[i]),
-              "font",
-              g.font.name,
-              "color",
-              g.color >>> 0,
-              "height",
-              g.height / 20,
-              "matrix_a",
-              m.a,
-              "matrix_b",
-              m.b,
-              "matrix_c",
-              m.c,
-              "matrix_d",
-              m.d,
-              "matrix_tx",
-              twip(box.x),
-              "matrix_ty",
-              twip(box.y),
-              "corner0x",
-              box.x0,
-              "corner0y",
-              box.y0,
-              "corner1x",
-              box.x1,
-              "corner1y",
-              box.y1,
-              "corner2x",
-              box.x2,
-              "corner2y",
-              box.y2,
-              "corner3x",
-              box.x3,
-              "corner3y",
-              box.y3,
-            ]),
-          );
-        }
-      }
-
-      return s.rt.array(result);
+      const runs = snapshotRuns(this.$snapshot, s.stage, beginIndex, endIndex, record);
+      return s.rt.array(runs);
     }
 
     hitTestTextNearPos(x: number, y: number, maxDistance = 0): number {
-      const owner = this.$snapshot.liveOwner(s.stage);
-      if (!owner) {
-        return -1;
-      }
-
-      const px = Math.trunc(x * 20);
-      const py = Math.trunc(y * 20);
-      let nearest = -1;
-      let limit = Math.trunc(Math.max(0, maxDistance) * 20) ** 2;
-      for (const span of this.$snapshot.spans) {
-        const object = this.$snapshot.textAt(owner, span);
-        if (!object) {
-          continue;
-        }
-
-        const glyphs = object.glyphs.glyphs;
-        const m = glyphMatrix(object);
-        const a = m.a * 20,
-          b = m.b * 20,
-          c = m.c * 20,
-          d = m.d * 20;
-        const det = a * d - b * c;
-        const dx = px - m.tx * 20;
-        const dy = py - m.ty * 20;
-        const localX = (dx * d - dy * c) / det;
-        const localY = (dy * a - dx * b) / det;
-        for (let i = 0; i < glyphs.length; i++) {
-          const g = glyphs[i];
-          const scale = g.height / g.font.em;
-          // Flash inverts the glyph placement before comparing font metrics.
-          // A singular placement falls back to the identity in font space.
-          const gx = det && scale ? (localX - g.x) / scale : px;
-          const gy = det && scale ? (localY - g.y) / scale : py;
-          if (gx >= 0 && gx <= g.glyph.advance && gy >= -g.font.ascent && gy <= g.font.descent) {
-            return span.start + i;
-          }
-
-          if (limit > 0) {
-            const cx = g.x + (g.glyph.advance * scale) / 2;
-            const cy = g.y + ((g.font.descent - g.font.ascent) * scale) / 2;
-            const gapX = halfEven((m.a * cx + m.c * cy + m.tx) * 20) - px;
-            const gapY = halfEven((m.b * cx + m.d * cy + m.ty) * 20) - py;
-            const distance = gapX * gapX + gapY * gapY;
-            if (distance < limit || (distance === limit && nearest < 0)) {
-              nearest = span.start + i;
-              limit = distance;
-            }
-          }
-        }
-      }
-
-      return nearest;
+      return hitSnapshot(this.$snapshot, s.stage, x, y, maxDistance);
     }
 
     findText(beginIndex: number, textToFind: string | null, caseSensitive: boolean): number {

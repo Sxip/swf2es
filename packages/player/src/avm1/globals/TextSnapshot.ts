@@ -7,6 +7,7 @@
 import { avm1 } from "@swf2es/runtime";
 import { type Container, MovieClip } from "../../display/display.js";
 import { StaticTextSnapshot } from "../../text/snapshot.js";
+import { hitSnapshot, type SnapshotRecord, snapshotRuns } from "../../text/snapshot-geometry.js";
 import { asciiLower } from "../paths.js";
 
 interface SnapshotHost {
@@ -68,6 +69,32 @@ class Snapshot extends StaticTextSnapshot {
   }
 }
 
+const record: SnapshotRecord<Obj> = (indexInRun, selected, g, m, box) => {
+  // Flash's records have no prototype and enumerate the fields in reverse insertion order.
+  const row = new avm1.Avm1Object();
+  row.define("font", g.font.name, 0);
+  row.define("color", g.color >>> 0, 0);
+  row.define("indexInRun", indexInRun, 0);
+  row.define("height", g.height / 20, 0);
+  row.define("matrix_a", m.a, 0);
+  row.define("matrix_b", m.b, 0);
+  row.define("matrix_c", m.c, 0);
+  row.define("matrix_d", m.d, 0);
+  row.define("matrix_tx", box.x, 0);
+  row.define("matrix_ty", box.y, 0);
+  row.define("selected", selected, 0);
+  row.define("corner0x", box.x0, 0);
+  row.define("corner0y", box.y0, 0);
+  row.define("corner1x", box.x1, 0);
+  row.define("corner1y", box.y1, 0);
+  row.define("corner2x", box.x2, 0);
+  row.define("corner2y", box.y2, 0);
+  row.define("corner3x", box.x3, 0);
+  row.define("corner3y", box.y3, 0);
+
+  return row;
+};
+
 /** `TextSnapshot`. */
 export function textSnapshotClass(realm: avm1.Realm, host: SnapshotHost): Obj {
   const snapshots = new WeakMap<Obj, Snapshot>();
@@ -98,7 +125,6 @@ export function textSnapshotClass(realm: avm1.Realm, host: SnapshotHost): Obj {
       }),
       avm1.VERSION_6,
     );
-  const none = () => undefined;
 
   method("getCount", (s, args) => (args.length === 0 ? s.text.length : undefined));
   method("setSelected", (s, args, v) => {
@@ -127,7 +153,16 @@ export function textSnapshotClass(realm: avm1.Realm, host: SnapshotHost): Obj {
   method("getSelectedText", (s, args, v) =>
     args.length <= 1 ? s.getSelectedText(s.root, avm1.toBoolean(args[0], v)) : undefined,
   );
-  method("hitTestTextNearPos", none);
+  method("hitTestTextNearPos", (s, args, v) => {
+    if (args.length < 2 || args.length > 3) {
+      return undefined;
+    }
+
+    const x = avm1.toNumber(args[0], v);
+    const y = avm1.toNumber(args[1], v);
+    const distance = args.length === 3 ? avm1.toNumber(args[2], v) : 0;
+    return hitSnapshot(s, s.root, x, y, distance);
+  });
   method("findText", (s, args, v) =>
     args.length !== 3
       ? undefined
@@ -145,6 +180,16 @@ export function textSnapshotClass(realm: avm1.Realm, host: SnapshotHost): Obj {
 
     return undefined;
   });
-  method("getTextRunInfo", none);
+  method("getTextRunInfo", (s, args, v) => {
+    if (args.length !== 2) {
+      return undefined;
+    }
+
+    const from = avm1.toNumber(args[0], v) | 0;
+    const to = avm1.toNumber(args[1], v) | 0;
+    const runs = snapshotRuns(s, s.root, from, to, record);
+
+    return realm.newArray(runs, v);
+  });
   return constr;
 }
