@@ -6,9 +6,8 @@
 // dynamic and input fields are not in it, nor the clip's grandchildren.
 import { avm1 } from "@swf2es/runtime";
 import { type Container, MovieClip } from "../../display/display.js";
-import { StaticTextSnapshot } from "../../text/snapshot.js";
+import { StaticTextSnapshot, snapshotRangeEnd } from "../../text/snapshot.js";
 import { hitSnapshot, type SnapshotRecord, snapshotRuns } from "../../text/snapshot-geometry.js";
-import { asciiLower } from "../paths.js";
 
 interface SnapshotHost {
   levelOf(d: Container): number | null;
@@ -18,14 +17,7 @@ interface SnapshotHost {
 type Value = avm1.Value;
 type Obj = avm1.Avm1Object;
 
-/** Flash forms an inclusive last index by subtracting one as a signed 32-bit integer. */
-function rangeEnd(value: Value, version: number): number {
-  const end = avm1.toNumber(value, version) | 0;
-  return end === -0x80000000 ? 0x80000000 : end;
-}
-
 class Snapshot extends StaticTextSnapshot {
-  private lower?: string;
   private readonly levelNumber: number | null;
 
   constructor(
@@ -51,21 +43,8 @@ class Snapshot extends StaticTextSnapshot {
     }
 
     const start = Math.max(0, Math.min(from, this.text.length - 1));
-    const end = Math.max(start + 1, Math.min(to, this.text.length));
+    const end = Math.max(start + 1, Math.min(snapshotRangeEnd(to), this.text.length));
     return this.read(start, end, newlines);
-  }
-
-  findText(from: number, text: string, caseSensitive: boolean): number {
-    if (text === "" || from < 0 || from >= this.text.length) {
-      return -1;
-    }
-
-    if (caseSensitive) {
-      return this.text.indexOf(text, from);
-    }
-
-    this.lower ??= asciiLower(this.text);
-    return this.lower.indexOf(asciiLower(text), from);
   }
 }
 
@@ -130,7 +109,7 @@ export function textSnapshotClass(realm: avm1.Realm, host: SnapshotHost): Obj {
   method("setSelected", (s, args, v) => {
     if (args.length === 3) {
       const begin = avm1.toNumber(args[0], v) | 0;
-      const end = rangeEnd(args[1], v);
+      const end = avm1.toNumber(args[1], v) | 0;
       s.setSelected(s.root, begin, end, avm1.toBoolean(args[2], v));
     }
 
@@ -142,13 +121,17 @@ export function textSnapshotClass(realm: avm1.Realm, host: SnapshotHost): Obj {
     }
 
     const begin = avm1.toNumber(args[0], v) | 0;
-    const end = rangeEnd(args[1], v);
+    const end = avm1.toNumber(args[1], v) | 0;
     return s.getSelected(s.root, begin, end);
   });
   method("getText", (s, args, v) =>
     args.length < 2 || args.length > 3
       ? undefined
-      : s.getText(avm1.toNumber(args[0], v) | 0, rangeEnd(args[1], v), avm1.toBoolean(args[2], v)),
+      : s.getText(
+          avm1.toNumber(args[0], v) | 0,
+          avm1.toNumber(args[1], v) | 0,
+          avm1.toBoolean(args[2], v),
+        ),
   );
   method("getSelectedText", (s, args, v) =>
     args.length <= 1 ? s.getSelectedText(s.root, avm1.toBoolean(args[0], v)) : undefined,

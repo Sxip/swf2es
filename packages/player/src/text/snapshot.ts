@@ -1,4 +1,5 @@
 // TextSnapshot captures the glyphs for indexing and resolves live text for selection.
+import { avm2 } from "@swf2es/runtime";
 import { Container, StaticTextObject } from "../display/display.js";
 import { CONTENT } from "../display/displayobject.js";
 
@@ -9,10 +10,16 @@ interface SnapshotSpan {
   target: string | number;
 }
 
+/** Flash subtracts one from an exclusive end as a signed 32-bit integer. */
+export function snapshotRangeEnd(end: number): number {
+  return end === -0x80000000 ? 0x80000000 : end;
+}
+
 export class StaticTextSnapshot {
   readonly valid: boolean = true;
   readonly text: string;
   readonly spans: SnapshotSpan[] = [];
+  private lower?: string;
   private readonly path: (string | number)[] | null;
   private indices?: Map<string | number, number>;
 
@@ -152,6 +159,20 @@ export class StaticTextSnapshot {
     return object instanceof StaticTextObject ? object : null;
   }
 
+  findText(from: number, needle: string, caseSensitive: boolean): number {
+    if (!needle || from < 0 || from >= this.text.length) {
+      return -1;
+    }
+
+    if (caseSensitive) {
+      return this.text.indexOf(needle, from);
+    }
+
+    // Flash maps one UTF-16 unit to one unit, preserving the captured glyph indices.
+    this.lower ??= avm2.lowerCase(this.text);
+    return this.lower.indexOf(avm2.lowerCase(needle), from);
+  }
+
   read(begin: number, end: number, includeLineEndings: boolean): string {
     const text = this.text;
     if (!includeLineEndings) {
@@ -192,7 +213,7 @@ export class StaticTextSnapshot {
     }
 
     const begin = Math.max(0, Math.min(this.text.length - 1, beginIndex));
-    const end = Math.max(begin + 1, endIndex);
+    const end = Math.max(begin + 1, snapshotRangeEnd(endIndex));
     for (const span of this.spans) {
       const bits = this.textAt(owner, span)?.glyphs.selected;
       if (bits && begin < span.end && span.start < end) {
@@ -215,7 +236,7 @@ export class StaticTextSnapshot {
     }
 
     const begin = Math.max(0, Math.min(this.text.length - 1, beginIndex));
-    const end = Math.max(begin + 1, endIndex);
+    const end = Math.max(begin + 1, snapshotRangeEnd(endIndex));
     for (const span of this.spans) {
       const from = Math.max(begin, span.start) - span.start;
       const to = Math.min(end, span.end) - span.start;

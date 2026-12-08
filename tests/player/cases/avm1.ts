@@ -4052,7 +4052,66 @@ trace("other depth " + shifted.length + " " + shifted[0].matrix_tx); stop();`,
   );
 }
 
+/** Glyphs A and É overlap; their centres and Σ's are 20 pixels apart. */
+function snapshotSearch(): Uint8Array {
+  return avm1Swf(
+    8,
+    [
+      w.font3({
+        id: 1,
+        name: "Snapshot",
+        ascent: 768,
+        descent: 256,
+        glyphs: [..."AÉİΣ"].map((char) => ({ char, advance: 512, boxes: [] })),
+      }),
+      w.staticText({
+        id: 2,
+        bounds: [0, 1800, -400, 200],
+        records: [
+          {
+            font: 1,
+            height: 400,
+            x: 0,
+            y: 0,
+            glyphs: [
+              [0, 0],
+              [1, 400],
+              [3, 400],
+              [2, 400],
+              [0, 200],
+            ],
+          },
+        ],
+      }),
+    ],
+    [
+      [
+        w.place({ depth: 1, character: 2, matrix: { tx: 200, ty: 400 } }),
+        as1(
+          `var s = this.getTextSnapshot();
+trace("text " + s.getText(0, 10));
+trace("accent " + s.findText(0, "é", false) + " " + s.findText(0, "é", true));
+trace("sigma " + s.findText(0, "σ", false) + " " + s.findText(0, "ς", false));
+trace("dotted I " + s.findText(0, "i", false) + " " + s.findText(1, "a", false));
+trace("overlap " + s.hitTestTextNearPos(15, 18));
+trace("tie " + s.hitTestTextNearPos(24.95, 18, 20) + " " + s.hitTestTextNearPos(25, 18, 20) + " " + s.hitTestTextNearPos(25.05, 18, 20));`,
+          8,
+        ),
+      ],
+    ],
+  );
+}
+
 export const avm1Cases: PlayerCase[] = [
+  {
+    name: "avm1-text-snapshot-search",
+    swf: snapshotSearch,
+    traced: true,
+    frames: 1,
+    capture: [],
+    tolerance: 0,
+    maxOutliers: 0,
+  },
   {
     name: "avm1-text-snapshot-geometry",
     swf: snapshotGeometry,

@@ -7,6 +7,9 @@
 3,2 "c" "c"
 8,99 "Σ" "Σ"
 99,99 "Σ" "Σ"
+minimum end query true false
+minimum end selection bWcabÉİΣ b
+adjacent end clear WcabÉİΣ
 detached 4 "" "abWcabÉİΣ"
 added "" "abWc"
 removed container 4 2 ""

@@ -967,8 +967,8 @@ children's in the order they are drawn, as it was when made: `new
 TextSnapshot(clip)`, or `clip.getTextSnapshot()`, which makes one by
 whatever `_global.TextSnapshot` is then. `getCount`, `getText(from, to,
 newlines)` (at least one character, the indices clamped, a "\n" between
-texts with newlines) and `findText(from, text, caseSensitive)` (ASCII's
-case aside) answer undefined for other argument counts, as Flash's do.
+texts with newlines) and `findText(from, text, caseSensitive)` (using Flash's
+Unicode case mapping for case-insensitive searches) answer undefined for other argument counts, as Flash's do.
 `setSelected` and `getSelected` address authored glyphs by index.
 `getSelectedText(true)` includes line endings; `setSelectColor(rgb)` changes
 the highlight. Taking another snapshot clears the selection and restores
