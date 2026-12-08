@@ -3790,7 +3790,127 @@ function setters(label, m) {
   });
 }
 
+function snapshotSelection(): Uint8Array {
+  const actions = (source: string) =>
+    w.doAction([...script(source, 8)(flashAssembler()).end().bytes()]);
+  return w.swf({
+    version: 8,
+    width: 140,
+    height: 80,
+    frameCount: 6,
+    tags: [
+      w.fileAttributes(false),
+      w.backgroundColor(0xffffff),
+      w.font3({
+        id: 1,
+        name: "Boxes",
+        ascent: 768,
+        descent: 256,
+        glyphs: [..."ABCDE"].map((char) => ({
+          char,
+          advance: 512,
+          boxes: [[0, -512, 256, 0]],
+        })),
+      }),
+      w.staticText({
+        id: 2,
+        bounds: [0, 800, -500, 800],
+        records: [
+          {
+            font: 1,
+            height: 640,
+            color: 0xff000000,
+            x: 0,
+            y: 0,
+            glyphs: [
+              [0, 320],
+              [1, 320],
+            ],
+          },
+          { x: 0, y: 680, glyphs: [[2, 320]] },
+        ],
+      }),
+      w.staticText({
+        id: 3,
+        bounds: [0, 800, -500, 200],
+        records: [
+          {
+            font: 1,
+            height: 640,
+            color: 0xff000000,
+            x: 0,
+            y: 0,
+            glyphs: [
+              [3, 320],
+              [4, 320],
+            ],
+          },
+        ],
+      }),
+      w.place({ depth: 1, character: 2, name: "Twin", matrix: { tx: 200, ty: 540 } }),
+      w.place({ depth: 3, character: 3, name: "Twin", matrix: { tx: 1400, ty: 540 } }),
+      actions(`
+        var s = this.getTextSnapshot(); trace("glyphs " + s.getCount() + " " + s.getText(0,100));
+        s.setSelected(4,5,true);
+        trace("wrapped end " + s.getSelected(1,-2147483648) + " " + s.getText(1,-2147483648));
+        s.setSelected(0,5,false); s.setSelected(1,-2147483648,true); trace("wrapped selection " + s.getSelectedText());
+        s.setSelected(0,5,false); s.setSelected(1,4,true);
+        trace("across " + s.getSelectedText() + " " + s.getSelectedText(true).split("\n").join("|"));
+        trace("ranges " + [s.getSelected(1,1),s.getSelected(0,1),s.getSelected(0,2),s.getSelected(3,1),s.getSelected(100,100)].join());
+        var t = new TextSnapshot(this); trace("fresh <" + s.getSelectedText() + "> <" + t.getSelectedText() + ">");
+        s.setSelected(99,99,true); t.setSelected(-3,-8,true); trace("shared " + s.getSelectedText());
+        t.setSelected(0,1,false); t.setSelected(4,5); t.setSelected(4,5,false,0);
+        trace("arity " + s.getSelectedText() + " " + t.getSelected(4) + " " + t.getSelected(4,5,0) + " " + t.getSelectedText(1,2));
+        t.setSelected(1,2,"false"); trace("coerced " + s.getSelectedText());
+      `),
+      w.showFrame(),
+      actions(`
+        t.setSelectColor(0x8855cc99); t.setSelectColor(); t.setSelectColor(0xff0000,1);
+        s.setSelected(1,3,true); s.setSelected(4,5,false);
+        trace("custom " + t.getSelectedText(true).split("\n").join("|"));
+      `),
+      w.showFrame(),
+      actions(`
+        var u = this.getTextSnapshot(); u.setSelected(0,5,true);
+        trace("default " + s.getSelectedText(true).split("\n").join("|"));
+      `),
+      w.showFrame(),
+      w.remove(1),
+      actions(`
+        trace("removed " + s.getText(0,5) + " " + s.getSelectedText());
+        s.setSelected(0,2,true); trace("gone " + s.getSelected(0,2));
+      `),
+      w.showFrame(),
+      w.place({ depth: 1, character: 3, name: "Replacement", matrix: { tx: 200, ty: 540 } }),
+      actions(`
+        s.setSelected(0,2,true);
+        trace("replaced " + s.getSelectedText() + " " + s.getSelectedText(true).split("\n").join("|"));
+      `),
+      w.showFrame(),
+      w.staticText({ id: 4, bounds: [0, 100, 0, 100], records: [] }),
+      w.place({ depth: 2, character: 4 }),
+      actions(`
+        var invalid = this.getTextSnapshot(); invalid.setSelected(0,5,true);
+        trace("invalid " + invalid.getCount() + " " + invalid.getSelected(0,5) + " " + invalid.getSelectedText());
+        trace("before and after its depth " + s.getSelectedText());
+        stop();
+      `),
+      w.showFrame(),
+      w.end(),
+    ],
+  });
+}
+
 export const avm1Cases: PlayerCase[] = [
+  {
+    name: "avm1-snapshot-selection",
+    swf: snapshotSelection,
+    traced: true,
+    frames: 6,
+    capture: [2, 3],
+    tolerance: 32,
+    maxOutliers: 0,
+  },
   ...[6, 8].map(
     (version): PlayerCase => ({
       name: `avm1-morph-bounds-swf${version}`,

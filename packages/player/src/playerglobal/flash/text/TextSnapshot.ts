@@ -2,76 +2,15 @@
 // direct static texts, including those on another line or in another text.
 import type { Matrix } from "@swf2es/format";
 import { avm2 } from "@swf2es/runtime";
-import { Container, StaticTextObject } from "../../../display/display.js";
-import { CONTENT } from "../../../display/displayobject.js";
+import type { Container, StaticTextObject } from "../../../display/display.js";
 import { concat, halfEven } from "../../../display/geometry.js";
 import type { Scripting } from "../../../scripting.js";
+import { StaticTextSnapshot } from "../../../text/snapshot.js";
 import type { PlacedGlyph } from "../../../text/static.js";
-import { onStage } from "../display/DisplayObject.js";
-
-interface SnapshotSpan {
-  start: number;
-  end: number;
-  firstBreak: number;
-  name: string;
-}
 
 export function textSnapshotOf(s: Scripting, container: Container): avm2.AsObject {
   const snapshot = s.rt.constructNative(s.rt.classNamed("flash.text::TextSnapshot"));
-  const spans: SnapshotSpan[] = [];
-  const attached = onStage(s, container);
-  let text = "";
-  for (const child of container.children) {
-    if (!(child instanceof StaticTextObject)) {
-      continue;
-    }
-
-    const placed = child.glyphs;
-    const start = text.length;
-    let firstBreak = -1;
-    if (placed.text?.length === placed.glyphs.length) {
-      text += placed.text;
-    } else {
-      // StaticText.text inserts line feeds at pen moves. Search indices only count glyphs.
-      const firstY = placed.glyphs[0]?.y;
-      for (const { glyph, y } of placed.glyphs) {
-        if (firstBreak < 0 && y !== firstY) {
-          firstBreak = text.length;
-        }
-
-        text += String.fromCharCode(glyph.code);
-      }
-    }
-
-    // Even an off-stage snapshot clears the selection seen by earlier snapshots.
-    if (placed.selected) {
-      placed.selected = undefined;
-      placed.selectedCount = 0;
-      child.invalidate(CONTENT);
-    }
-
-    placed.selectColor = undefined;
-    if (attached && text.length > start) {
-      spans.push({
-        start,
-        end: text.length,
-        firstBreak,
-        name: child.name,
-      });
-    }
-  }
-
-  snapshot.$snapshotSpans = spans;
-  let path: string[] | null = null;
-  if (spans.length) {
-    path = [];
-    for (let o: Container | null = container; o && o !== s.stage; o = o.parent) {
-      path.push(o.name);
-    }
-  }
-
-  snapshot.$snapshotPath = path;
-  snapshot.$snapshotText = text;
+  snapshot.$snapshot = new StaticTextSnapshot(s.stage, container);
   return snapshot;
 }
 
@@ -119,274 +58,58 @@ class GlyphBox {
   }
 }
 
-/** Flash resolves the saved instance names again when the snapshot reads the display list. */
-function snapshotOwner(stage: Container | null, path: string[] | null): Container | null {
-  if (!path) {
-    return null;
-  }
-
-  let owner = stage;
-  for (let i = path.length - 1; owner && i >= 0; i--) {
-    const name = path[i];
-    let child: Container | null = null;
-    for (const candidate of owner.children) {
-      if (candidate.name === name) {
-        child = candidate instanceof Container ? candidate : null;
-        break;
-      }
-    }
-
-    owner = child;
-  }
-
-  return owner;
-}
-
-interface SnapshotTargets {
-  $snapshotPath: string[] | null;
-  $snapshotSpans: SnapshotSpan[];
-  $snapshotIndices?: Map<string, number>;
-}
-
-/** Resolve all authored names in one walk, keeping only indices between calls. */
-function liveTexts(s: Scripting, snapshot: SnapshotTargets): Container | null {
-  const owner = snapshotOwner(s.stage, snapshot.$snapshotPath);
-  if (!owner) {
-    return null;
-  }
-
-  snapshot.$snapshotIndices ??= new Map();
-  const indices = snapshot.$snapshotIndices;
-  for (const span of snapshot.$snapshotSpans) {
-    indices.set(span.name, -1);
-  }
-
-  for (let i = 0; i < owner.children.length; i++) {
-    const name = owner.children[i].name;
-    if (indices.get(name) === -1) {
-      indices.set(name, i);
-    }
-  }
-
-  return owner;
-}
-
-function textAt(
-  snapshot: SnapshotTargets,
-  owner: Container,
-  span: SnapshotSpan,
-): StaticTextObject | null {
-  const i = snapshot.$snapshotIndices?.get(span.name) ?? -1;
-  const object = owner.children[i];
-  return object instanceof StaticTextObject ? object : null;
-}
-
 export function textSnapshotNatives(s: Scripting): avm2.Natives {
   const natives: avm2.Natives = {};
 
   class TextSnapshotNatives {
-    declare $snapshotPath: string[] | null;
-    declare $snapshotText: string;
-    declare $snapshotSpans: SnapshotSpan[];
-    declare $snapshotIndices?: Map<string, number>;
+    declare $snapshot: StaticTextSnapshot;
     declare $snapshotLower: string | undefined;
 
     get charCount(): number {
-      return this.$snapshotText.length;
+      return this.$snapshot.text.length;
     }
 
     getText(beginIndex: number, endIndex: number, includeLineEndings = false): string {
-      const text = this.$snapshotText;
-      const spans = this.$snapshotSpans;
-      if (!snapshotOwner(s.stage, this.$snapshotPath)) {
+      const text = this.$snapshot.text;
+      if (!this.$snapshot.owner(s.stage)) {
         return "";
       }
 
       // Flash includes the end character and clamps either end to an existing glyph.
       const begin = Math.max(0, Math.min(beginIndex, text.length - 1));
       const end = Math.max(begin, Math.min(endIndex, text.length - 1)) + 1;
-      if (!includeLineEndings) {
-        return text.slice(begin, end);
-      }
-
-      let result = "";
-      for (const span of spans) {
-        const from = Math.max(begin, span.start);
-        const to = Math.min(end, span.end);
-        if (from >= to) {
-          continue;
-        }
-
-        // At the first pen move to another baseline, adl appends a newline
-        // if the range stops there. A range crossing it omits that text.
-        if (from < span.firstBreak && to > span.firstBreak) {
-          continue;
-        }
-
-        if (result) {
-          result += "\n";
-        }
-
-        result += text.slice(from, to);
-        if (to === span.firstBreak) {
-          result += "\n";
-        }
-      }
-
-      return result;
+      return this.$snapshot.read(begin, end, includeLineEndings);
     }
 
     getSelected(beginIndex: number, endIndex: number): boolean {
-      const owner = liveTexts(s, this);
-      if (!owner) {
-        return false;
-      }
-
-      const begin = Math.max(0, Math.min(this.$snapshotText.length - 1, beginIndex));
-      const end = Math.max(begin + 1, endIndex);
-      for (const span of this.$snapshotSpans) {
-        const bits = textAt(this, owner, span)?.glyphs.selected;
-        if (bits && begin < span.end && span.start < end) {
-          const to = Math.min(end, span.end) - span.start;
-          for (let i = Math.max(0, begin - span.start); i < to; i++) {
-            if (bits[i]) {
-              return true;
-            }
-          }
-        }
-      }
-
-      return false;
+      return this.$snapshot.getSelected(s.stage, beginIndex, endIndex);
     }
 
     setSelected(beginIndex: number, endIndex: number, select: boolean): void {
-      const owner = liveTexts(s, this);
-      if (!owner) {
-        return;
-      }
-
-      const begin = Math.max(0, Math.min(this.$snapshotText.length - 1, beginIndex));
-      const end = Math.max(begin + 1, endIndex);
-      for (const span of this.$snapshotSpans) {
-        const from = Math.max(begin, span.start) - span.start;
-        const to = Math.min(end, span.end) - span.start;
-        const object = textAt(this, owner, span);
-        if (!object || from >= to) {
-          continue;
-        }
-
-        const placed = object.glyphs;
-        const length = span.end - span.start;
-        // A writer with a different captured length starts a new selection.
-        if (placed.selected && placed.selected.length !== length) {
-          placed.selected = undefined;
-          placed.selectedCount = 0;
-          object.invalidate(CONTENT);
-        }
-
-        if (!select && !placed.selected) {
-          continue;
-        }
-
-        placed.selected ??= new Uint8Array(length);
-        const bits = placed.selected;
-        const value = select ? 1 : 0;
-        let changed = 0;
-        for (let i = from; i < to; i++) {
-          if (bits[i] !== value) {
-            bits[i] = value;
-            changed++;
-          }
-        }
-
-        if (changed) {
-          placed.selectedCount = (placed.selectedCount ?? 0) + (select ? changed : -changed);
-          if (!placed.selectedCount) {
-            placed.selected = undefined;
-          }
-
-          object.invalidate(CONTENT);
-        }
-      }
+      this.$snapshot.setSelected(s.stage, beginIndex, endIndex, select);
     }
 
     getSelectedText(includeLineEndings = false): string {
-      const owner = liveTexts(s, this);
-      if (!owner) {
-        return "";
-      }
-
-      let result = "";
-      for (const span of this.$snapshotSpans) {
-        const layout = textAt(this, owner, span)?.glyphs;
-        const bits = layout?.selected;
-        const first = bits?.indexOf(1) ?? -1;
-        if (!layout || !bits || first < 0 || first >= span.end - span.start) {
-          continue;
-        }
-
-        if (includeLineEndings && result) {
-          result += "\n";
-        }
-
-        for (let i = first; i >= 0 && i < span.end - span.start; i = bits.indexOf(1, i + 1)) {
-          if (!includeLineEndings) {
-            result += this.$snapshotText[span.start + i];
-            continue;
-          }
-
-          // With line endings Flash reads the current glyph, even when a
-          // different static text now has the captured instance name.
-          const index = Math.min(i, layout.glyphs.length - 1);
-          const glyph = layout.glyphs[index];
-          if (glyph) {
-            result += String.fromCharCode(glyph.glyph.code);
-            if (layout.glyphs[index + 1] && glyph.y !== layout.glyphs[index + 1].y) {
-              result += "\n";
-            }
-          }
-        }
-      }
-
-      return result;
+      return this.$snapshot.getSelectedText(s.stage, includeLineEndings);
     }
 
     setSelectColor(hexColor = 0xffff00): void {
-      const owner = liveTexts(s, this);
-      if (!owner) {
-        return;
-      }
-
-      const color = (0xff000000 | hexColor) >>> 0;
-      for (const span of this.$snapshotSpans) {
-        const object = textAt(this, owner, span);
-        if (!object) {
-          continue;
-        }
-
-        const placed = object.glyphs;
-        if (placed.selectColor !== color) {
-          placed.selectColor = color;
-          if (placed.selected) {
-            object.invalidate(CONTENT);
-          }
-        }
-      }
+      this.$snapshot.setSelectColor(s.stage, hexColor);
     }
 
     getTextRunInfo(beginIndex: number, endIndex: number): avm2.AsObject {
       const result: avm2.Value[] = [];
-      const owner = liveTexts(s, this);
+      const owner = this.$snapshot.liveOwner(s.stage);
       if (!owner) {
         return s.rt.array(result);
       }
 
-      const length = this.$snapshotText.length;
+      const length = this.$snapshot.text.length;
       const from = Math.max(0, Math.min(length - 1, beginIndex));
       const to = Math.max(from, Math.min(length - 1, endIndex)) + 1;
       const box = new GlyphBox();
-      for (const span of this.$snapshotSpans) {
-        const object = textAt(this, owner, span);
+      for (const span of this.$snapshot.spans) {
+        const object = this.$snapshot.textAt(owner, span);
         if (!object || span.end <= from || span.start >= to) {
           continue;
         }
@@ -455,7 +178,7 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
     }
 
     hitTestTextNearPos(x: number, y: number, maxDistance = 0): number {
-      const owner = liveTexts(s, this);
+      const owner = this.$snapshot.liveOwner(s.stage);
       if (!owner) {
         return -1;
       }
@@ -464,8 +187,8 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
       const py = Math.trunc(y * 20);
       let nearest = -1;
       let limit = Math.trunc(Math.max(0, maxDistance) * 20) ** 2;
-      for (const span of this.$snapshotSpans) {
-        const object = textAt(this, owner, span);
+      for (const span of this.$snapshot.spans) {
+        const object = this.$snapshot.textAt(owner, span);
         if (!object) {
           continue;
         }
@@ -517,15 +240,15 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
       // Flash reads the search argument up to its first NUL.
       const nul = textToFind.indexOf("\0");
       const needle = nul < 0 ? textToFind : textToFind.slice(0, nul);
-      if (beginIndex < 0 || !needle || beginIndex >= this.$snapshotText.length) {
+      if (beginIndex < 0 || !needle || beginIndex >= this.$snapshot.text.length) {
         return -1;
       }
 
       if (caseSensitive) {
-        return this.$snapshotText.indexOf(needle, beginIndex);
+        return this.$snapshot.text.indexOf(needle, beginIndex);
       }
 
-      this.$snapshotLower ??= avm2.lowerCase(this.$snapshotText);
+      this.$snapshotLower ??= avm2.lowerCase(this.$snapshot.text);
       return this.$snapshotLower.indexOf(avm2.lowerCase(needle), beginIndex);
     }
   }
