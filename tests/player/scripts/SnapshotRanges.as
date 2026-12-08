@@ -17,6 +17,13 @@ package
 			{
 				trace(p, JSON.stringify(s.getText(p[0], p[1])), JSON.stringify(s.getText(p[0], p[1], true)));
 			}
+			s.setSelected(4, 5, true);
+			trace("minimum end query", s.getSelected(1, int.MIN_VALUE), s.getSelected(1, int.MIN_VALUE + 1));
+			s.setSelected(0, s.charCount, false);
+			s.setSelected(1, int.MIN_VALUE, true);
+			trace("minimum end selection", s.getSelectedText(), s.getText(1, int.MIN_VALUE));
+			s.setSelected(1, int.MIN_VALUE + 1, false);
+			trace("adjacent end clear", s.getSelectedText());
 			var detached:Sprite = new Sprite();
 			detached.addChild(getChildAt(0));
 			var before:TextSnapshot = detached.textSnapshot;

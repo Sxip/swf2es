@@ -59,7 +59,6 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
 
   class TextSnapshotNatives {
     declare $snapshot: StaticTextSnapshot;
-    declare $snapshotLower: string | undefined;
 
     get charCount(): number {
       return this.$snapshot.text.length;
@@ -110,16 +109,7 @@ export function textSnapshotNatives(s: Scripting): avm2.Natives {
       // Flash reads the search argument up to its first NUL.
       const nul = textToFind.indexOf("\0");
       const needle = nul < 0 ? textToFind : textToFind.slice(0, nul);
-      if (beginIndex < 0 || !needle || beginIndex >= this.$snapshot.text.length) {
-        return -1;
-      }
-
-      if (caseSensitive) {
-        return this.$snapshot.text.indexOf(needle, beginIndex);
-      }
-
-      this.$snapshotLower ??= avm2.lowerCase(this.$snapshot.text);
-      return this.$snapshotLower.indexOf(avm2.lowerCase(needle), beginIndex);
+      return this.$snapshot.findText(beginIndex, needle, caseSensitive);
     }
   }
 
