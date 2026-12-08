@@ -17,7 +17,14 @@ interface SnapshotHost {
 type Value = avm1.Value;
 type Obj = avm1.Avm1Object;
 
+/** Flash forms an inclusive last index by subtracting one as a signed 32-bit integer. */
+function rangeEnd(value: Value, version: number): number {
+  const end = avm1.toNumber(value, version) | 0;
+  return end === -0x80000000 ? 0x80000000 : end;
+}
+
 class Snapshot extends StaticTextSnapshot {
+  private lower?: string;
   private readonly levelNumber: number | null;
 
   constructor(
@@ -48,13 +55,16 @@ class Snapshot extends StaticTextSnapshot {
   }
 
   findText(from: number, text: string, caseSensitive: boolean): number {
-    if (text === "" || from < 0) {
+    if (text === "" || from < 0 || from >= this.text.length) {
       return -1;
     }
 
-    return caseSensitive
-      ? this.text.indexOf(text, from)
-      : asciiLower(this.text).indexOf(asciiLower(text), from);
+    if (caseSensitive) {
+      return this.text.indexOf(text, from);
+    }
+
+    this.lower ??= asciiLower(this.text);
+    return this.lower.indexOf(asciiLower(text), from);
   }
 }
 
@@ -69,7 +79,10 @@ export function textSnapshotClass(realm: avm1.Realm, host: SnapshotHost): Obj {
       const target = args.length === 1 ? args[0] : undefined;
       const clip = target instanceof avm1.Avm1Object ? target.display?.target : undefined;
       if (clip instanceof MovieClip) {
-        snapshots.set(self, new Snapshot(clip, host));
+        const snapshot = new Snapshot(clip, host);
+        if (snapshot.valid) {
+          snapshots.set(self, snapshot);
+        }
       }
 
       return self;
@@ -91,7 +104,7 @@ export function textSnapshotClass(realm: avm1.Realm, host: SnapshotHost): Obj {
   method("setSelected", (s, args, v) => {
     if (args.length === 3) {
       const begin = avm1.toNumber(args[0], v) | 0;
-      const end = avm1.toNumber(args[1], v) | 0;
+      const end = rangeEnd(args[1], v);
       s.setSelected(s.root, begin, end, avm1.toBoolean(args[2], v));
     }
 
@@ -103,17 +116,13 @@ export function textSnapshotClass(realm: avm1.Realm, host: SnapshotHost): Obj {
     }
 
     const begin = avm1.toNumber(args[0], v) | 0;
-    const end = avm1.toNumber(args[1], v) | 0;
+    const end = rangeEnd(args[1], v);
     return s.getSelected(s.root, begin, end);
   });
   method("getText", (s, args, v) =>
     args.length < 2 || args.length > 3
       ? undefined
-      : s.getText(
-          avm1.toNumber(args[0], v) | 0,
-          avm1.toNumber(args[1], v) | 0,
-          avm1.toBoolean(args[2], v),
-        ),
+      : s.getText(avm1.toNumber(args[0], v) | 0, rangeEnd(args[1], v), avm1.toBoolean(args[2], v)),
   );
   method("getSelectedText", (s, args, v) =>
     args.length <= 1 ? s.getSelectedText(s.root, avm1.toBoolean(args[0], v)) : undefined,

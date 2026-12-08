@@ -10,6 +10,7 @@ interface SnapshotSpan {
 }
 
 export class StaticTextSnapshot {
+  readonly valid: boolean = true;
   readonly text: string;
   readonly spans: SnapshotSpan[] = [];
   private readonly path: (string | number)[] | null;
@@ -35,7 +36,9 @@ export class StaticTextSnapshot {
 
       const placed = child.glyphs;
       if (byDepth && placed.text === null) {
-        continue;
+        // AS2 stops at the first unreadable text, after clearing earlier selections.
+        this.valid = false;
+        break;
       }
 
       const start = text.length;

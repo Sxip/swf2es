@@ -3797,7 +3797,7 @@ function snapshotSelection(): Uint8Array {
     version: 8,
     width: 140,
     height: 80,
-    frameCount: 5,
+    frameCount: 6,
     tags: [
       w.fileAttributes(false),
       w.backgroundColor(0xffffff),
@@ -3851,7 +3851,10 @@ function snapshotSelection(): Uint8Array {
       w.place({ depth: 3, character: 3, name: "Twin", matrix: { tx: 1400, ty: 540 } }),
       actions(`
         var s = this.getTextSnapshot(); trace("glyphs " + s.getCount() + " " + s.getText(0,100));
-        s.setSelected(1,4,true);
+        s.setSelected(4,5,true);
+        trace("wrapped end " + s.getSelected(1,-2147483648) + " " + s.getText(1,-2147483648));
+        s.setSelected(0,5,false); s.setSelected(1,-2147483648,true); trace("wrapped selection " + s.getSelectedText());
+        s.setSelected(0,5,false); s.setSelected(1,4,true);
         trace("across " + s.getSelectedText() + " " + s.getSelectedText(true).split("\n").join("|"));
         trace("ranges " + [s.getSelected(1,1),s.getSelected(0,1),s.getSelected(0,2),s.getSelected(3,1),s.getSelected(100,100)].join());
         var t = new TextSnapshot(this); trace("fresh <" + s.getSelectedText() + "> <" + t.getSelectedText() + ">");
@@ -3882,6 +3885,14 @@ function snapshotSelection(): Uint8Array {
       actions(`
         s.setSelected(0,2,true);
         trace("replaced " + s.getSelectedText() + " " + s.getSelectedText(true).split("\n").join("|"));
+      `),
+      w.showFrame(),
+      w.staticText({ id: 4, bounds: [0, 100, 0, 100], records: [] }),
+      w.place({ depth: 2, character: 4 }),
+      actions(`
+        var invalid = this.getTextSnapshot(); invalid.setSelected(0,5,true);
+        trace("invalid " + invalid.getCount() + " " + invalid.getSelected(0,5) + " " + invalid.getSelectedText());
+        trace("before and after its depth " + s.getSelectedText());
         stop();
       `),
       w.showFrame(),
@@ -3895,7 +3906,7 @@ export const avm1Cases: PlayerCase[] = [
     name: "avm1-snapshot-selection",
     swf: snapshotSelection,
     traced: true,
-    frames: 5,
+    frames: 6,
     capture: [2, 3],
     tolerance: 32,
     maxOutliers: 0,
