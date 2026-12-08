@@ -121,19 +121,23 @@ async function frame(app: App): Promise<void> {
   );
 }
 
-async function pixels(app: App): Promise<void> {
+async function pixels(app: App, scale = 1, left = 0, top = 0): Promise<void> {
   await frame(app);
   const { data } = await app.devtools.send<{ data: string }>("Page.captureScreenshot", {
     format: "png",
   });
   const image = decodePng(new Uint8Array(Buffer.from(data, "base64")));
+  if (left > 0 || top > 0) {
+    assert.deepEqual([...image.data.subarray(0, 3)], [0, 0, 0], "letterbox");
+  }
+
   for (const [x, y, color] of [
     [12, 12, [255, 0, 0]],
     [28, 28, [0, 0, 255]],
     [36, 36, [255, 255, 255]],
     [52, 36, [127, 127, 255]],
   ] as const) {
-    const offset = (y * image.width + x) * 4;
+    const offset = (Math.floor(top + scale * y) * image.width + Math.floor(left + scale * x)) * 4;
     assert.deepEqual([...image.data.subarray(offset, offset + 3)], [...color], `pixel ${x},${y}`);
   }
 }
@@ -164,6 +168,65 @@ try {
       );
     });
   }
+
+  // The saved fit applies at startup. The movie and its Stage3D buffers survive live toggles.
+  await withApp(screen.env, { fitMovie: true }, [movie, "--inspect=0"], async (app) => {
+    await app.devtools.send("Emulation.setDeviceMetricsOverride", {
+      width: 300,
+      height: 200,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await waitFor(app, ready);
+    assert.match(await layout(app, "noScale", "TL"), /^noScale\|TL\|120\|100\|/);
+    await pixels(app, 2, 30);
+    await app.evaluate(`globalThis.originalCanvas = ${canvases}[0]`);
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await app.devtools.send("Input.dispatchMouseEvent", {
+        type,
+        x: 102,
+        y: 72,
+        button: "left",
+        clickCount: 1,
+      });
+    }
+    const pointer = `(() => {
+      const p = ${player}.player, rt = p.scripting.rt;
+      return rt.getProperty(p.root.object, rt.publicName("pointerState"));
+    })()`;
+    assert.equal(await app.evaluate(pointer), "36,36,36,36");
+
+    await app.devtools.send("Emulation.setDeviceMetricsOverride", {
+      width: 180,
+      height: 240,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await frame(app);
+    await pixels(app, 1.5, 0, 45);
+    await menu(app, "fit-movie", false);
+    await waitFor(app, `${player}.clientWidth === 180`);
+    await frame(app);
+    assert.match(await layout(app, "noScale", "TL"), /^noScale\|TL\|180\|240\|/);
+    await pixels(app);
+    await menu(app, "fit-movie", true);
+    await waitFor(app, `${player}.clientWidth === 120`);
+    await pixels(app, 1.5, 0, 45);
+    assert.equal(await app.evaluate(`${canvases}[0] === originalCanvas`), true);
+    assert.equal(JSON.parse(readFileSync(`${app.userData}/settings.json`, "utf8")).fitMovie, true);
+
+    assert.equal(await app.again([workerMovie]), 0);
+    await waitFor(app, `${ready} && ${player}.clientWidth === 96 && ${canvases}.length === 2`);
+    const bounds = await app.evaluate(`(() => {
+      const r = ${player}.getBoundingClientRect();
+      return [r.left, r.top, r.width, r.height];
+    })()`);
+    assert.deepEqual(bounds, [0, 30, 180, 180]);
+    assert.equal(await app.again(["--param=scale=noScale", plain]), 0);
+    await app.until("the authored size in the constructor", () =>
+      app.stdout.includes("initial stage 120 100"),
+    );
+  });
 
   // The backend loads at a SWF's first requestContext3D: never for one that does not ask.
   await withApp(screen.env, {}, [], async (app) => {
