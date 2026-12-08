@@ -1,0 +1,9 @@
+glyphs 5 ABCDE
+across BCD B|C|D
+ranges true,false,true,true,false
+fresh <> <>
+shared AE
+arity E undefined undefined undefined
+coerced BE
+custom B|C
+default AB|C|DE

@@ -969,6 +969,10 @@ whatever `_global.TextSnapshot` is then. `getCount`, `getText(from, to,
 newlines)` (at least one character, the indices clamped, a "\n" between
 texts with newlines) and `findText(from, text, caseSensitive)` (ASCII's
 case aside) answer undefined for other argument counts, as Flash's do.
+`setSelected` and `getSelected` address authored glyphs by index.
+`getSelectedText(true)` includes line endings; `setSelectColor(rgb)` changes
+the highlight. Taking another snapshot clears the selection and restores
+yellow. Snapshots share the current selection on the texts at the captured depths.
 Its methods are enumerable, from SWF 6, and `_global` defines it last,
 so it is the first name enumerated, as in Flash.
 
@@ -1911,7 +1915,7 @@ AVM1, so nothing is expected from it.
   `onScroller` from the user, `asfunction:` links, the HTML of SWF 6 and
   7 fields as Flash reads it, and layout metrics (`textWidth`,
   `maxscroll`) where AS3's fields part from Flash's too; TextSnapshot's
-  selection, `hitTestTextNearPos` and `getTextRunInfo` do nothing.
+  `hitTestTextNearPos` and `getTextRunInfo` do nothing.
 - **The corpus.** `mixed_avm/` (12 tests, AS3 loading AS2 and the
   reverse) and `from_gnash/` (404, Gnash's test suite for each class at
   SWF 5 to 8, many of them Ruffle's known failures) are not run, and the
