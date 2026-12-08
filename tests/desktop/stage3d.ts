@@ -41,6 +41,8 @@ writeFileSync(movie, bare(scripts.get("StageLayout") as Uint8Array, 1, "StageLay
 // An AS3 SWF that never asks for a Context3D.
 const plain = `${out}plain.swf`;
 writeFileSync(plain, bare(scripts.get("Plain") as Uint8Array, 1, "Plain", 120, 100));
+const emptyStage = `${out}empty-stage.swf`;
+writeFileSync(emptyStage, bare(scripts.get("Plain") as Uint8Array, 1, "Plain", 0, 0));
 const replacement = `${out}replacement.swf`;
 copyFileSync(movie, replacement);
 const workerMovie = `${out}worker.swf`;
@@ -215,6 +217,9 @@ try {
     assert.equal(await app.evaluate(`${canvases}[0] === originalCanvas`), true);
     assert.equal(JSON.parse(readFileSync(`${app.userData}/settings.json`, "utf8")).fitMovie, true);
 
+    assert.equal(await app.again(["--param=scale=noScale", emptyStage]), 0);
+    await waitFor(app, `${playing("empty-stage.swf")} && ${ready}`);
+    assert.ok(app.stdout.includes("initial stage 180 240"), app.stdout.join("\n"));
     assert.equal(await app.again([workerMovie]), 0);
     await waitFor(app, `${ready} && ${player}.clientWidth === 96 && ${canvases}.length === 2`);
     const bounds = await app.evaluate(`(() => {

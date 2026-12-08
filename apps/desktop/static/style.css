@@ -35,7 +35,13 @@ swf2es-player:not(.fit-movie) {
 .fit-movie {
   top: 50%;
   left: 50%;
-  transform: translate(-50%, -50%) scale(var(--movie-scale, 1));
+  /* Keep the same layout for Flash and transform the entire player, including Stage3D. */
+  --movie-width: var(--swf2es-stage-width, 100vw);
+  --movie-height: var(--swf2es-stage-height, 100vh);
+  width: var(--movie-width);
+  height: var(--movie-height);
+  transform: translate(-50%, -50%)
+    scale(min(calc(100vw / var(--movie-width)), calc(100vh / var(--movie-height))));
 }
 
 body:has(.fit-movie:not([hidden])) {

@@ -47,34 +47,10 @@ const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) 
 const player = byId<Swf2esPlayerElement>("player");
 const welcome = byId<HTMLElement>("welcome");
 const failure = byId<HTMLElement>("failure");
-// In fit mode the element sizes itself from the movie before its scripts start.
-// Transform both canvases together, leaving their layout and backing buffers alone.
 let fitMovie: boolean | undefined;
-const fitObserver = new ResizeObserver(() => {
-  const width = player.clientWidth;
-  const height = player.clientHeight;
-  if (fitMovie && width > 0 && height > 0) {
-    player.style.setProperty(
-      "--movie-scale",
-      String(Math.min(innerWidth / width, innerHeight / height)),
-    );
-  }
-});
 
 function updateFit(): void {
-  const enabled = fitMovie === true && !player.hidden && !airLaunch;
-  if (player.classList.contains("fit-movie") === enabled) {
-    return;
-  }
-
-  player.classList.toggle("fit-movie", enabled);
-  if (enabled) {
-    fitObserver.observe(player);
-    fitObserver.observe(document.documentElement);
-  } else {
-    fitObserver.disconnect();
-    player.style.removeProperty("--movie-scale");
-  }
+  player.classList.toggle("fit-movie", fitMovie === true && !airLaunch);
 }
 
 desktop.onFitMovie((enabled) => {
@@ -163,7 +139,6 @@ function play(movie: OpenedMovie): void {
       }
 
       player.hidden = true;
-      updateFit();
       welcome.hidden = false;
       showFailure(`${movie.name} did not play: ${error instanceof Error ? error.message : error}`);
     },
@@ -174,7 +149,6 @@ function close(): void {
   loadGeneration++;
   player.destroy();
   player.hidden = true;
-  updateFit();
   welcome.hidden = false;
   showFailure(null);
 }

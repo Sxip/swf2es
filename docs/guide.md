@@ -912,7 +912,8 @@ If a movie stays small when you enlarge the window, turn on View › Fit
 Fixed-Size Movie to Window. The movie sees its original stage size while
 Desktop scales the picture and controls together, including in fullscreen.
 Black bars fill any extra space. The setting is off by default and can
-be changed during playback. AIR apps opened by descriptor use their own window size.
+be changed during playback. A movie with no stage area uses the window size.
+AIR apps opened by descriptor use their own window size.
 
 ### Stage3D playback
 
