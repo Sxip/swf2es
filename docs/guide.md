@@ -906,6 +906,15 @@ Esc or F11 leaves. F11 is the View menu's key for it; a SWF or an
 application that acts on F11 itself, setting `Stage.displayState` in its
 `keyDown` listener, has the key to itself, and one press toggles once.
 
+### Fit a fixed-size movie to the window
+
+If a movie stays small when you enlarge the window, turn on View › Fit
+Fixed-Size Movie to Window. The movie sees its original stage size while
+Desktop scales the picture and controls together, including in fullscreen.
+Black bars fill any extra space. The setting is off by default and can
+be changed during playback. A movie with no stage area uses the window size.
+AIR apps opened by descriptor use their own window size.
+
 ### Stage3D playback
 
 A SWF gets a Context3D, as in Flash Player and AIR on a desktop: Stage3D
