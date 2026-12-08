@@ -88,7 +88,11 @@ export class Lifecycle {
    * order, as Flash dispatches them.
    */
   added(display: DisplayObject): void {
-    this.dropOrphan(display.serial);
+    // A display object with no orphan entry has never been in the map.
+    if (display.orphanEntry !== null) {
+      this.dropOrphan(display.serial);
+    }
+
     let checkedAt = -1;
     let attached = false;
     if (this.s.air) {
