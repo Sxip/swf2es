@@ -3971,11 +3971,24 @@ trace("arity " + typeof s.getTextRunInfo() + " " + typeof s.getTextRunInfo(0) + 
 trace("hits " + s.hitTestTextNearPos(10, 25) + " " + s.hitTestTextNearPos(21, 25, 0) +
   " " + s.hitTestTextNearPos(65, 51, 0) + " " + s.hitTestTextNearPos(-100, 25) +
   " " + s.hitTestTextNearPos(-100, 25, 1000));
+var distances = [-100, -1, 0, 1, 100, 2317, 2317.05, 3277, 32766.9999, 32767, -1/0, 1/0, 0/0];
+var near = [];
+for (var j = 0; j < distances.length; j++) { near.push(s.hitTestTextNearPos(-3,25,distances[j])); }
+trace("distance " + near.join(","));
+trace("distant glyph " + s.hitTestTextNearPos((250-32766)/20, 375/20, 1/0) + " " +
+  s.hitTestTextNearPos((250-32767)/20, 375/20, 1/0) + " " +
+  s.hitTestTextNearPos((250-32765)/20, (375-362)/20, 1/0) + " " +
+  s.hitTestTextNearPos((250-32766)/20, (375-256)/20, 1/0));
+trace("nonfinite " + s.hitTestTextNearPos(1/0, 25, 1/0) + " " +
+  s.hitTestTextNearPos(10, -1/0, 1/0) + " " + s.hitTestTextNearPos(0/0, 25, 1/0));
 var empty = this.createEmptyMovieClip("empty", 100).getTextSnapshot();
 trace("empty " + empty.getTextRunInfo(0, 0).length + " " + empty.hitTestTextNearPos(10,25));
 s.setSelected(1, 2, true);
 trace("selection " + r[1].selected + " " + s.getTextRunInfo(1,1)[0].selected);
 trace("proto " + typeof r[0].toString + " " + typeof r[0].__proto__ + " " + ({} instanceof Object));
+r[0].font = "changed";
+trace("mutable " + r[0].font + " " + delete r[0].color + " " + typeof r[0].color +
+  " " + s.getTextRunInfo(0,0)[0].font);
 `,
           8,
         ),

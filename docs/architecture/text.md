@@ -214,8 +214,10 @@ search text but returns an empty range even after the container is added.
 Flash looks the original container up again by its instance-name path.
 Moving or renaming it can hide its captured ranges until the path resolves
 again. Run information reports character cells in container coordinates. Hit
-testing checks those cells, and a positive search distance can also find
-the nearest center. Both use the text object's current transform.
+testing checks those cells, then searches for the nearest glyph centre
+within the supplied radius. Flash squares the radius in signed 32-bit
+twips and stops the search short of 32767 twips. Both operations use the
+text object's current transform.
 Selection belongs to the placed static text. Snapshots share it until a
 fresh snapshot clears it. Selected glyphs get a highlight behind their
 outlines, including glyphs without a visible fill.

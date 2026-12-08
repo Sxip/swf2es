@@ -976,8 +976,9 @@ yellow. Snapshots share the current selection on the texts at the captured depth
 `getTextRunInfo(from, to)` includes both ends. Each glyph record holds its
 font, colour, selection, index within the text record, height, matrix and
 four corners. `hitTestTextNearPos(x, y[, distance])` takes coordinates in
-the snapshot clip. It returns the glyph index on a hit, the nearest glyph
-centre within the given distance, or -1.
+the snapshot clip. It returns the index of the glyph under the point, or
+of the nearest glyph whose centre falls within the search radius. A miss
+returns -1.
 Its methods are enumerable, from SWF 6, and `_global` defines it last,
 so it is the first name enumerated, as in Flash.
 

@@ -128,8 +128,15 @@ export function hitSnapshot(
 
   const px = Math.trunc(x * 20);
   const py = Math.trunc(y * 20);
+  // Flash squares a signed 32-bit twip radius. At 32767 pixels either sign
+  // requests the full search, which stops short of 32767 twips.
+  const furthestSquared = 0x7fff ** 2 - 1;
+  const radius = Math.trunc(maxDistance * 20);
+  let limit =
+    Math.abs(maxDistance) >= 0x7fff
+      ? furthestSquared
+      : Math.min(furthestSquared, Math.imul(radius, radius));
   let nearest = -1;
-  let limit = Math.trunc(Math.max(0, maxDistance) * 20) ** 2;
   for (const span of snapshot.spans) {
     const object = snapshot.textAt(owner, span);
     if (!object) {

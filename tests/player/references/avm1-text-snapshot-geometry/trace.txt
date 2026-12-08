@@ -11,9 +11,13 @@ range 1 2 1 1
 coerce 10 21 10 0
 arity undefined undefined undefined undefined undefined undefined
 hits 0 1 4 -1 0
+distance 0,-1,-1,-1,0,0,-1,0,-1,0,0,0,-1
+distant glyph 0 -1 0 -1
+nonfinite -1 -1 -1
 empty 0 -1
 selection false true
 proto undefined undefined true
+mutable changed true undefined Corner
 nested other depth undefined
 removed 3 55 -1 3
 nested other name 30
