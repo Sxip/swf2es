@@ -668,24 +668,35 @@ and depth, palettes and tRNS, Adam7, 16-bit samples their high byte;
 JPEG baseline and progressive, 4:4:4, 4:2:2, 4:2:0, 4:4:0 and 4:1:1,
 restart intervals, greyscale and CMYK, as Wuffs' JPEG decoder upsamples
 chroma with libjpeg-turbo's triangle filter and its inverse DCT and colour
-conversion round as libjpeg-turbo's do; a GIF's first frame on its logical screen, transparent where the
-frame is not. Two things differ, neither of which the player can tell
-apart: a grey or RGB PNG's pixel of tRNS's colour is transparent black
+conversion round as libjpeg-turbo's do; a GIF's first frame on its
+logical screen, transparent where the frame is not. Two things differ
+from Chrome's, neither of which the player can tell apart: a grey or RGB PNG's pixel of tRNS's colour is transparent black
 (Chrome keeps its colour, which premultiplying drops), and a YCCK JPEG
-(Adobe's transform 2) is within 1 a channel. Checksums are checked as
-Chrome checks them: a critical chunk's CRC, not an ancillary one's, and
-not zlib's Adler-32 (Wuffs ignores both or neither, so a PNG whose
-Adler-32 is wrong is decoded again with neither). Gamma and colour
-profiles are not applied, as the browser path, with `colorSpaceConversion:
-"none"`, applies none; nor is a JPEG's EXIF orientation, which Chrome's
-`createImageBitmap` applies by default.
+(Adobe's transform 2) is within 1 a channel. Gamma and colour profiles
+are not applied, as the browser path, with `colorSpaceConversion:
+"none"`, applies none. Nor is a JPEG's EXIF orientation, which Flash
+ignores too (adl shows a 16 by 8 JPEG of orientation 6 as 16 by 8): the
+browser path is the one that differs there, as Chrome's
+`createImageBitmap` turns such a JPEG, `imageOrientation: "none"` or not.
+
+What is refused follows Flash where Chrome is laxer: every PNG chunk's
+CRC is checked but IEND's, an ancillary chunk's too, which Wuffs skips
+unchecked and `src/image/wuffs.c` checks walking the chunks first, and so
+is zlib's Adler-32, which Chrome ignores; a PNG that stops before its
+IEND is refused, as by both, though Wuffs alone would decode it. Where
+Flash is laxer, both paths refuse: Flash decodes a JPEG without its EOI,
+one whose baseline scan is cut short, and a GIF whose LZW data is cut
+short, at their full size, which Chrome and Wuffs refuse; a progressive
+JPEG cut short all three refuse.
 
 A 1600 by 1200 picture decodes in about 22 ms as a 4:2:0 JPEG, 49 ms
 progressive, 17 ms as an RGB PNG, 20 ms as RGBA and 3 ms as a GIF, in node
 on a desktop CPU. Wuffs is memory safe by construction: a corrupt image is
 an error, never a stray read or write. `node tests/fuzz/image.ts [cases]
 [seed]` mutates PNGs of every layout (mostly with their CRCs made right
-again, so that corrupt data reaches the inflater) and the JPEG and GIF
+again, so that corrupt data reaches the inflater, and a third of them with
+their scanlines changed and compressed again, so that they pass Adler-32
+and reach the filters) and the JPEG and GIF
 fixtures, and checks that nothing traps or throws, that the same bytes
 decode alike, and that a valid image decodes right after; 50,000 cases
 trap none.
