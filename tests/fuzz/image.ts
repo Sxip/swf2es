@@ -11,7 +11,9 @@
 //     imageTraps() stays 0;
 //   - give an image of at least one pixel, within the limit, whose RGBA is
 //     4 bytes a pixel;
-//   - give the same for the same bytes twice;
+//   - give the same for the same bytes twice, and the same again from a
+//     module of its own whose free memory is first filled with 0x00 and
+//     then with 0xa5, so that no pixel is what an earlier image left;
 //   - leave the module working: a valid image decodes exactly right after.
 //
 // The seeds are tests/unit/native-image/'s PNG cases and its JPEG and GIF
@@ -21,6 +23,7 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { deflateSync, inflateSync } from "node:zlib";
+import { binary } from "../../packages/native/dist/image/binary.js";
 import { decodeImage, imageTraps } from "../../packages/native/dist/image/index.js";
 import { crc32, pngCases, writePng } from "../unit/native-image/png.ts";
 
@@ -124,8 +127,8 @@ function mutate(data: Uint8Array): Uint8Array {
 
 /**
  * `png` with each whole chunk's CRC written again, as far as its lengths
- * lead: the decoder checks every chunk's CRC, which would otherwise refuse
- * almost every mutated PNG before its pixels are inflated.
+ * lead: the decoder checks chunks' CRCs through the IDATs, which would
+ * otherwise refuse almost every mutated PNG before its pixels are inflated.
  */
 function withCrcs(png: Uint8Array): Uint8Array {
   const out = png.slice();
@@ -175,6 +178,51 @@ function withScanlines(png: Uint8Array): Uint8Array {
   return withCrcs(out);
 }
 
+interface Exports {
+  memory: WebAssembly.Memory;
+  reset(): void;
+  alloc(size: number): number;
+  decodeImage(at: number, length: number, format: number, limit: number): number;
+  resultPointer(): number;
+  resultWidth(): number;
+  resultHeight(): number;
+}
+
+const poisoned = (
+  await WebAssembly.instantiate(await WebAssembly.compile(Buffer.from(binary, "base64")))
+).exports as unknown as Exports;
+const FORMATS = { png: 0, jpeg: 1, gif: 2 } as const;
+
+/** Where `poisoned`'s arena ends after decoding `data`, input and all. */
+function arenaEnd(data: Uint8Array, format: Format): number {
+  const x = poisoned;
+  x.reset();
+  const at = x.alloc(data.length);
+  new Uint8Array(x.memory.buffer, at, data.length).set(data);
+  x.decodeImage(at, data.length, FORMATS[format], LIMIT);
+  return x.alloc(1);
+}
+
+/** `data` decoded by `poisoned`, the arena past the input filled with `fill` first, up to `end`. */
+function decodePoisoned(data: Uint8Array, format: Format, fill: number, end: number) {
+  const x = poisoned;
+  x.reset();
+  const at = x.alloc(data.length);
+  new Uint8Array(x.memory.buffer).fill(fill, at + data.length, end);
+  new Uint8Array(x.memory.buffer, at, data.length).set(data);
+  if (x.decodeImage(at, data.length, FORMATS[format], LIMIT) !== 0) {
+    return null;
+  }
+
+  const width = x.resultWidth();
+  const height = x.resultHeight();
+  return {
+    width,
+    height,
+    rgba: new Uint8Array(x.memory.buffer, x.resultPointer(), width * height * 4),
+  };
+}
+
 let decoded = 0;
 const started = performance.now();
 for (let i = 0; i < caseCount; i++) {
@@ -205,6 +253,14 @@ for (let i = 0; i < caseCount; i++) {
 
   if (digest(image) !== digest(again)) {
     throw new Error(`case ${i}: the same bytes decoded differently`);
+  }
+
+  const end = arenaEnd(data, format);
+  if (
+    digest(decodePoisoned(data, format, 0, end)) !== digest(image) ||
+    digest(decodePoisoned(data, format, 0xa5, end)) !== digest(image)
+  ) {
+    throw new Error(`case ${i}: the pixels depend on what memory held before`);
   }
 
   if (image) {

@@ -130,10 +130,20 @@ function changeChunk(
   throw new Error(`no ${type}`);
 }
 
-test("every chunk's CRC but IEND's is checked, and zlib's Adler-32, and IEND is required, as Flash's", () => {
+test("CRCs are checked through the IDATs and zlib's Adler-32 too, and what follows is not, as Flash's", () => {
   const { png, rgba } = writePng(pngCases()[0]);
   const flipLast = (body: Uint8Array) => {
     body[body.length - 1] ^= 0xff;
+  };
+  const join = (...parts: Uint8Array[]) => {
+    const out = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
+    let at = 0;
+    for (const part of parts) {
+      out.set(part, at);
+      at += part.length;
+    }
+
+    return out;
   };
   // IHDR's CRC, the 4 bytes after its 13.
   const header = png.slice();
@@ -145,24 +155,57 @@ test("every chunk's CRC but IEND's is checked, and zlib's Adler-32, and IEND is 
   assert.equal(decodeImage(data, "png"), null);
   // The last byte of IDAT's zlib stream is its Adler-32's: Chrome ignores it, Flash does not.
   assert.equal(decodeImage(changeChunk(png, "IDAT", flipLast, true), "png"), null);
-  // IEND's CRC, which Flash leaves unchecked.
+
+  // After the IDATs Flash wants a byte, any byte, and checks nothing: IEND's
+  // CRC wrong or IEND cut short is shown, a file that stops at the last
+  // IDAT's CRC is not.
   const end = png.slice();
   end[png.length - 1] ^= 0xff;
   assert.deepEqual(decodeImage(end, "png")?.rgba, rgba);
-  // Cut after the last IDAT: Wuffs alone would decode it, Flash and Chrome refuse it.
-  assert.equal(decodeImage(png.subarray(0, png.length - 12), "png"), null);
-  assert.equal(decodeImage(png.subarray(0, png.length - 4), "png"), null);
+  for (const cut of [1, 4, 8, 11]) {
+    assert.deepEqual(decodeImage(png.subarray(0, png.length - cut), "png")?.rgba, rgba, `${cut}`);
+  }
 
-  // A tEXt chunk between IHDR and IDAT, which Wuffs skips unchecked, with
-  // its CRC right and then wrong: Flash refuses the latter, Chrome does not.
+  const idats = png.subarray(0, png.length - 12);
+  assert.equal(decodeImage(idats, "png"), null);
+  assert.deepEqual(decodeImage(join(idats, Uint8Array.of(0x41)), "png")?.rgba, rgba);
+
+  // A tEXt chunk, which Wuffs skips unchecked: before the IDATs its CRC is
+  // checked, as Flash checks it and Chrome does not; after them it is not,
+  // nor is IEND wanted after it.
   const text = Uint8Array.from([0, 0, 0, 3, 0x74, 0x45, 0x58, 0x74, 0x61, 0, 0x62, 0, 0, 0, 0]);
   new DataView(text.buffer).setUint32(11, crc32(text.subarray(4, 11)));
-  const withText = new Uint8Array(png.length + text.length);
-  withText.set(png.subarray(0, 33));
-  withText.set(text, 33);
-  withText.set(png.subarray(33), 33 + text.length);
-  assert.deepEqual(decodeImage(withText, "png")?.rgba, rgba);
-  withText[33 + 14] ^= 0xff;
-  assert.equal(decodeImage(withText, "png"), null);
+  const badText = text.slice();
+  badText[14] ^= 0xff;
+  const head = png.subarray(0, 33);
+  const rest = png.subarray(33);
+  assert.deepEqual(decodeImage(join(head, text, rest), "png")?.rgba, rgba);
+  assert.equal(decodeImage(join(head, badText, rest), "png"), null);
+  assert.deepEqual(
+    decodeImage(join(idats, badText, png.subarray(idats.length)), "png")?.rgba,
+    rgba,
+  );
+  assert.deepEqual(decodeImage(join(idats, badText), "png")?.rgba, rgba);
+  assert.deepEqual(decodeImage(join(idats, text), "png")?.rgba, rgba);
+  assert.equal(imageTraps(), 0);
+});
+
+test("a JPEG without a scan is refused, as Flash refuses it, not given the last image's pixels", () => {
+  const jpeg = fixture("baseline-444.jpg");
+  let sos = 2;
+  while (!(jpeg[sos] === 0xff && jpeg[sos + 1] === 0xda)) {
+    sos += 2 + ((jpeg[sos + 2] << 8) | jpeg[sos + 3]);
+  }
+
+  const scanless = new Uint8Array(sos + 2);
+  scanless.set(jpeg.subarray(0, sos));
+  scanless.set([0xff, 0xd9], sos);
+  for (const before of ["plain.gif", "gray.jpg"]) {
+    assert.ok(decodeImage(fixture(before), before.endsWith(".gif") ? "gif" : "jpeg"));
+    assert.equal(decodeImage(scanless, "jpeg"), null, before);
+  }
+
+  assert.equal(decodeImage(jpeg.subarray(0, sos), "jpeg"), null);
+  assert.ok(decodeImage(jpeg, "jpeg"));
   assert.equal(imageTraps(), 0);
 });

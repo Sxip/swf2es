@@ -68,25 +68,30 @@ static wuffs_base__image_decoder *decoder(int format) {
   }
 }
 
-// As Flash reads a PNG: every chunk's CRC checked, ancillary ones' too,
-// which Wuffs leaves unchecked, but IEND's, and a file that stops before
-// IEND refused, where Wuffs is done with the last IDAT.
+// As Flash reads a PNG, measured in adl: each chunk's CRC checked, an
+// ancillary one's too, which Wuffs skips unchecked, from IHDR through the
+// run of IDATs, and nothing after it, where Flash wants only a byte or
+// more past the last IDAT, not a whole IEND. (Flash also shows a PNG
+// whose zlib stream ends before an IDAT with a wrong CRC, which this
+// refuses.)
 static bool png_chunks(const uint8_t *data, size_t size) {
   wuffs_crc32__ieee_hasher *crc = swf2es_image_alloc(sizeof__wuffs_crc32__ieee_hasher());
   if (!crc || size < 8) {
     return false;
   }
 
+  bool idat = false;
   size_t at = 8;
-  while (size - at >= 12) {
+  while (size - at >= 8) {
     uint32_t length = wuffs_base__peek_u32be__no_bounds_check(data + at);
-    if (length > size - at - 12) {
-      return false;
+    const uint8_t *type = data + at + 4;
+    bool is_idat = memcmp(type, "IDAT", 4) == 0;
+    if (idat && !is_idat) {
+      return true;
     }
 
-    const uint8_t *type = data + at + 4;
-    if (memcmp(type, "IEND", 4) == 0) {
-      return true;
+    if (length > size - at - 12 || size - at < 12) {
+      return false;
     }
 
     if (wuffs_crc32__ieee_hasher__initialize(crc, sizeof__wuffs_crc32__ieee_hasher(),
@@ -98,7 +103,50 @@ static bool png_chunks(const uint8_t *data, size_t size) {
       return false;
     }
 
+    idat = is_idat;
     at += (size_t)length + 12;
+  }
+
+  return idat && at < size;
+}
+
+// Whether a JPEG has a scan, its SOS before its EOI, walking the markers
+// as Wuffs walks them: Wuffs decodes a JPEG of none without an error and
+// without writing a pixel, which Flash refuses (IOError 2124).
+static bool jpeg_scan(const uint8_t *data, size_t size) {
+  size_t at = 2;
+  while (at < size) {
+    if (data[at++] != 0xff) {
+      continue;
+    }
+
+    while (at < size && data[at] == 0xff) {
+      at++;
+    }
+
+    if (at >= size) {
+      return false;
+    }
+
+    uint8_t marker = data[at++];
+    if (marker == 0xda) {
+      return true;
+    } else if (marker == 0xd9) {
+      return false;
+    } else if (marker == 0 || (marker >= 0xd0 && marker <= 0xd8)) {
+      continue;
+    }
+
+    if (size - at < 2) {
+      return false;
+    }
+
+    uint32_t length = wuffs_base__peek_u16be__no_bounds_check(data + at);
+    if (length < 2 || length > size - at) {
+      return false;
+    }
+
+    at += length;
   }
 
   return false;
@@ -111,7 +159,8 @@ int swf2es_image_decode(const uint8_t *data, size_t size, int format, uint64_t l
     return format < FORMAT_PNG || format > FORMAT_GIF ? FORMAT : NO_MEMORY;
   }
 
-  if (format == FORMAT_PNG && !png_chunks(data, size)) {
+  if ((format == FORMAT_PNG && !png_chunks(data, size)) ||
+      (format == FORMAT_JPEG && !jpeg_scan(data, size))) {
     return CORRUPT;
   }
 
@@ -137,11 +186,10 @@ int swf2es_image_decode(const uint8_t *data, size_t size, int format, uint64_t l
     return NO_MEMORY;
   }
 
-  // A PNG's or a JPEG's frame covers every pixel; a GIF's first frame may
-  // leave some of the screen uncovered, transparent black.
-  if (format == FORMAT_GIF) {
-    memset(pixels, 0, bytes);
-  }
+  // Transparent black where a GIF's first frame leaves the screen
+  // uncovered, and wherever else a decoder writes no pixel, so that no
+  // image shows what the arena held before.
+  memset(pixels, 0, bytes);
 
   wuffs_base__pixel_buffer buffer;
   if (wuffs_base__pixel_buffer__set_from_slice(&buffer, &config.pixcfg,
