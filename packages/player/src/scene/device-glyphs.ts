@@ -154,7 +154,17 @@ export class DeviceGlyphs {
     const cell: GlyphCell = { x: place.x, y: place.y, width, height, left, up };
     cells.set(char, cell);
     if (this.handle && this.textures.alive(this.handle)) {
+      const data = this.textures.get(this.handle.id);
+      // A pending upload without a row band came from add, grow or clear and must upload whole.
+      const pending = data !== null && data.pixels !== null;
+      const fullPending = pending && data.rowsFrom === undefined;
+      const prevFrom = pending ? data.rowsFrom : undefined;
+      const prevTo = pending ? data.rowsTo : undefined;
       this.textures.set(this.handle.id, WIDTH, this.height, this.page);
+      if (data && !fullPending) {
+        data.rowsFrom = prevFrom === undefined ? place.y : Math.min(prevFrom, place.y);
+        data.rowsTo = prevTo === undefined ? place.y + height : Math.max(prevTo, place.y + height);
+      }
     }
 
     return cell;
