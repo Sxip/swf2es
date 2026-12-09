@@ -13,7 +13,7 @@ import { AIR_API_VERSION, API_VERSION, type Codegen } from "@swf2es/codegen";
 import { apiVersionOf, isAirApiVersion, type Swf } from "@swf2es/format";
 import { avm2 } from "@swf2es/runtime";
 import type { As3 } from "./as3/types.js";
-import { decodeInBrowser, type ImageDecode } from "./bitmap/images.js";
+import { decodeImage, type ImageDecode } from "./bitmap/images.js";
 import { walkChecks } from "./display/advance.js";
 import {
   BitmapObject,
@@ -324,7 +324,7 @@ export class Scripting {
   private readonly timelineSounds = timelineSoundsOf(soundHostOf(this));
   /** The host's fetch of a URL's bytes, for Loader.load, aborted when the load is closed or replaced; null where there is none. */
   fetch: FetchHost | null = null;
-  /** Decodes the images of a SWF's JPEG tags as it is linked; the browser's by default, null for none. */
+  /** Decodes the images of a SWF's JPEG tags as it is linked; the browser's by default, or Wuffs' where there is none (images.ts' decodeImage), null for none. */
   readonly decodeImage: ImageDecode | null;
   /**
    * How BitmapData.draw renders a display object, set by the host once it
@@ -588,7 +588,7 @@ export class Scripting {
     this.fullScreen = new FullScreen(this, options.fullScreen ?? null);
     this.trimTrailingHtmlBreak = options.trimTrailingHtmlBreak ?? false;
     this.timers = new Timers(this, options);
-    this.decodeImage = options.decodeImage === undefined ? decodeInBrowser : options.decodeImage;
+    this.decodeImage = options.decodeImage === undefined ? decodeImage : options.decodeImage;
     this.externalInterface = options.externalInterface ?? null;
     const socket = options.socket;
     const secure = socket?.secure;
