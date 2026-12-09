@@ -416,8 +416,10 @@ export class BroadcastTargets {
    * often, a broadcast walks this alone, as cheap as a Set.
    */
   private strong = new Map<AsObject, number>();
-  /** The highest number in `strong`, or below: one added with a lower one is put in its place. */
+  /** The highest number in `strong`, or below. */
   private lastStrong = -1;
+  /** Whether one came back to `strong` from weak, at the Map's end but not in its place. */
+  private unsorted = false;
   /** Those with weak listeners only, in the same order. */
   private weak: WeakTarget[] = [];
   private readonly weakTargets = new WeakMap<AsObject, WeakTarget>();
@@ -480,6 +482,12 @@ export class BroadcastTargets {
 
   /** Those listening and alive, in order, found first: a listener may add or remove others. */
   live(): AsObject[] {
+    if (this.unsorted) {
+      // Once for all that came back since the last broadcast, not once each.
+      this.strong = new Map([...this.strong].sort((a, b) => a[1] - b[1]));
+      this.unsorted = false;
+    }
+
     const weak = this.weak;
     if (weak.length === 0) {
       return [...this.strong.keys()];
@@ -514,15 +522,13 @@ export class BroadcastTargets {
   }
 
   private addStrong(o: AsObject, seq: number): void {
+    this.strong.set(o, seq);
     if (seq > this.lastStrong) {
-      this.strong.set(o, seq);
       this.lastStrong = seq;
-      return;
+    } else {
+      // Back from weak, it takes its place again at the next broadcast.
+      this.unsorted = true;
     }
-
-    // Back from weak, it takes its place again, which a Map only has at its end.
-    const entries = [...this.strong, [o, seq] as const].sort((a, b) => a[1] - b[1]);
-    this.strong = new Map(entries);
   }
 
   private addWeak(o: AsObject, seq: number): void {
