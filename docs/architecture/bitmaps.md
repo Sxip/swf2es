@@ -369,7 +369,15 @@ host may give and otherwise the browser's: WebCodecs' `ImageDecoder` for
 a PNG or GIF, whose frame is copied as it is, straight alpha (its RGBA
 conversion goes through premultiplied values and loses low alphas'
 colours), and `createImageBitmap` through a canvas for a JPEG, which is
-opaque; no JPEG library comes along. Flash's JPEG decoding matches
+opaque; no JPEG library comes along. Where there is no canvas (node, Deno,
+Bun), the decoder is Wuffs' in `@swf2es/native/image`, loaded only there,
+whose pixels are Chrome's byte for byte on every PNG, GIF and JPEG tried
+(PNG's colour types and depths, palettes and tRNS, Adam7; JPEG baseline
+and progressive, 4:4:4 to 4:1:1, greyscale and CMYK), as Wuffs' JPEG
+decoder upsamples and transforms as libjpeg-turbo does, but where the
+player's premultiplied pixels cannot tell (a tRNS-keyed pixel's colour),
+within 1 a channel for YCCK, and without a JPEG's EXIF orientation, which
+`createImageBitmap` applies (the package's README has the rest). Flash's JPEG decoding matches
 Chrome's to within 2 a channel at 4:4:4, but at 4:2:0 Flash's chroma is
 neither repeated nor interpolated as libjpeg-turbo's is: it is smoother
 than both, as IJG libjpeg 7's scaled inverse DCT upsamples it, which a
