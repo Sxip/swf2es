@@ -83,7 +83,13 @@ import {
 } from "./playerglobal/index.js";
 import { Clipboard } from "./scripting/clipboard.js";
 import { Code } from "./scripting/code.js";
-import { dispatchTo, type EventFields, heard, WeakTargets } from "./scripting/events.js";
+import {
+  BroadcastTargets,
+  dispatchTo,
+  type EventFields,
+  heard,
+  WeakTargets,
+} from "./scripting/events.js";
 import { FullScreen } from "./scripting/full-screen.js";
 import { type HandedModules, ModuleHandover, ModuleRecorder } from "./scripting/handover.js";
 import { Imports } from "./scripting/imports.js";
@@ -320,6 +326,8 @@ export class Scripting {
   readonly sendToUrl: boolean;
   /** Takes what fscommand sends, or nothing does. */
   readonly fsCommand: ((command: string, args: string, callers: string[]) => void) | null;
+  /** What System.gc asks of the host, or nothing does. */
+  readonly collectGarbage: (() => void) | null;
   /** What plays every library's timeline and button sounds. */
   private readonly timelineSounds = timelineSoundsOf(soundHostOf(this));
   /** The host's fetch of a URL's bytes, for Loader.load, aborted when the load is closed or replaced; null where there is none. */
@@ -403,9 +411,9 @@ export class Scripting {
   /** The clip whose frame script is running, while one is: a goto it asks for waits for it to return. */
   inFrameScript: MovieClip | null = null;
   /** The display objects listening for each frame event, in the order they first listened; a broadcast reaches these. */
-  readonly broadcasts = new Map<string, Set<AsObject>>();
-  /** The same sets, for a walk by index that makes no iterator; the map never lets one go. */
-  readonly broadcastSets: Set<AsObject>[] = [];
+  readonly broadcasts = new Map<string, BroadcastTargets>();
+  /** The same lists, for a walk by index that makes no iterator; the map never lets one go. */
+  readonly broadcastSets: BroadcastTargets[] = [];
   /** The dispatchers listening for ACTIVATE or DEACTIVATE, held weakly. */
   private readonly activation = new Map<string, WeakTargets>();
   /** What flash.display.Stage reports and sets; the player copies the frame rate back each frame. */
@@ -536,6 +544,13 @@ export class Scripting {
        * a host that checks them lets the command through only if all pass.
        */
       fsCommand?: ((command: string, args: string, callers: string[]) => void) | null;
+      /**
+       * What System.gc asks for: a collection, which a host able to force
+       * one may make once the frame's script returns (as V8 keeps what a job
+       * has reached through a WeakRef until the job ends); none by default,
+       * which leaves it to JavaScript's collector, as a page has no other.
+       */
+      collectGarbage?: (() => void) | null;
       /** Whether sendToURL sends: true by default; false drops what it sends, as allowNetworking "internal" did. */
       sendToUrl?: boolean;
       /** Where to keep compiled modules across page loads: none by default (see ModuleCache). */
@@ -620,6 +635,7 @@ export class Scripting {
       options.clipboard === undefined ? browserClipboard() : options.clipboard,
     );
     this.fsCommand = options.fsCommand ?? null;
+    this.collectGarbage = options.collectGarbage ?? null;
     this.workers = new Workers(this, options);
     const apiVersion = runtimeApiVersion(options, options.air ?? false);
     // Modules compiled at another version than this VM's would see other names.
@@ -1098,10 +1114,10 @@ export class Scripting {
   }
 
   /** The display objects a broadcast of `type` reaches, for EventDispatcher to keep. */
-  broadcastTargets(type: string): Set<AsObject> {
+  broadcastTargets(type: string): BroadcastTargets {
     let targets = this.broadcasts.get(type);
     if (!targets) {
-      targets = new Set();
+      targets = new BroadcastTargets();
       this.broadcasts.set(type, targets);
       this.broadcastSets.push(targets);
     }
@@ -1220,7 +1236,7 @@ export class Scripting {
       return;
     }
 
-    for (const target of [...targets]) {
+    for (const target of targets.live()) {
       if (type === "render" && !this.lifecycle.onStage(target.$display)) {
         continue;
       }
