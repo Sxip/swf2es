@@ -68,26 +68,59 @@ static wuffs_base__image_decoder *decoder(int format) {
   }
 }
 
-// Statuses beyond root.zig's, for swf2es_image_decode alone.
-enum { ADLER = -100 };
+// As Flash reads a PNG: every chunk's CRC checked, ancillary ones' too,
+// which Wuffs leaves unchecked, but IEND's, and a file that stops before
+// IEND refused, where Wuffs is done with the last IDAT.
+static bool png_chunks(const uint8_t *data, size_t size) {
+  wuffs_crc32__ieee_hasher *crc = swf2es_image_alloc(sizeof__wuffs_crc32__ieee_hasher());
+  if (!crc || size < 8) {
+    return false;
+  }
 
-static int decode(const uint8_t *data, size_t size, int format, uint64_t limit, bool checked,
-                  uint8_t **out, uint32_t *width, uint32_t *height) {
+  size_t at = 8;
+  while (size - at >= 12) {
+    uint32_t length = wuffs_base__peek_u32be__no_bounds_check(data + at);
+    if (length > size - at - 12) {
+      return false;
+    }
+
+    const uint8_t *type = data + at + 4;
+    if (memcmp(type, "IEND", 4) == 0) {
+      return true;
+    }
+
+    if (wuffs_crc32__ieee_hasher__initialize(crc, sizeof__wuffs_crc32__ieee_hasher(),
+                                             WUFFS_VERSION, 0)
+            .repr ||
+        wuffs_crc32__ieee_hasher__update_u32(
+            crc, wuffs_base__make_slice_u8((uint8_t *)type, (size_t)length + 4)) !=
+            wuffs_base__peek_u32be__no_bounds_check(type + 4 + length)) {
+      return false;
+    }
+
+    at += (size_t)length + 12;
+  }
+
+  return false;
+}
+
+int swf2es_image_decode(const uint8_t *data, size_t size, int format, uint64_t limit,
+                        uint8_t **out, uint32_t *width, uint32_t *height) {
   wuffs_base__image_decoder *d = decoder(format);
   if (!d) {
     return format < FORMAT_PNG || format > FORMAT_GIF ? FORMAT : NO_MEMORY;
   }
 
-  if (!checked) {
-    wuffs_base__image_decoder__set_quirk(d, WUFFS_BASE__QUIRK_IGNORE_CHECKSUM, 1);
+  if (format == FORMAT_PNG && !png_chunks(data, size)) {
+    return CORRUPT;
   }
 
-  // The whole file, its end the input's.
+  // The whole file, its end the input's. Checksums are checked, zlib's
+  // Adler-32 too, which Chrome ignores but Flash does not.
   wuffs_base__io_buffer src = wuffs_base__ptr_u8__reader((uint8_t *)data, size, true);
   wuffs_base__image_config config = {0};
-  const char *failure = wuffs_base__image_decoder__decode_image_config(d, &config, &src).repr;
-  if (failure) {
-    return failure == wuffs_zlib__error__bad_checksum ? ADLER : CORRUPT;
+  if (wuffs_base__image_decoder__decode_image_config(d, &config, &src).repr) {
+    return CORRUPT;
   }
 
   uint32_t w = wuffs_base__pixel_config__width(&config.pixcfg);
@@ -104,8 +137,12 @@ static int decode(const uint8_t *data, size_t size, int format, uint64_t limit, 
     return NO_MEMORY;
   }
 
-  // Transparent black wherever a GIF's first frame leaves the screen uncovered.
-  memset(pixels, 0, bytes);
+  // A PNG's or a JPEG's frame covers every pixel; a GIF's first frame may
+  // leave some of the screen uncovered, transparent black.
+  if (format == FORMAT_GIF) {
+    memset(pixels, 0, bytes);
+  }
+
   wuffs_base__pixel_buffer buffer;
   if (wuffs_base__pixel_buffer__set_from_slice(&buffer, &config.pixcfg,
                                                wuffs_base__make_slice_u8(pixels, bytes))
@@ -123,27 +160,15 @@ static int decode(const uint8_t *data, size_t size, int format, uint64_t limit, 
     return NO_MEMORY;
   }
 
-  failure = wuffs_base__image_decoder__decode_frame(
-                d, &buffer, &src, WUFFS_BASE__PIXEL_BLEND__SRC,
-                wuffs_base__make_slice_u8(work, (size_t)work_size), NULL)
-                .repr;
-  if (failure) {
-    return failure == wuffs_zlib__error__bad_checksum ? ADLER : CORRUPT;
+  if (wuffs_base__image_decoder__decode_frame(d, &buffer, &src, WUFFS_BASE__PIXEL_BLEND__SRC,
+                                              wuffs_base__make_slice_u8(work, (size_t)work_size),
+                                              NULL)
+          .repr) {
+    return CORRUPT;
   }
 
   *out = pixels;
   *width = w;
   *height = h;
   return DONE;
-}
-
-// As Chrome reads a PNG: a critical chunk's CRC checked, an ancillary
-// one's not (Wuffs checks only the former), and zlib's Adler-32 not at all.
-// Wuffs ignores both checksums or neither, so a PNG whose Adler-32 is
-// wrong is decoded again with neither; a critical CRC wrong past that,
-// in the last IDAT or IEND, then goes unseen.
-int swf2es_image_decode(const uint8_t *data, size_t size, int format, uint64_t limit,
-                        uint8_t **out, uint32_t *width, uint32_t *height) {
-  int status = decode(data, size, format, limit, true, out, width, height);
-  return status == ADLER ? decode(data, size, format, limit, false, out, width, height) : status;
 }

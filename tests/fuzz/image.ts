@@ -2,8 +2,9 @@
 // malformed images: cut short, bits flipped, runs overwritten or zeroed,
 // bytes inserted and removed, dimensions and chunk lengths changed, files
 // joined, named as another format, and garbage alone; a PNG mostly with
-// its CRCs made right again, so that its corrupt data reaches the inflater
-// and the filters. A player decodes
+// its CRCs made right again, so that its corrupt data reaches the inflater,
+// and now and then with its inflated scanlines changed and compressed again,
+// so that they pass zlib's Adler-32 and reach the filters. A player decodes
 // whatever a SWF or a load hands it, so for any bytes each call must
 //
 //   - not trap nor throw: decodeImage gives null or an image, and
@@ -19,6 +20,7 @@
 //   node tests/fuzz/image.ts [cases, 2000] [seed, 1]
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
+import { deflateSync, inflateSync } from "node:zlib";
 import { decodeImage, imageTraps } from "../../packages/native/dist/image/index.js";
 import { crc32, pngCases, writePng } from "../unit/native-image/png.ts";
 
@@ -122,8 +124,8 @@ function mutate(data: Uint8Array): Uint8Array {
 
 /**
  * `png` with each whole chunk's CRC written again, as far as its lengths
- * lead: the decoder checks critical chunks' CRCs, which would otherwise
- * refuse almost every mutated PNG before its pixels are inflated.
+ * lead: the decoder checks every chunk's CRC, which would otherwise refuse
+ * almost every mutated PNG before its pixels are inflated.
  */
 function withCrcs(png: Uint8Array): Uint8Array {
   const out = png.slice();
@@ -141,17 +143,53 @@ function withCrcs(png: Uint8Array): Uint8Array {
   return out;
 }
 
+/**
+ * `png`, a seed whose chunks are whole, with its IDATs' inflated scanlines
+ * mutated (filter bytes, pixels, rows cut short or too long) and deflated
+ * again into one IDAT, its CRCs right: corrupt data that zlib's Adler-32,
+ * which the decoder checks, lets through to the filters.
+ */
+function withScanlines(png: Uint8Array): Uint8Array {
+  const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
+  const parts: Uint8Array[] = [];
+  let first = -1;
+  let after = -1;
+  for (let at = 8; at + 12 <= png.length; at += 12 + view.getUint32(at)) {
+    if (String.fromCharCode(...png.subarray(at + 4, at + 8)) === "IDAT") {
+      first = first < 0 ? at : first;
+      after = at + 12 + view.getUint32(at);
+      parts.push(png.subarray(at + 8, at + 8 + view.getUint32(at)));
+    }
+  }
+
+  const raw = mutate(new Uint8Array(inflateSync(Buffer.concat(parts))));
+  const z = deflateSync(raw);
+  const idat = new Uint8Array(12 + z.length);
+  new DataView(idat.buffer).setUint32(0, z.length);
+  idat.set([0x49, 0x44, 0x41, 0x54], 4);
+  idat.set(z, 8);
+  const out = new Uint8Array(first + idat.length + png.length - after);
+  out.set(png.subarray(0, first));
+  out.set(idat, first);
+  out.set(png.subarray(after), first + idat.length);
+  return withCrcs(out);
+}
+
 let decoded = 0;
 const started = performance.now();
 for (let i = 0; i < caseCount; i++) {
   const picked = seeds[below(seeds.length)];
   let data = picked.data;
-  for (let n = 1 + below(3); n > 0; n--) {
-    data = mutate(data);
-  }
+  if (picked.format === "png" && below(3) === 0) {
+    data = withScanlines(data);
+  } else {
+    for (let n = 1 + below(3); n > 0; n--) {
+      data = mutate(data);
+    }
 
-  if (picked.format === "png" && below(4) !== 0) {
-    data = withCrcs(data);
+    if (picked.format === "png" && below(4) !== 0) {
+      data = withCrcs(data);
+    }
   }
 
   // A file is sometimes named as another format, as a SWF's tag or a load's sniffing may.

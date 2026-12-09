@@ -43,8 +43,10 @@ let traps = 0;
  * is not of `format`, is corrupt or truncated, has more than `limit`
  * pixels, or cannot have the memory it needs, and so where the module
  * cannot be instantiated. A PNG's 16-bit samples keep their high byte, as
- * browsers' decoders keep them; neither PNG's checksums nor its gamma and
- * colour profile are applied, nor a JPEG's.
+ * browsers' decoders keep them. A PNG's checksums are checked as Flash
+ * checks them, every chunk's CRC but IEND's and zlib's Adler-32, and its
+ * IEND required. No gamma or colour profile is applied, nor a JPEG's EXIF
+ * orientation, which Flash ignores too.
  */
 export function decodeImage(
   data: Uint8Array,

@@ -91,9 +91,15 @@ test("what is not an image of its format, or too large, is refused, and the modu
   assert.equal(MAX_IMAGE_PIXELS, 1 << 25);
 
   // A header that names more pixels than the limit is refused before any are decoded.
-  const huge = png.slice();
-  new DataView(huge.buffer).setUint32(16, 1 << 20);
-  new DataView(huge.buffer).setUint32(20, 1 << 20);
+  const huge = changeChunk(
+    png,
+    "IHDR",
+    (body) => {
+      new DataView(body.buffer, body.byteOffset).setUint32(0, 1 << 20);
+      new DataView(body.buffer, body.byteOffset).setUint32(4, 1 << 20);
+    },
+    true,
+  );
   assert.equal(decodeImage(huge, "png"), null);
 
   assert.deepEqual(decodeImage(png, "png")?.rgba, rgba);
@@ -124,7 +130,7 @@ function changeChunk(
   throw new Error(`no ${type}`);
 }
 
-test("a critical chunk's CRC is checked, an ancillary one's and zlib's Adler-32 are not, as Chrome's", () => {
+test("every chunk's CRC but IEND's is checked, and zlib's Adler-32, and IEND is required, as Flash's", () => {
   const { png, rgba } = writePng(pngCases()[0]);
   const flipLast = (body: Uint8Array) => {
     body[body.length - 1] ^= 0xff;
@@ -137,14 +143,26 @@ test("a critical chunk's CRC is checked, an ancillary one's and zlib's Adler-32 
   const data = png.slice();
   data[png.length - 13] ^= 0xff;
   assert.equal(decodeImage(data, "png"), null);
-  // The last byte of IDAT's zlib stream is its Adler-32's.
-  assert.deepEqual(decodeImage(changeChunk(png, "IDAT", flipLast, true), "png")?.rgba, rgba);
+  // The last byte of IDAT's zlib stream is its Adler-32's: Chrome ignores it, Flash does not.
+  assert.equal(decodeImage(changeChunk(png, "IDAT", flipLast, true), "png"), null);
+  // IEND's CRC, which Flash leaves unchecked.
+  const end = png.slice();
+  end[png.length - 1] ^= 0xff;
+  assert.deepEqual(decodeImage(end, "png")?.rgba, rgba);
+  // Cut after the last IDAT: Wuffs alone would decode it, Flash and Chrome refuse it.
+  assert.equal(decodeImage(png.subarray(0, png.length - 12), "png"), null);
+  assert.equal(decodeImage(png.subarray(0, png.length - 4), "png"), null);
 
-  // A tEXt chunk with a wrong CRC, between IHDR and IDAT.
-  const text = Uint8Array.from([0, 0, 0, 3, 0x74, 0x45, 0x58, 0x74, 0x61, 0, 0x62, 1, 2, 3, 4]);
+  // A tEXt chunk between IHDR and IDAT, which Wuffs skips unchecked, with
+  // its CRC right and then wrong: Flash refuses the latter, Chrome does not.
+  const text = Uint8Array.from([0, 0, 0, 3, 0x74, 0x45, 0x58, 0x74, 0x61, 0, 0x62, 0, 0, 0, 0]);
+  new DataView(text.buffer).setUint32(11, crc32(text.subarray(4, 11)));
   const withText = new Uint8Array(png.length + text.length);
   withText.set(png.subarray(0, 33));
   withText.set(text, 33);
   withText.set(png.subarray(33), 33 + text.length);
   assert.deepEqual(decodeImage(withText, "png")?.rgba, rgba);
+  withText[33 + 14] ^= 0xff;
+  assert.equal(decodeImage(withText, "png"), null);
+  assert.equal(imageTraps(), 0);
 });
