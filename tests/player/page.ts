@@ -138,31 +138,34 @@ function unheardEvent(rt: Scripting["rt"], error: unknown): boolean {
   }
 }
 
+/** Whether a SWF's System.gc asked for a collection since the last frame. */
+let collectionAsked = false;
+
+/** A task of its own, after the job that asked for it. */
+const task = () => new Promise((done) => setTimeout(done, 0));
+
+/**
+ * V8's full collection, before the next frame, twice, each in a task of its
+ * own: V8 keeps what a job reached through a WeakRef alive until the job
+ * ends, so a collection within the frame would take nothing it touched;
+ * and a collection that finishes marking begun before, as after a SWF that
+ * allocated much, keeps what was made meanwhile, which the second takes.
+ * In adl, too, a weak listener collected at System.gc is heard no more
+ * from the next frame on.
+ */
+async function collect(): Promise<void> {
+  const gc = (globalThis as { gc?: () => void }).gc;
+  for (let i = 0; i < 2; i++) {
+    await task();
+    gc?.();
+  }
+}
+
 /**
  * The scripting for `bytes`, through the served codegen and libraries; null
  * for a SWF with no scripts. `url` is the SWF's, for what it loads. The
  * errors nothing caught go to `uncaught` as they happen.
  */
-/** Whether a SWF's System.gc asked for a collection since the last frame. */
-let collectionAsked = false;
-
-/**
- * V8's full collection, before the next frame and in a task of its own: V8
- * keeps what a job reached through a WeakRef alive until the job ends, so a
- * collection within the frame would take nothing it touched. In adl, too,
- * a weak listener collected at System.gc is heard no more from the next
- * frame on.
- */
-function collect(): Promise<void> {
-  const gc = (globalThis as { gc?: () => void }).gc;
-  return new Promise((done) =>
-    setTimeout(() => {
-      gc?.();
-      done();
-    }, 0),
-  );
-}
-
 async function scriptingFor(
   bytes: Uint8Array,
   trace: string[],
