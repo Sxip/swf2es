@@ -311,10 +311,11 @@ app is private, never published, but for the desktop app, which npm has as
 `@swf2es/desktop` so that `npx` runs it (`PUBLIC_APPS` in `tools/notices.ts`):
 it is run, not imported, there as here. The boundaries test checks all three.
 
-Third-party C swf2es forks lives in `vendor/`, a git submodule each, kept
-apart from `packages/` because it is neither swf2es's code nor under its
-licence: zlib, the LZMA SDK, minimp3, libtess2 and jxrlib, compiled into
-`native`'s binaries (above), never linked by pnpm. The boundaries test
+Third-party C lives in `vendor/`, a git submodule each, kept apart from
+`packages/` because it is neither swf2es's code nor under its licence:
+zlib, the LZMA SDK, minimp3, libtess2 and jxrlib, swf2es's forks, and
+Wuffs, Google's mirror of its release C, compiled into `native`'s
+binaries (above), never linked by pnpm. The boundaries test
 checks that `vendor/` holds those alone. lyon's fill tessellator, which is
 Rust, is not there: [swf2es/tessellate](https://github.com/swf2es/tessellate)
 builds it into a wasm32 static library, and `native` checks in that
