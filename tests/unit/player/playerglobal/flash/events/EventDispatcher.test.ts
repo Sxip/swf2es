@@ -251,3 +251,21 @@ test("a weak listener's method lives as long as its object, a static one as its 
   assert.equal(rt.getProperty(cls, rt.publicName("calls")), 4);
   assert.equal(call(instance, "hasEventListener", "enterFrame"), true);
 });
+
+test("targets back from weak listeners in one frame keep their places", async () => {
+  const { player, call, sprite } = await setup();
+  const heard: number[] = [];
+  const objects = Array.from({ length: 6 }, () => sprite());
+  const fns = objects.map((_, i) => ({ $f: () => heard.push(i) }));
+  for (let i = 0; i < objects.length; i++) {
+    call(objects[i], "addEventListener", "enterFrame", fns[i], false, 0, i < 3);
+  }
+
+  // The first three come back to strong after the last three listened, the second twice.
+  for (const i of [2, 0, 1, 1]) {
+    call(objects[i], "addEventListener", "enterFrame", { $f: () => {} });
+  }
+
+  player.tick();
+  assert.deepEqual(heard, [0, 1, 2, 3, 4, 5]);
+});
