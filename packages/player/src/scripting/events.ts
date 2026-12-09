@@ -475,9 +475,9 @@ export class BroadcastTargets {
     }
   }
 
-  /** Whether `o` listens with a strong listener, which keeps it alive. */
-  holds(o: AsObject): boolean {
-    return this.strong.has(o);
+  /** Whether `o` listens, strongly or weakly. */
+  has(o: AsObject): boolean {
+    return this.strong.has(o) || (this.weak.length > 0 && this.weakTargets.has(o));
   }
 
   /** Those listening and alive, in order, found first: a listener may add or remove others. */
