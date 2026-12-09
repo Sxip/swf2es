@@ -103,20 +103,27 @@ function hasCanvas2d(): boolean {
   return canvas2d;
 }
 
-let native: Promise<typeof import("@swf2es/native/image") | null> | null = null;
+type NativeImage = typeof import("@swf2es/native/image");
+
+// A specifier in a variable, which no bundler follows, and comments that
+// tell Rspack, webpack and Vite to leave the import as it is, so that a
+// browser build carries none of the module's 250 KB.
+const NATIVE_IMAGE = "@swf2es/native/image";
+
+let native: Promise<NativeImage | null> | null = null;
 
 /**
  * Wuffs' decoder, from @swf2es/native/image, which is loaded the first
- * time it is asked for: never in a browser. Bundlers leave the import as
- * it is, so that a browser build carries none of the module's 250 KB;
- * build-thread.ts' tree for Web Workers leaves it out for the same reason.
- * Null where the module cannot be loaded or read the image.
+ * time it is asked for: never in a browser. Null where the module cannot be
+ * loaded or read the image.
  */
 export async function decodeNatively(
   data: Uint8Array,
   format: "jpeg" | "png" | "gif",
 ): Promise<DecodedImage | null> {
-  native ??= import(/* webpackIgnore: true */ "@swf2es/native/image").catch(() => null);
+  native ??= (
+    import(/* webpackIgnore: true */ /* @vite-ignore */ NATIVE_IMAGE) as Promise<NativeImage>
+  ).catch(() => null);
   const module = await native;
   return module ? module.decodeImage(data, format) : null;
 }
