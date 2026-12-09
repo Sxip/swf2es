@@ -219,7 +219,9 @@ which brings the texture back once (`BitmapStore.readable`). A scroll, a
 fill and a copy that only moves whole pixels or replaces them with a
 colour run on the texture too (`onGpu`), as copies and clears the GPU
 does exactly, so that a SWF that draws and then scrolls on every frame,
-or stamps clips into a backdrop, never waits for the GPU. An opaque
+or stamps clips into a backdrop, never waits for the GPU. After a fill of the
+whole texture, a CPU read can reconstruct its pixels from the remembered
+premultiplied colour, even if the context was lost in between. An opaque
 store holding alpha, whose pixels read two ways, and a store larger than
 a texture draw through the snapshot. A texture not drawn for a while is
 let go of, and made again from the store when shown again, but not one

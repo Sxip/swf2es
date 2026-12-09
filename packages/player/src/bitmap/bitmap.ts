@@ -290,6 +290,8 @@ export interface GpuCopy {
   copy(source: BitmapStore, rect: PixelRect, dx: number, dy: number): boolean;
   /** `rect`, within the store, set to `pixel`, premultiplied ARGB. */
   fill(rect: PixelRect, pixel: number): boolean;
+  /** The CPU reconstructed the pixels, so the texture may go idle as after a read. */
+  unpin?(): void;
   /** Free the texture. */
   destroy(): void;
 }
@@ -335,6 +337,8 @@ export class BitmapStore {
   gpu: GpuCopy | null = null;
   /** Whether the GPU's copy was written last, so the CPU's is behind until read. */
   private gpuNewer = false;
+  /** A full GPU fill can be reproduced on the CPU until another write changes the texture. */
+  private gpuFill: number | null = null;
   /** The next bitmap mip level, made on demand and released with the first change. */
   private smaller: BitmapStore | null = null;
   private mipWindow: { x: number; y: number; factor: number; bitmap: BitmapStore } | null = null;
@@ -429,6 +433,7 @@ export class BitmapStore {
   set pixels(pixels: Uint32Array) {
     this.cpu = pixels;
     this.solid = null;
+    this.gpuFill = null;
     this.own();
     this.gpuNewer = false;
   }
@@ -464,15 +469,7 @@ export class BitmapStore {
 
   private read(keep: boolean): Uint32Array {
     if (this.gpuNewer && this.gpu) {
-      // A draw wrote the store last: the pixels let go of are not wanted, but where the copy
-      // went with a lost context, whose read gives back the store's pixels as they were, which
-      // are the library's still where they were shared.
-      const read = this.gpu.read();
-      if (!(this.shared && read === this.cpu)) {
-        this.cpu = read;
-        this.solid = null;
-        this.own();
-      }
+      this.readGpu(this.gpu);
     } else if (this.released && this.source !== null) {
       this.cpu = this.source(keep);
       this.released = false;
@@ -481,6 +478,31 @@ export class BitmapStore {
     this.gpuNewer = false;
     this.made();
     return this.cpu;
+  }
+
+  private readGpu(copy: GpuCopy): void {
+    if (this.gpuFill !== null) {
+      if (this.shared || this.cpu.length !== this.width * this.height) {
+        this.solid = this.gpuFill;
+        this.own();
+      } else {
+        this.cpu.fill(this.gpuFill);
+      }
+
+      copy.unpin?.();
+      this.gpuFill = null;
+      return;
+    }
+
+    // A draw wrote the store last: the pixels let go of are not wanted, but where the copy
+    // went with a lost context, whose read gives back the store's pixels as they were, which
+    // are the library's still where they were shared.
+    const read = copy.read();
+    if (!(this.shared && read === this.cpu)) {
+      this.cpu = read;
+      this.solid = null;
+      this.own();
+    }
   }
 
   /**
@@ -506,6 +528,7 @@ export class BitmapStore {
 
   /** A draw wrote `copy`: the store changed, and the CPU's pixels and every other copy are behind it until read. */
   drawnOnGpu(copy: GpuCopy): void {
+    this.gpuFill = null;
     this.gpu = copy;
     this.gpuNewer = true;
     this.changed();
@@ -519,6 +542,10 @@ export class BitmapStore {
    */
   lostOnGpu(copy: GpuCopy): Uint32Array {
     if (this.gpu === copy) {
+      if (this.gpuFill !== null) {
+        this.readGpu(copy);
+      }
+
       this.gpu = null;
       this.gpuNewer = false;
     }
@@ -534,12 +561,13 @@ export class BitmapStore {
    * this way: moves of whole pixels and fills, never arithmetic. Whether
    * it was done.
    */
-  onGpu(op: (copy: GpuCopy) => boolean): boolean {
+  onGpu(op: (copy: GpuCopy) => boolean, fullFill: number | null = null): boolean {
     const copy = this.gpu;
     if (!this.gpuNewer || !copy || !op(copy)) {
       return false;
     }
 
+    this.gpuFill = fullFill;
     // The op may have read the pixels back, for a texture of this store that
     // was behind: the CPU then holds them as they were before it.
     this.gpuNewer = true;
@@ -665,7 +693,8 @@ export class BitmapStore {
 
     const pixel = this.premultiplied(argb);
     const before = this.version;
-    if (!this.onGpu((copy) => copy.fill(c, pixel))) {
+    const fullFill = c.width === this.width && c.height === this.height ? pixel : null;
+    if (!this.onGpu((copy) => copy.fill(c, pixel), fullFill)) {
       for (let y = c.y; y < c.y + c.height; y++) {
         this.pixels.fill(pixel, y * this.width + c.x, y * this.width + c.x + c.width);
       }

@@ -203,3 +203,21 @@ and without the shape flag over its tag's rectangle; it is no
 InteractiveObject, so the mouse finds its parent there. adl clips a
 filtered one to its bounds, as it caches it as a bitmap of them; the
 player does not, which only shows for a glyph past them.
+
+AS3's `DisplayObjectContainer.textSnapshot` captures the direct static text
+children in display order. `charCount` and `findText` count glyphs across
+lines and children, and a snapshot keeps its text after a child moves.
+The snapshot builds its case-insensitive search string on the first such
+search. A snapshot of a container on stage can read inclusive character
+ranges with `getText`. A snapshot taken off stage keeps its count and
+search text but returns an empty range even after the container is added.
+Flash looks the original container up again by its instance-name path.
+Moving or renaming it can hide its captured ranges until the path resolves
+again. Run information reports character cells in container coordinates. Hit
+testing checks those cells, then searches for the nearest glyph centre
+within the supplied radius. Flash squares the radius in signed 32-bit
+twips and stops the search short of 32767 twips. Both operations use the
+text object's current transform.
+Selection belongs to the placed static text. Snapshots share it until a
+fresh snapshot clears it. Selected glyphs get a highlight behind their
+outlines, including glyphs without a visible fill.
