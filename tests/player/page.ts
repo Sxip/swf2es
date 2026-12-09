@@ -145,17 +145,18 @@ let collectionAsked = false;
 const task = () => new Promise((done) => setTimeout(done, 0));
 
 /**
- * V8's full collection, before the next frame, twice, each in a task of its
- * own: V8 keeps what a job reached through a WeakRef alive until the job
- * ends, so a collection within the frame would take nothing it touched;
- * and a collection that finishes marking begun before, as after a SWF that
- * allocated much, keeps what was made meanwhile, which the second takes.
- * In adl, too, a weak listener collected at System.gc is heard no more
- * from the next frame on.
+ * V8's full collection, before the next frame, three times, each in a task
+ * of its own: V8 keeps what a job reached through a WeakRef alive until the
+ * job ends, so a collection within the frame would take nothing it
+ * touched; and after a SWF that allocated much in the same document, one
+ * collection, or now and then two, left the weak-listeners case's panels
+ * (15 of 30 runs failed with one, 3 of 40 with two, none of 140 with
+ * three). In adl, too, a weak listener collected at System.gc is heard no
+ * more from the next frame on.
  */
 async function collect(): Promise<void> {
   const gc = (globalThis as { gc?: () => void }).gc;
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 3; i++) {
     await task();
     gc?.();
   }
