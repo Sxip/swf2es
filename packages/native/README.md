@@ -657,10 +657,11 @@ decoder takes the browser's where there is a canvas, and this only
 elsewhere (node, Deno, Bun), loading it on first use, so that no browser
 build carries it.
 
-The decoders are Wuffs' (`vendor/wuffs`, google/wuffs-mirror-release-c,
-`release/c/wuffs-v0.4.c`), compiled unchanged at `-Os` with only the base,
-PNG, JPEG, GIF, zlib, deflate, LZW, CRC-32 and Adler-32 modules: the module
-is about 186 KB, 77 KB gzipped (`-O2` is 207 KB and 2% faster). Wuffs
+The decoders are Wuffs' (`vendor/wuffs`, swf2es/wuffs, a fork of
+google/wuffs-mirror-release-c, `release/c/wuffs-v0.4.c`), compiled
+unchanged at `-Os` with only the base, PNG, JPEG, GIF, zlib, deflate, LZW,
+CRC-32 and Adler-32 modules: the module is about 186 KB, 77 KB gzipped
+(`-O2` is 207 KB and 2% faster). Wuffs
 allocates nothing: `src/image/wuffs.c` takes the decoder, its work buffer
 and the pixels from `root.zig`'s bump arena, which each call resets, and
 `src/image/include/` declares what it needs of libc beyond `include/`.
@@ -683,15 +684,31 @@ ignores too (adl shows a 16 by 8 JPEG of orientation 6 as 16 by 8): the
 browser path is the one that differs there, as Chrome's
 `createImageBitmap` turns such a JPEG, `imageOrientation: "none"` or not.
 
-What is refused follows Flash where Chrome is laxer: every PNG chunk's
-CRC is checked but IEND's, an ancillary chunk's too, which Wuffs skips
-unchecked and `src/image/wuffs.c` checks walking the chunks first, and so
-is zlib's Adler-32, which Chrome ignores; a PNG that stops before its
-IEND is refused, as by both, though Wuffs alone would decode it. Where
-Flash is laxer, both paths refuse: Flash decodes a JPEG without its EOI,
-one whose baseline scan is cut short, and a GIF whose LZW data is cut
-short, at their full size, which Chrome and Wuffs refuse; a progressive
-JPEG cut short all three refuse.
+What is refused follows Flash, as adl shows it, where Chrome is laxer.
+Flash checks a PNG's chunks as far as its image data goes: each CRC from
+IHDR through the run of IDATs, an ancillary chunk's too, which Wuffs
+skips unchecked and `src/image/wuffs.c` checks walking the chunks first,
+and zlib's Adler-32, which Chrome ignores. After the last IDAT nothing is
+checked and IEND is not wanted, only a byte or more: a wrong CRC there,
+IEND cut short or a chunk whose length runs past the end are shown, a
+file that stops at the last IDAT's CRC is not. A JPEG without a scan, its
+tables and then its EOI, is refused, as Flash refuses it (IOError 2124),
+where Wuffs would give a frame it wrote no pixel of; every image's pixels
+are cleared first all the same, so that none shows what the arena held.
+
+Where Flash is laxer, both paths refuse:
+
+- Flash decodes a JPEG without its EOI, one whose baseline scan is cut
+  short, and a GIF whose LZW data is cut short, at their full size, which
+  Chrome and Wuffs refuse; a progressive JPEG cut short all three refuse.
+- Flash decodes some PNGs cut short in part, the rest transparent: one
+  whose only IDAT ends halfway, IEND after it, and one whose second IDAT
+  has a wrong CRC.
+- Flash shows a PNG whose zlib stream ends before an IDAT with a wrong
+  CRC (an empty one, or one of the Adler-32 alone), and one whose IDAT
+  lacks the Adler-32 before IEND, as the data is all there.
+- Flash shows a PNG with a second IHDR before its IDATs, and one with an
+  unknown critical chunk whose CRC is right; Wuffs refuses both.
 
 A 1600 by 1200 picture decodes in about 22 ms as a 4:2:0 JPEG, 49 ms
 progressive, 17 ms as an RGB PNG, 20 ms as RGBA and 3 ms as a GIF, in node
@@ -700,7 +717,8 @@ an error, never a stray read or write. `node tests/fuzz/image.ts [cases]
 [seed]` mutates PNGs of every layout (mostly with their CRCs made right
 again, so that corrupt data reaches the inflater, and a third of them with
 their scanlines changed and compressed again, so that they pass Adler-32
-and reach the filters) and the JPEG and GIF
-fixtures, and checks that nothing traps or throws, that the same bytes
-decode alike, and that a valid image decodes right after; 50,000 cases
-trap none.
+and reach the filters) and the JPEG and GIF fixtures, and checks that
+nothing traps or throws, that the same bytes decode alike, also with the
+arena filled with 0x00 and then 0xa5 first, so that no pixel is left over
+from an earlier image, and that a valid image decodes right after; 40,000
+cases find nothing.

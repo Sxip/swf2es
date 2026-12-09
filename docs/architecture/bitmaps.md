@@ -376,15 +376,20 @@ whose pixels are Chrome's byte for byte on every PNG, GIF and JPEG tried
 and progressive, 4:4:4 to 4:1:1, greyscale and CMYK), as Wuffs' JPEG
 decoder upsamples and transforms as libjpeg-turbo does, but where the
 player's premultiplied pixels cannot tell (a tRNS-keyed pixel's colour),
-and within 1 a channel for YCCK; it refuses what Flash refuses of a PNG,
-a wrong CRC in any chunk but IEND, a wrong Adler-32 and a missing IEND,
-where Chrome passes the first two (the package's README has the rest).
+and within 1 a channel for YCCK. It checks a PNG as far as Flash does,
+each chunk's CRC through the IDATs and zlib's Adler-32, nothing after the
+last IDAT but that a byte follows it, where Chrome passes an ancillary
+chunk's wrong CRC and a wrong Adler-32; and it refuses a JPEG without a
+scan, as Flash does (the package's README has the rest).
 Flash ignores a JPEG's EXIF orientation, as Wuffs does, while the browser
 path turns such a JPEG, as `createImageBitmap` does whatever its
 `imageOrientation`. Flash is laxer with what is cut short: it decodes a
 JPEG without its EOI, one whose baseline scan stops early and a GIF whose
 LZW data stops early at their full size, where both paths refuse them,
-and refuses only a progressive JPEG cut short. Flash's JPEG decoding matches
+and refuses only a progressive JPEG cut short; it decodes in part a PNG
+whose IDATs stop halfway before IEND or whose last IDAT's CRC is wrong,
+the rest transparent, and shows one with a second IHDR or an unknown
+critical chunk, all of which Wuffs refuses. Flash's JPEG decoding matches
 Chrome's to within 2 a channel at 4:4:4, but at 4:2:0 Flash's chroma is
 neither repeated nor interpolated as libjpeg-turbo's is: it is smoother
 than both, as IJG libjpeg 7's scaled inverse DCT upsamples it, which a
