@@ -648,10 +648,14 @@ The 768 ATFs of a set of Alternativa3D demos, old-header Compressed up to
 `decodeImage(data, format, limit?)` decodes a PNG, a JPEG or a GIF to
 straight (not premultiplied) RGBA, rows from the top, or gives null for
 a file that is not of its format, is corrupt or cut short, or has more
-than `limit` pixels (at most `MAX_IMAGE_PIXELS`, 2^25). It is for hosts
-with no decoder of their own: the player's default decoder takes the
-browser's where there is a canvas, and this only elsewhere (node, Deno,
-Bun), loading it on first use, so that no browser build carries it.
+than `limit` pixels (at most `MAX_IMAGE_PIXELS`, 2^25, so that a
+progressive JPEG's coefficients and the pixels fit the module's 1 GiB of
+memory; Flash's Loader is not as bounded, and decodes a PNG of 16384 by
+16384, though a BitmapData it constructs holds at most 2^24 - 1 pixels).
+It is for hosts with no decoder of their own: the player's default
+decoder takes the browser's where there is a canvas, and this only
+elsewhere (node, Deno, Bun), loading it on first use, so that no browser
+build carries it.
 
 The decoders are Wuffs' (`vendor/wuffs`, google/wuffs-mirror-release-c,
 `release/c/wuffs-v0.4.c`), compiled unchanged at `-Os` with only the base,

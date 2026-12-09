@@ -30,7 +30,9 @@ const FORMATS = { png: 0, jpeg: 1, gif: 2 } as const;
 /**
  * The most pixels an image may have: 2^25, a 128 MiB RGBA image, whose
  * decoding fits the module's memory of 1 GiB with a progressive JPEG's
- * coefficients beside it. Flash's BitmapData holds at most 2^24 - 1.
+ * coefficients beside it. It bounds memory, not what Flash does: though a
+ * BitmapData it constructs holds at most 2^24 - 1 pixels, Flash's Loader
+ * decodes a PNG of 16384 by 16384, 2^28, into a Bitmap of that size.
  */
 export const MAX_IMAGE_PIXELS = 1 << 25;
 
