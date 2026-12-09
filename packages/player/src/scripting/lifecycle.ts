@@ -290,12 +290,16 @@ export class Lifecycle {
     }
   }
 
-  /** Whether `display` or anything under it listens for a frame's broadcast events. */
+  /**
+   * Whether `display` or anything under it listens for a frame's broadcast events with a strong
+   * listener, which holds it in Flash; weak listeners hold nothing, and leave it to stop as any
+   * orphan does (it hears them on until it is collected).
+   */
   private hearsFrames(display: DisplayObject): boolean {
     if (display.object) {
       const sets = this.s.broadcastSets;
       for (let i = 0; i < sets.length; i++) {
-        if (sets[i].has(display.object)) {
+        if (sets[i].holds(display.object)) {
           return true;
         }
       }
@@ -369,7 +373,7 @@ export class Lifecycle {
   afterScripts(): void {
     // What the timeline took off this frame has had its frame; it stops here. So
     // does one that has played ORPHAN_FRAMES off the list, but for one that
-    // listens for a frame's events, which hold it in Flash too.
+    // listens for a frame's events strongly, which holds it in Flash too.
     // forEach, as for-of makes an entry for each of what may be thousands, every frame.
     this.orphans.forEach((orphan, serial) => {
       if (!orphan.keep) {
@@ -413,6 +417,6 @@ export class Lifecycle {
  * on by the thousand, their scripts throwing for a stage they lack. The
  * player cannot see what a script holds, so one held stops too, unlike
  * Flash's, and plays on from there if put back; one that listens for a
- * frame's events, which hold it in Flash as well, plays on.
+ * frame's events strongly, which holds it in Flash as well, plays on.
  */
 const ORPHAN_FRAMES = 120;
