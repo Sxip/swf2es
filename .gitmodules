@@ -32,5 +32,5 @@
 	branch = master
 [submodule "vendor/wuffs"]
 	path = vendor/wuffs
-	url = https://github.com/google/wuffs-mirror-release-c.git
+	url = https://github.com/swf2es/wuffs.git
 	shallow = true
