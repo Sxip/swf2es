@@ -86,6 +86,7 @@ import {
 } from "./state.ts";
 import {
   allowedSockets,
+  announceAllowedSockets,
   announcePolicySwitch,
   apiVersion,
   bitmapResolutionOverride,
@@ -636,6 +637,7 @@ const pendingAir = airCommand(process.argv.slice(process.defaultApp ? 2 : 1), pr
 // The command line's embedding for what it names, what it leaves out said once, here, by the
 // start it was given to, a second start's too, whose app already open plays it.
 const settled = settleEmbedding(embedding.params, pending, pendingAir !== null);
+announceAllowedSockets(pending !== null && pendingAir === null);
 for (const warning of settled.warnings) {
   warn(warning);
 }

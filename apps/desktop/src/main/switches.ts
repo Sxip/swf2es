@@ -159,9 +159,20 @@ if (allowing && "error" in allowing) {
 }
 
 export const allowedSockets = allowing?.sockets ?? [];
-if (allowedSockets.length > 0) {
+
+/**
+ * Say on stderr what --allow-socket grants, once what the command line opens is known: nothing
+ * where it opens no SWF, an AIR application asking no one.
+ */
+export function announceAllowedSockets(opensSwf: boolean): void {
+  if (allowedSockets.length === 0) {
+    return;
+  }
+
   process.stderr.write(
-    `swf2es: --allow-socket: the SWF the command line opens connects to ${describeAllowedSockets(allowedSockets)} without asking; a remote one still needs a socket policy\n`,
+    opensSwf
+      ? `swf2es: --allow-socket: the SWF the command line opens connects to ${describeAllowedSockets(allowedSockets)} without asking; a remote one still needs a socket policy\n`
+      : "swf2es: --allow-socket: the command line opens no SWF, so it allows nothing\n",
   );
 }
 

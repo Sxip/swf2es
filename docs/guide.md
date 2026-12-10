@@ -1039,7 +1039,10 @@ Each entry is a host and a port, or `*` for every port of that host; an
 IPv6 address goes in brackets (`[::1]:843`). There is no wildcard host:
 `*:843` stops the app, as does any entry it cannot read, rather than
 leaving it at a prompt. It is for this run, saved nowhere, and does not
-cover a SWF opened later from the menus, the recent list or a drop. It
+cover a SWF opened later from the menus, the recent list or a drop, even
+the same one; it stays as the SWF is reloaded. Like Allow Once and Always
+Allow, it belongs to the SWF the window plays, so the SWFs that one loads
+share it. It
 answers only the prompt: a SWF without network access still gets no
 socket, and a remote SWF still needs the server's socket policy, unless
 `--ignore-policy-files` stands in for it.

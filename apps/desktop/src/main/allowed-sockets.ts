@@ -11,7 +11,10 @@
 import { isIPv6 } from "node:net";
 import { hostOf } from "./network-rules.ts";
 
-/** A server --allow-socket names: its host as a URL's hostname has it, and its port. */
+/**
+ * A server --allow-socket names: its host as a URL's hostname has it, without its root's dot,
+ * and its port.
+ */
 export interface AllowedSocket {
   host: string;
   /** Null for every port of the host. */
@@ -19,6 +22,12 @@ export interface AllowedSocket {
 }
 
 const SWITCH = "--allow-socket";
+
+/** `text` as a host, compared as trustworthy() compares one: without its root's dot. */
+function hostName(text: string): string | null {
+  const host = hostOf(text)?.replace(/\.$/, "");
+  return host ? host : null;
+}
 
 /** The server `entry` names, or why it names none. */
 function allowedSocket(entry: string): AllowedSocket | string {
@@ -31,7 +40,7 @@ function allowedSocket(entry: string): AllowedSocket | string {
     return `${entry} names no host: a host is named exactly, never by a wildcard`;
   }
 
-  const host = hostOf(match[1]);
+  const host = hostName(match[1]);
   if (host === null) {
     return `${entry} names no host name or address`;
   }
@@ -94,7 +103,7 @@ export function socketAllowedBy(
   host: string,
   port: number,
 ): boolean {
-  const name = hostOf(host);
+  const name = hostName(host);
   return (
     name !== null && sockets.some((s) => s.host === name && (s.port === null || s.port === port))
   );

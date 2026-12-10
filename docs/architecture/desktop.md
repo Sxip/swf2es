@@ -660,7 +660,9 @@ for the user, for the SWF the command line opens alone (a second
 start's too, and kept as it is reloaded, as `--flashvars` is): each
 server it names, its host compared as a URL's (`hostOf`) and its port or
 `*` for every port, is allowed without the question, never kept in the
-settings. It names hosts exactly; a wildcard host, or an entry it does
+settings. Like the user's answers it is the root SWF's, so what it loads
+shares it. It names hosts exactly, without their root's dot; a wildcard
+host, or an entry it does
 not read, stops the app rather than leaving it at a question no one
 answers. It stands for the user's answer alone: the SWF still needs the
 network, and a remote one the socket policy below. A remote SWF then

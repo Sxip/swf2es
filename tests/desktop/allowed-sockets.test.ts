@@ -35,10 +35,12 @@ test("--allow-socket's servers: each host and port, every one given, a host's ev
       { host: "::1", port: null },
     ],
   );
-  // Hosts as a URL has them: an address's other spelling, an international name in ASCII.
-  assert.deepEqual(sockets(["--allow-socket=127.1:1,bücher.example:2"]), [
+  // Hosts as a URL has them: an address's other spelling, an international name in ASCII, and
+  // without the root's dot.
+  assert.deepEqual(sockets(["--allow-socket=127.1:1,bücher.example:2,dot.example.:3"]), [
     { host: "127.0.0.1", port: 1 },
     { host: "xn--bcher-kva.example", port: 2 },
+    { host: "dot.example", port: 3 },
   ]);
   // An AIR application's own arguments are not the app's.
   assert.equal(allowedSocketsArgument(["app.xml", "--", "--allow-socket=h:1"]), null);
@@ -65,6 +67,7 @@ test("--allow-socket that does not read stops the app: never a blanket grant", (
     ["host:123456", /is not host:port/],
     ["user@host:1", /names no host name or address/],
     ["host/x:1", /names no host name or address/],
+    [".:1", /names no host name or address/],
   ] as const) {
     assert.match(error([`--allow-socket=${entry}`]), message, entry);
     // One bad server spoils the switch, rather than leaving the rest to a prompt.
@@ -79,6 +82,8 @@ test("a socket --allow-socket covers: its host however written, its port or ever
   assert.ok(!socketAllowedBy(allowed, "game.example", 9001));
   assert.ok(!socketAllowedBy(allowed, "other.example", 9000));
   assert.ok(!socketAllowedBy(allowed, "sub.game.example", 9000));
+  assert.ok(socketAllowedBy(allowed, "game.example.", 9000));
+  assert.ok(socketAllowedBy(sockets(["--allow-socket=game.example.:1"]), "game.example", 1));
   assert.ok(socketAllowedBy(allowed, "127.0.0.1", 1));
   assert.ok(socketAllowedBy(allowed, "127.1", 65535));
   assert.ok(!socketAllowedBy(allowed, "127.0.0.2", 1));
