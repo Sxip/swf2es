@@ -94,32 +94,60 @@ for (const [kind, , , elementsOf, store] of VECTORS) {
   vectorNatives[`${c}#set:fixed`] = plain(function (this: AsObject, fixed: Value) {
     this.$fixed = !!fixed;
   });
+  // The compiler writes a push of one value and a pop in place on a Vector
+  // that is not a float's or a Vector.<*>, where it is not fixed and, for
+  // the pop, not empty, from `$fixed` and `$a`, and calls these for the
+  // rest (codegen's src/avm2/emit/objects/vectors.zig): the two must do
+  // the same.
   vectorNatives[`${c}#${AS3}::push`] = (rt) =>
     function (this: AsObject, ...args: Value[]) {
       if (this.$fixed) {
         throw rt.error("RangeError", 1126);
       }
 
-      // Each at the length there is before it, set as an element: after
-      // its conversion, which can run AS3 that changes the Vector.
+      // As TypedVectorObject::AS3_push, a splice at the end: room made for
+      // them all, then each converted and written in its place, so that a
+      // conversion that throws leaves the default in its place and the
+      // rest's, and one that runs AS3 sees the room. A conversion that runs
+      // none cannot see it: such a value is converted first and stored
+      // once, the room for the rest made if it throws. The room is stored
+      // through the kind's own site, as the elements are.
       const cls = this.$traits.cls;
-      const convert = cls.$convert;
-      for (let k = 0; k < args.length; k++) {
-        const i: number = this.$a.length;
-        const x = convert(rt, cls, args[k]);
-        const a: Value[] = this.$a;
-        if (i > a.length || (i === a.length && this.$fixed)) {
-          throw rt.error("RangeError", 1125, i, a.length);
+      const a = this.$a;
+      const n = args.length;
+      if (a instanceof FloatVector) {
+        const at: number = a.length;
+        a.resizeSplice(at, 0, n);
+        for (let k = 0; k < n; k++) {
+          writeElement(this, at + k, cls.$convert(rt, cls, args[k]), store);
         }
 
-        if (a instanceof FloatVector) {
-          setFloatElement(rt, this, i, x);
-        } else {
-          store(a, i, x);
-        }
+        return this.$a.length;
       }
 
-      return this.$a.length;
+      // Only a String's conversion of an object, among the others', runs AS3.
+      const plain = objects && cls.$param !== "String";
+      for (let k = 0; k < n; k++) {
+        const v = args[k];
+        if (!plain && ((typeof v === "object" && v !== null) || typeof v === "function")) {
+          return pushRoomFirst(rt, this, args, k, store);
+        }
+
+        let x: Value;
+        try {
+          x = cls.$convert(rt, cls, v);
+        } catch (e) {
+          for (let j = k; j < n; j++) {
+            store(a, a.length, cls.$fill);
+          }
+
+          throw e;
+        }
+
+        store(a, a.length, x);
+      }
+
+      return a.length;
     };
   vectorNatives[`${c}#${AS3}::pop`] = (rt) =>
     function (this: AsObject) {
@@ -443,6 +471,31 @@ function makeRoom(
       }
     }
   }
+}
+
+/**
+ * The rest of push's values from the `from`th: room made for them all,
+ * then each converted, which may run AS3, and written in its place.
+ */
+function pushRoomFirst(
+  rt: Runtime,
+  o: AsObject,
+  args: Value[],
+  from: number,
+  store: ElementStore,
+): number {
+  const cls = o.$traits.cls;
+  const a: Value[] = o.$a;
+  const at = a.length;
+  for (let k = from; k < args.length; k++) {
+    store(a, a.length, cls.$fill);
+  }
+
+  for (let k = from; k < args.length; k++) {
+    writeElement(o, at + k - from, cls.$convert(rt, cls, args[k]), store);
+  }
+
+  return o.$a.length;
 }
 
 /**
