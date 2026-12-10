@@ -3,9 +3,19 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { airTool, describeAdl } from "../../oracle/air-tools.ts";
 import { fixtureSource } from "./fixtures.ts";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
+const adl = airTool("adl");
+console.error(`context3d oracle: ${describeAdl(adl)}`);
+// On the CPU some probes differ from the references, which a GPU drew.
+if (adl.container && !process.env.FLASH_CONTAINERS_GPU) {
+  console.error(
+    "context3d oracle: Stage3D on the CPU; FLASH_CONTAINERS_GPU=/dev/dri/renderD<n> draws on a GPU",
+  );
+}
+
 const fixture =
   [
     "ContextRequests",
@@ -107,7 +117,7 @@ writeFileSync(
 }`,
 );
 const compiled = spawnSync(
-  process.env.AMXMLC ?? "amxmlc",
+  airTool("amxmlc").command,
   [
     "-compiler.float=false",
     "-omit-trace-statements=false",
@@ -139,7 +149,7 @@ writeFileSync(
   <diagnostics><traceToConsole>true</traceToConsole></diagnostics>
 </application>`,
 );
-const run = spawnSync(process.env.ADL ?? "adl", ["app.xml", "."], {
+const run = spawnSync(adl.command, ["app.xml", "."], {
   cwd: out,
   encoding: "utf8",
   // AIR draws large back buffers on the CPU under Wine, slowly.

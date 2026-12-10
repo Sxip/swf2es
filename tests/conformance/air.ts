@@ -1,9 +1,10 @@
-// Regenerate and compare AIR-only bytecode cases with the installed SDK.
+// Regenerate and compare AIR-only bytecode cases with AIR's SDK (oracle/air-tools.ts).
 // CI plays the checked-in ABC against the recorded AIR trace instead.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { airTool } from "../../oracle/air-tools.ts";
 import { runFlash } from "../../oracle/flash.ts";
 import { readDoAbc, readSwf, tags } from "../../packages/format/dist/index.js";
 import { runPlayer } from "../player/chrome.ts";
@@ -15,7 +16,7 @@ const fixture = `${here}../player/fixtures/AirFloat.abc`;
 const reference = `${here}../player/references/air-float/trace.txt`;
 mkdirSync(out, { recursive: true });
 const compiled = spawnSync(
-  "amxmlc",
+  airTool("amxmlc").command,
   [
     "-compiler.float=true",
     "-strict=false",

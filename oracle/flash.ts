@@ -6,12 +6,16 @@
 //   node oracle/flash.ts <file.swf> [frames, default 1] [frame to capture...] [low|medium|high|best]
 //   node oracle/flash.ts --root <file.swf> [frames, default 2]
 //
-// adl and amxmlc come from an AIR SDK on PATH, or the ADL and AMXMLC
-// environment variables. An adl that runs AIR's Windows runtime under Wine
-// in a flatpak sees only the home directory, so everything it reads is
-// written under oracle/out/flash. AIR runs one instance of an application
+// adl and amxmlc are the ADL and AMXMLC environment variables, else
+// swf2es/flash-containers' adl-container and amxmlc-container, else an AIR
+// SDK's on PATH (oracle/air-tools.ts); a run says which adl on its first
+// line. An adl that runs AIR's Windows runtime under Wine in a flatpak sees
+// only the home directory, and a container only the directories it mounts,
+// so everything it reads is written under oracle/out/flash and named by
+// paths relative to it. AIR runs one instance of an application
 // id at a time: each run gets a copy of the descriptor with an id of its own.
-// Results are cached by the SWF's hash and the frames asked for;
+// Results are cached by the SWF's hash and the frames asked for, not by
+// the adl, as the containers' and a desktop's give the same;
 // SWF2ES_FLASH_FRESH=1 ignores the cache.
 //
 // Flash runs everything at its root SWF's API version, so every SWF the
@@ -27,6 +31,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 // The built package, as the tests use it: node runs its .js, not its sources.
 import { backgroundColor, isAs3, readSwf, tags } from "../packages/format/dist/index.js";
+import { type AirToolName, airTool, describeAdl } from "./air-tools.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = resolve(here, "out/flash");
@@ -101,8 +106,16 @@ export interface FlashResult {
 const MARK = "\x01swf2es:";
 const QUALITIES = ["low", "medium", "high", "best"];
 
-function tool(name: string): string {
-  return process.env[name.toUpperCase()] ?? name;
+let told = false;
+
+function tool(name: AirToolName): string {
+  const found = airTool(name);
+  if (name === "adl" && !told) {
+    told = true;
+    console.error(`flash oracle: ${describeAdl(found)}`);
+  }
+
+  return found.command;
 }
 
 // Traces kept; AIR's float type off, as Flash Player content has none; the

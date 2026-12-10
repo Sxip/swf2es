@@ -4,9 +4,13 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { airTool, describeAdl } from "../../oracle/air-tools.ts";
 import { decodePng } from "../player/image.ts";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
+// It captures adl's window from the host's X display: never a container's.
+const adl = airTool("adl", { hostDisplay: true });
+console.error(`context3d composition-oracle: ${describeAdl(adl)}`);
 const out = `${here}out/composition-oracle/`;
 const title = `swf2es-context3d-${process.pid}`;
 const points = [
@@ -31,7 +35,7 @@ writeFileSync(
   readFileSync(new URL("./CompositionReference.as", import.meta.url), "utf8"),
 );
 const compile = spawnSync(
-  process.env.AMXMLC ?? "amxmlc",
+  airTool("amxmlc").command,
   [
     "-compiler.float=false",
     "-omit-trace-statements=false",
@@ -55,7 +59,7 @@ writeFileSync(
   <diagnostics><traceToConsole>true</traceToConsole></diagnostics>
 </application>`,
 );
-const run = spawn(process.env.ADL ?? "adl", ["app.xml", "."], { cwd: out });
+const run = spawn(adl.command, ["app.xml", "."], { cwd: out });
 let log = "";
 run.stdout.on("data", (data) => {
   log += data;

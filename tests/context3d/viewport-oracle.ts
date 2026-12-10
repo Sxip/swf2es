@@ -5,9 +5,13 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { airTool, describeAdl } from "../../oracle/air-tools.ts";
 import { decodePng } from "../player/image.ts";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
+// It captures adl's window from the host's X display: never a container's.
+const adl = airTool("adl", { hostDisplay: true });
+console.error(`context3d viewport-oracle: ${describeAdl(adl)}`);
 const width = 192;
 const height = 144;
 const points = [
@@ -66,7 +70,7 @@ for (const salign of ["TL", ""]) {
 }`,
     );
     const compiled = spawnSync(
-      process.env.AMXMLC ?? "amxmlc",
+      airTool("amxmlc").command,
       [
         "-compiler.float=false",
         "-omit-trace-statements=false",
@@ -90,7 +94,7 @@ for (const salign of ["TL", ""]) {
   <diagnostics><traceToConsole>true</traceToConsole></diagnostics>
 </application>`,
     );
-    const run = spawn(process.env.ADL ?? "adl", ["app.xml", "."], { cwd: out });
+    const run = spawn(adl.command, ["app.xml", "."], { cwd: out });
     let log = "";
     let stopped = false;
     let status: number | null = null;
