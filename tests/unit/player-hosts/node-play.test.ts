@@ -3,7 +3,8 @@
 // echo server, allowed by a socket policy, refused without one, and let
 // through by ignorePolicyFiles; a cross-domain load refused without a
 // crossdomain.xml and allowed by one; frames stepped by hand; and
-// fscommand("quit") and the frames option ending it.
+// fscommand("quit"), System.exit, stop() and the frames option ending it,
+// stop() with the policy files it waited on.
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -246,15 +247,28 @@ test("a socket no policy grants is refused, unless policy files are ignored", as
   });
   assert.equal(otherRun.lines.at(-1), "failed ioError");
 
-  for (const ignorePolicyFiles of [true, ["127.0.0.1"]]) {
+  // This machine is reached unasked only by name, or from local-trusted.
+  for (const unasked of [
+    { ignorePolicyFiles: ["127.0.0.1"] },
+    { sandboxType: "localTrusted" as const },
+  ]) {
     const ignored = await play(socketSwf, {
       parameters: { name: "node", port: String(port) },
       socketPolicyPort: none,
-      ignorePolicyFiles,
+      ...unasked,
     });
     assert.equal(ignored.lines.at(-1), "received pong");
     assert.deepEqual(ignored.refused, []);
   }
+
+  const everyPublic = await play(socketSwf, {
+    parameters: { name: "node", port: String(port) },
+    socketPolicyPort: none,
+    masterSocketTimeout: 500,
+    policyTimeout: 500,
+    ignorePolicyFiles: true,
+  });
+  assert.equal(everyPublic.lines.at(-1), "failed ioError");
 
   const elsewhere = await play(socketSwf, {
     parameters: { name: "node", port: String(port) },
@@ -357,4 +371,24 @@ test("the frames option ends a real-time player once they have played", async ()
   assert.deepEqual(lines.slice(0, 4), ["frame 1", "frame 2", "frame 3", "frame 4"]);
   // At 50 frames a second, not the SWF's 24.
   assert.ok(performance.now() - started < 5000);
+});
+
+test("stop() ends the policy files it waits on, and tells no refusal after", async () => {
+  const port = await echoServer();
+  // A socket policy server that never answers.
+  const silent = await listen(createServer((peer) => peer.on("error", () => {})));
+  const refused: string[] = [];
+  const player = playInNode(socketSwf, {
+    url: pathToFileURL(`${out}movie.swf`).href,
+    parameters: { name: "node", port: String(port) },
+    socketPolicyPort: silent,
+    trace: null,
+    onRefused: (message) => refused.push(message),
+  });
+  await player.ready;
+  player.stop(3);
+  assert.equal(await player.exited, 3);
+  assert.equal(player.network?.closed, true);
+  await new Promise((wait) => setTimeout(wait, 200));
+  assert.deepEqual(refused, []);
 });

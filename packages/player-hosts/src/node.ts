@@ -1,5 +1,6 @@
 // Node's TCP and TLS transports for Socket and SecureSocket, each allowed as
-// the server's socket policy allows it (node-network.ts), threads for
+// the server's socket policy allows it and made to the address it was
+// judged at (node-network.ts), threads for
 // flash.system.Worker, and the process's memory for flash.system.System;
 // imported only by hosts that opt in.
 import { connect } from "node:net";
@@ -16,10 +17,14 @@ import { NodeNetwork, type NodeNetworkOptions } from "./node-network.js";
 import { tlsSocket, validCertificate } from "./tls.js";
 
 export {
+  type NodeExchange,
+  type NodeGrant,
   NodeNetwork,
   type NodeNetworkOptions,
+  type NodeResponse,
   type NodeSandboxType,
   readSocketPolicy,
+  redirectOf,
 } from "./node-network.js";
 export { type TlsTransport, tlsSocket, validCertificate } from "./tls.js";
 
@@ -34,8 +39,10 @@ export interface NodeSocketOptions extends NodeNetworkOptions {
 /**
  * A host that connects ActionScript sockets to TCP or TLS directly from
  * Node, each once its server's socket policy allows it, as Flash Player
- * asked (NodeNetwork.socketRefusal): with no options, the policy must
- * grant a local SWF (domain="*"). `ignorePolicyFiles` asks none.
+ * asked (NodeNetwork.allowSocket), and to the address it was asked at: with
+ * no options, the policy must grant a local SWF (domain="*").
+ * `ignorePolicyFiles` asks none of the hosts it covers; `sandboxType:
+ * "localTrusted"` connects anywhere unasked.
  */
 export function nodeSocketHost(options: NodeSocketOptions = {}): SocketHost {
   const network = options.network ?? new NodeNetwork(options);
@@ -43,52 +50,62 @@ export function nodeSocketHost(options: NodeSocketOptions = {}): SocketHost {
     secure: {
       isCertificate: validCertificate,
       connect(host, port, events, options) {
-        return allowed(network, host, port, events, (granted) => {
-          const raw = connect({ host, port, noDelay: options.noDelay ?? true });
+        return allowed(network, host, port, events, (address, granted) => {
+          const raw = connect({ host: address, port, noDelay: options.noDelay ?? true });
+          // The certificate is checked against the name, whatever address it was reached at.
           return tlsSocket(raw, host, granted, options);
         });
       },
     },
     connect: (host, port, events, options) =>
-      allowed(network, host, port, events, (granted) => tcpSocket(host, port, granted, options)),
+      allowed(network, host, port, events, (address, granted) =>
+        tcpSocket(address, port, granted, options),
+      ),
   };
 }
 
 /**
- * A transport that opens with `open` once `network` allows a socket to
- * `host`:`port`, and fails as a socket that could not connect where it
- * refuses one. What is sent meanwhile waits.
+ * A transport that opens with `open`, at the address `network` grants a
+ * socket to `host`:`port`, and fails as a socket that could not connect
+ * where it refuses one. What is sent meanwhile waits.
  */
 function allowed<E extends SocketEvents>(
   network: NodeNetwork,
   host: string,
   port: number,
   events: E,
-  open: (events: E) => SocketTransport,
+  open: (address: string, events: E) => SocketTransport,
 ): SocketTransport {
   // Unasked, at once, as an unjudged socket opens.
-  if (network.socketAllowedAtOnce(host)) {
-    return open(events);
+  const now = network.socketAtOnce(host);
+  if (now !== null) {
+    return open(now, events);
   }
 
   let transport: SocketTransport | null = null;
   let closed = false;
   const waiting: Uint8Array[] = [];
-  void network.socketRefusal(host, port).then((refusal) => {
+  const fail = () => {
+    if (!closed) {
+      closed = true;
+      events.error(SOCKET_ERROR);
+      events.close();
+    }
+  };
+  network.allowSocket(host, port).then((grant) => {
     if (closed) {
       return;
     }
 
-    if (refusal) {
-      events.error(SOCKET_ERROR);
-      events.close();
+    if ("refused" in grant) {
+      fail();
       return;
     }
 
     try {
-      transport = open(events);
+      transport = open(grant.address, events);
     } catch {
-      events.error(SOCKET_ERROR);
+      fail();
       return;
     }
 
@@ -97,7 +114,7 @@ function allowed<E extends SocketEvents>(
     }
 
     waiting.length = 0;
-  });
+  }, fail);
 
   return {
     send: (bytes) => {

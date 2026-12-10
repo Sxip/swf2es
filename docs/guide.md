@@ -840,27 +840,52 @@ mark may act sooner than in Flash.
 
 The SWF plays in Flash's sandbox for it, and its requests and sockets
 are judged as Flash Player judged them (`NodeNetwork`,
-`@swf2es/player-hosts/node`), by the same policy code as the desktop
-app's:
+`@swf2es/player-hosts/node`), by the same policy code and the same
+places for addresses as the desktop app's:
 
 - From an http(s) URL it is `remote`: no local file, and its own
   origin's data. A local one is `localWithNetwork` where its
   FileAttributes' UseNetwork bit is set, reaching the network and no
   file but itself, else `localWithFile`, reading the files beside it and
-  below and no network. `sandboxType: "localTrusted"` reaches both.
+  below, by their real paths, and no network. `sandboxType:
+  "localTrusted"` reaches both, unjudged.
 - Reading data from another origin, or sending it headers of its own,
   needs that origin's `/crossdomain.xml` (and those
   `Security.loadPolicyFile` named, as its meta-policy allows) to grant
   the SWF's domain, or `domain="*"` for a local SWF.
+- A place more private than the SWF's own (this machine, a private
+  network, link-local addresses such as a cloud's metadata service at
+  169.254.169.254) needs its policy file to grant the SWF whatever the
+  request is for: an image or a SWF to show, a send, as well as data.
+  A remote SWF ranks where its address is, once `playInNode` has fetched
+  it, and no redirect may take that fetch somewhere more private; a local
+  SWF, and one given as bytes with an http(s) `url`, rank as the
+  internet.
 - Every socket, its own server's included, needs the server's socket
-  policy: the master one on port 843 (`socketPolicyPort`), then the one
-  on the port itself. Refused, the socket fails with an IOErrorEvent.
-- `ignorePolicyFiles: true` takes every host's policy files to grant
-  whatever one could, and `ignorePolicyFiles: ["host", ...]` those
-  hosts' alone, as the desktop app's `--ignore-policy-files`.
-  `nodeSocketHost()` asks the same of its sockets, as a local SWF's by
-  default; `nodeSocketHost({ ignorePolicyFiles: true })` connects
-  anywhere, as it did before it asked.
+  policy: the master one on port 843 (`socketPolicyPort`), then those
+  `Security.loadPolicyFile` named, then the one on the port itself.
+  Refused, the socket fails with an IOErrorEvent.
+- Each host is resolved once a request or socket; its policy file is
+  read from that address and the request or socket goes to it, the name
+  in the Host header and TLS's SNI. A name that resolves elsewhere the
+  next time (DNS rebinding) reaches only what a policy there spoke for.
+  Addresses no request reaches (0.0.0.0, multicast, broadcast) and the
+  ports browsers block are refused.
+- `ignorePolicyFiles: true` takes the policy files of every host on the
+  internet to grant whatever one could, and `ignorePolicyFiles: ["host",
+  ...]` those of the hosts named, wherever they are, as the desktop
+  app's `--ignore-policy-files`. `nodeSocketHost()` asks the same of its
+  sockets, as a local SWF's by default; `nodeSocketHost({ sandboxType:
+  "localTrusted" })` connects anywhere unasked, as it did before it
+  asked.
+
+That is all it enforces. It does not stand in for a sandbox around the
+process: a SWF reaches whatever an address's policy file grants, takes
+as much memory and time as it likes, and `localTrusted`, `ignorePolicyFiles`
+or a `fetch` or `socket` of your own turn the checks above off as far as
+they say. A host's resolver is trusted, and its first address is the
+one used. An untrusted SWF belongs in a process or container whose own
+network and file system are what it may reach.
 
 ### Set up the player yourself
 

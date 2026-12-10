@@ -22,7 +22,6 @@ import {
   type PlatformCapabilities,
   Player,
   playerglobalLibrary,
-  responseBytes,
   Scripting,
   type SharedObjectStorage,
   type SocketHost,
@@ -34,6 +33,7 @@ import {
   nodeMemory,
   nodeSocketHost,
   nodeWorkerHost,
+  redirectOf,
 } from "./node.js";
 import { forbiddenHeader } from "./policy.js";
 
@@ -113,7 +113,6 @@ interface NodePlayEvents {
 /** How often, at least, a real-time player is advanced: a display's rate, which Player.advance paces by. */
 const DISPLAY_RATE = 60;
 const MAX_REDIRECTS = 10;
-const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 /** The bytes of "WorkerDomain", which a SWF that starts workers names. */
 const WORKER_DOMAIN = Buffer.from("WorkerDomain");
 
@@ -173,15 +172,10 @@ function memoryStorage(): SharedObjectStorage {
   };
 }
 
-/** A local file as the player takes one: its bytes, status 0, no URL in its errors. */
-async function readLocal(url: URL, signal: AbortSignal): Promise<FetchResult> {
+/** A local file as the player takes one, from the real path it was judged at: its bytes, status 0. */
+async function readLocal(path: string, signal: AbortSignal): Promise<FetchResult> {
   try {
-    return {
-      bytes: await readFile(fileURLToPath(url), { signal }),
-      status: 0,
-      headers: [],
-      local: true,
-    };
+    return { bytes: await readFile(path, { signal }), status: 0, headers: [], local: true };
   } catch (error) {
     if (signal.aborted) {
       throw error;
@@ -192,10 +186,11 @@ async function readLocal(url: URL, signal: AbortSignal): Promise<FetchResult> {
 }
 
 /**
- * The fetch of what a SWF loads, through node's fetch and file system,
- * each request and each of its redirects judged by `network` as Flash
- * judged it; a refused one fails, as the player's loads take a failed
- * fetch. The headers Flash let no SWF send are refused too.
+ * The fetch of what a SWF loads, through node's HTTP and file system, each
+ * request and each of its redirects judged by `network` as Flash judged it
+ * and sent to the address it was judged at (NodeNetwork.exchange); a
+ * refused one fails, as the player's loads take a failed fetch. The
+ * headers Flash let no SWF send are refused too.
  */
 export function nodeFetchHost(network: NodeNetwork): FetchHost {
   return async (request, signal, progress) => {
@@ -209,29 +204,38 @@ export function nodeFetchHost(network: NodeNetwork): FetchHost {
     let { method, headers, body } = request;
     const purpose = request.purpose ?? "data";
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      const refusal = await network.requestRefusal(
+      const grant = await network.allowRequest(
         url,
         purpose,
         headers.map(([name]) => name),
       );
-      if (refusal) {
-        throw new Error(`swf2es: ${refusal}`);
+      if ("refused" in grant) {
+        throw new Error(`swf2es: ${grant.refused}`);
       }
 
       if (url.protocol === "file:") {
-        return readLocal(url, signal);
+        return readLocal(grant.address, signal);
       }
 
-      const response = await fetch(url, {
+      // Where a redirect took it: the SWF is judged and named by that.
+      const moved = url.href === request.url ? {} : { url: url.href };
+      // An error's body only where it is asked for, as an AIR application's URLLoader reads it.
+      const read = (status: number) =>
+        purpose !== "send" &&
+        ((status >= 200 && status < 300) || (!!request.errorBody && status >= 400));
+      const response = await network.exchange(url, grant.address, {
         method,
-        headers: headers.map(([name, value]) => [name, value]),
-        body: method === "GET" || method === "HEAD" || !body ? null : new Uint8Array(body),
-        redirect: "manual",
+        headers,
+        body: method === "GET" || method === "HEAD" ? null : body,
         signal,
+        read,
+        ...(progress && {
+          head: (status, head, total) => progress.open({ status, headers: head, ...moved }, total),
+          data: (chunk) => progress.data(chunk),
+        }),
       });
-      const location = response.headers.get("location");
-      if (REDIRECTS.has(response.status) && location !== null) {
-        await response.body?.cancel();
+      const next = redirectOf(url, response);
+      if (next) {
         // As browsers do: a 303, and a 301 or 302 after a POST, go on as a GET without the body.
         if (response.status === 303 || (method === "POST" && response.status <= 302)) {
           method = "GET";
@@ -239,25 +243,11 @@ export function nodeFetchHost(network: NodeNetwork): FetchHost {
           headers = [];
         }
 
-        url = new URL(location, url);
+        url = next;
         continue;
       }
 
-      const head = {
-        status: response.status,
-        headers: [...response.headers],
-        // Where a redirect took it: the SWF is judged and named by that.
-        ...(url.href === request.url ? {} : { url: url.href }),
-      };
-      // An error's body only where it is asked for, as an AIR application's URLLoader reads it.
-      const read =
-        purpose !== "send" && (response.ok || (!!request.errorBody && response.status >= 400));
-      if (!read) {
-        await response.body?.cancel();
-        return { ...head, bytes: null };
-      }
-
-      return { ...head, bytes: await responseBytes(response, head, progress) };
+      return { ...response, ...moved };
     }
 
     throw new Error("swf2es: too many redirects");
@@ -366,6 +356,8 @@ export class NodePlayer extends EventEmitter<NodePlayEvents> {
       this.timer = null;
     }
 
+    // Policy files still asked for keep no process alive, and refuse nothing more.
+    this.network?.close();
     this.player?.destroy();
     this.emit("exit", code);
     this.finish(code);
@@ -381,24 +373,39 @@ export class NodePlayer extends EventEmitter<NodePlayEvents> {
 
   private async start(swf: Uint8Array | string): Promise<void> {
     const options = this.options;
+    const stderr = (line: string) => process.stderr.write(`swf2es: ${line}\n`);
+    const onRefused = options.onRefused === undefined ? stderr : options.onRefused;
+    const judge = (url: URL, sandboxType: NodeSandboxType) => {
+      const network = new NodeNetwork({
+        ...options,
+        swf: url.href,
+        sandboxType,
+        onRefused: onRefused ?? undefined,
+      });
+      this.network = network;
+      return network;
+    };
+
     let bytes: Uint8Array;
-    let url: URL;
-    if (typeof swf === "string") {
-      url = urlOf(swf);
-      if (url.protocol === "file:") {
-        bytes = await readFile(fileURLToPath(url));
-      } else {
-        const response = await fetch(url);
-        if (!response.ok) {
-          throw new Error(`swf2es: ${response.status} from ${url.href}`);
+    let url = typeof swf === "string" ? urlOf(swf) : null;
+    let network: NodeNetwork | null = null;
+    if (url && (url.protocol === "http:" || url.protocol === "https:")) {
+      // Judged by the address it came from, after its redirects: a place
+      // more private than that needs its policy file.
+      network = judge(url, options.sandboxType ?? "remote");
+      try {
+        ({ bytes, url } = await network.loadSwf(url));
+      } catch (error) {
+        if (this.ended) {
+          return;
         }
 
-        bytes = new Uint8Array(await response.arrayBuffer());
-        // Where its redirects took it: the SWF is judged and named by that.
-        url = new URL(response.url);
+        throw error;
       }
+    } else if (url) {
+      bytes = await readFile(fileURLToPath(url));
     } else {
-      bytes = swf;
+      bytes = swf as Uint8Array;
       url = options.url ? urlOf(options.url) : pathToFileURL(resolve("movie.swf"));
     }
 
@@ -407,15 +414,7 @@ export class NodePlayer extends EventEmitter<NodePlayEvents> {
     const sandboxType =
       options.sandboxType ??
       (remote ? "remote" : attributes & 0x01 ? "localWithNetwork" : "localWithFile");
-    const stderr = (line: string) => process.stderr.write(`swf2es: ${line}\n`);
-    const onRefused = options.onRefused === undefined ? stderr : options.onRefused;
-    const network = new NodeNetwork({
-      ...options,
-      swf: url.href,
-      sandboxType,
-      onRefused: onRefused ?? undefined,
-    });
-    this.network = network;
+    network ??= judge(url, sandboxType);
     const trace = options.trace === undefined ? (line: string) => console.log(line) : options.trace;
     const print = (line: string) => {
       this.emit("trace", line);
