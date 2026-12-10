@@ -102,7 +102,9 @@ ivec4 premultiply(int a, ivec3 c) {
  * (rounded), in its colour; behind the object, or atop it for an inner one;
  * the object kept, or not. In whole 255ths, each product rounded, as blur.zig's
  * glow and adl round them: truncating them instead takes a trace of colour
- * off a thin glow, which an alpha offset after it magnifies.
+ * off a thin glow, which an alpha offset after it magnifies. Strength and
+ * alpha come as 32-bit floats, where blur.zig has 64-bit ones, so a product
+ * on a half may round the other way.
  */
 export const GLOW = `in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -120,9 +122,17 @@ uniform float uHide;
 ${BYTES}
 void main(void) {
   ivec4 s = bytesOf(texture(uTexture, vTextureCoord));
-  float a = texture(uBlurred, (vTextureCoord - uOffset * uInputSize.zw) * uBlurredScale).a * 255.0;
+  // The blur read in whole 255ths, truncated, as blur.zig reads its moved plane, where a shadow's
+  // offset falls between texels. A shrunk blur read back between its texels stands for the full
+  // blur's value there, which truncating would take a further half level off on average.
+  vec2 at = (vTextureCoord - uOffset * uInputSize.zw) * uBlurredScale;
+  float a = texture(uBlurred, at).a * 255.0;
+  if (uBlurredScale == vec2(1.0)) {
+    a = floor(a + 0.001);
+  }
   bool inner = uInner > 0.5;
-  // An inner one's blur is of what the object leaves.
+  // An inner one takes 255 less the blur of the alpha, where blur.zig blurs 255 less the alpha:
+  // each run of the box truncates the other way, so it may be a level higher for each.
   float v = inner ? 255.0 - a : a;
   int raw = int(floor(min(255.0, floor(v * uStrength + 0.001)) * uAlpha + 0.5));
   ivec3 color = bytesOf(vec4(uColor, 0.0)).rgb;
