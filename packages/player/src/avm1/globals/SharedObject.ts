@@ -105,7 +105,7 @@ function deserialize(bytes: Uint8Array, realm: avm1.Realm, version: number): Obj
 
 const FIXED = avm1.DONT_ENUM | avm1.DONT_DELETE;
 /**
- * Marker suffix recording that a same-origin child's default save no longer falls back to its
+ * Marker suffix recording that a child's default save no longer falls back to a same-origin
  * loader's key: a zero-length value, so a storage host must keep an empty value as present.
  */
 const MIGRATED_KEY = "#migrated";
@@ -123,8 +123,14 @@ export function sharedObjectClass(host: SharedObjectHost): {
     (self) => self,
     () => undefined,
   );
-  /** The objects getLocal made, by key, and what each was last read or written as. */
-  const open = new Map<string, { o: Obj; name: string; saved: Uint8Array; migrates: boolean }>();
+  /**
+   * The objects getLocal made, by key, and what each was last read or written as; whether it
+   * is a loaded child's default save, and whether it may fall back to its loader's now.
+   */
+  const open = new Map<
+    string,
+    { o: Obj; name: string; saved: Uint8Array; childDefault: boolean; migrates: boolean }
+  >();
   const entryOf = (self: Obj) => {
     for (const entry of open.values()) {
       if (entry.o === self) {
@@ -188,10 +194,13 @@ export function sharedObjectClass(host: SharedObjectHost): {
       }
 
       const o = new avm1.Avm1Object(avm1.get(constr, "prototype", v));
-      // Only a same-origin child's default save can fall back to its loader's key, so only
-      // its writes and clears mark it migrated; a cross-origin child never had one.
+      // Only a same-origin child's default save can fall back to its loader's key now. Whether
+      // a child is same-origin is its loader's to decide, so any child's clear marks its key
+      // (a same-origin loader may open it later), but only one that may fall back marks it
+      // as it writes.
+      const childDefault = !explicitPath && currentUrl !== host.url;
       let mainUrl: URL | null = null;
-      if (!explicitPath && currentUrl !== host.url) {
+      if (childDefault) {
         try {
           const main = new URL(host.url, "file:///");
           mainUrl = sameOrigin(main, url) ? main : null;
@@ -247,7 +256,13 @@ export function sharedObjectClass(host: SharedObjectHost): {
 
       const data = (stored && deserialize(stored, realm, v)) ?? realm.newObject(v);
       o.define("data", data, avm1.DONT_DELETE);
-      open.set(key, { o, name, saved: serialize(host, name, data, v), migrates: mainUrl !== null });
+      open.set(key, {
+        o,
+        name,
+        saved: serialize(host, name, data, v),
+        childDefault,
+        migrates: mainUrl !== null,
+      });
       return o;
     }),
     0,
@@ -326,7 +341,7 @@ export function sharedObjectClass(host: SharedObjectHost): {
         }
 
         dropAmf3(host.storage, key);
-        if (e.migrates) {
+        if (e.childDefault) {
           markMigrated(host.storage, key);
         }
 
@@ -406,7 +421,7 @@ function dropAmf3(storage: SharedObjectStorage, key: string): void {
   }
 }
 
-/** Record that a same-origin child's default save no longer falls back to its loader's key. */
+/** Record that a child's default save no longer falls back to a same-origin loader's key. */
 function markMigrated(storage: SharedObjectStorage, key: string): void {
   try {
     storage.set(key + MIGRATED_KEY, MIGRATED);

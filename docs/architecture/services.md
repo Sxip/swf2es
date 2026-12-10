@@ -661,7 +661,9 @@ same-origin AVM1 child that `loadMovie` brought in once kept its default
 save under its loader's key, which the loader still uses: until the child
 writes or clears its own, `getLocal` reads the loader's in its place, and
 that first write or clear stores `#migrated` after the child's key, so
-that a cleared save stays cleared. Neither ever moves `"/"` or a
+that a cleared save stays cleared. Any loaded child's clear stores it,
+one loaded from another origin too, as a loader on the child's origin may
+load it later. Neither ever moves `"/"` or a
 directory's save. The marker is a zero-length value, so a storage host of
 one's own (`SharedObjectStorage`) must keep an empty value as present,
 `get` giving back an empty array rather than null.
