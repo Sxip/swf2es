@@ -108,24 +108,46 @@ for (const [kind, , , elementsOf, store] of VECTORS) {
       // As TypedVectorObject::AS3_push, a splice at the end: room made for
       // them all, then each converted and written in its place, so that a
       // conversion that throws leaves the default in its place and the
-      // rest's, and one that runs AS3 sees the room. The room is stored
+      // rest's, and one that runs AS3 sees the room. A conversion that runs
+      // none cannot see it: such a value is converted first and stored
+      // once, the room for the rest made if it throws. The room is stored
       // through the kind's own site, as the elements are.
       const cls = this.$traits.cls;
       const a = this.$a;
-      const at: number = a.length;
+      const n = args.length;
       if (a instanceof FloatVector) {
-        a.resizeSplice(at, 0, args.length);
-      } else {
-        for (let k = 0; k < args.length; k++) {
-          store(a, at + k, cls.$fill);
+        const at: number = a.length;
+        a.resizeSplice(at, 0, n);
+        for (let k = 0; k < n; k++) {
+          writeElement(this, at + k, cls.$convert(rt, cls, args[k]), store);
         }
+
+        return this.$a.length;
       }
 
-      for (let k = 0; k < args.length; k++) {
-        writeElement(this, at + k, cls.$convert(rt, cls, args[k]), store);
+      // Only a String's conversion of an object, among the others', runs AS3.
+      const plain = objects && cls.$param !== "String";
+      for (let k = 0; k < n; k++) {
+        const v = args[k];
+        if (!plain && ((typeof v === "object" && v !== null) || typeof v === "function")) {
+          return pushRoomFirst(rt, this, args, k, store);
+        }
+
+        let x: Value;
+        try {
+          x = cls.$convert(rt, cls, v);
+        } catch (e) {
+          for (let j = k; j < n; j++) {
+            store(a, a.length, cls.$fill);
+          }
+
+          throw e;
+        }
+
+        store(a, a.length, x);
       }
 
-      return this.$a.length;
+      return a.length;
     };
   vectorNatives[`${c}#${AS3}::pop`] = (rt) =>
     function (this: AsObject) {
@@ -449,6 +471,31 @@ function makeRoom(
       }
     }
   }
+}
+
+/**
+ * The rest of push's values from the `from`th: room made for them all,
+ * then each converted, which may run AS3, and written in its place.
+ */
+function pushRoomFirst(
+  rt: Runtime,
+  o: AsObject,
+  args: Value[],
+  from: number,
+  store: ElementStore,
+): number {
+  const cls = o.$traits.cls;
+  const a: Value[] = o.$a;
+  const at = a.length;
+  for (let k = from; k < args.length; k++) {
+    store(a, a.length, cls.$fill);
+  }
+
+  for (let k = from; k < args.length; k++) {
+    writeElement(o, at + k - from, cls.$convert(rt, cls, args[k]), store);
+  }
+
+  return o.$a.length;
 }
 
 /**
