@@ -47,16 +47,13 @@ async function listen<T extends Server | HttpServer>(server: T): Promise<number>
   return address.port;
 }
 
-/** A port nothing listens on. */
-async function closedPort(): Promise<number> {
-  const server = createServer();
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const address = server.address();
-  assert.ok(address && typeof address !== "string");
-  server.close();
-  await once(server, "close");
-  return address.port;
+/**
+ * A port that answers nothing: each connection dropped as it comes. Held
+ * for the test's lifetime, so that no test running beside it can take the
+ * port, as one could a port merely closed.
+ */
+function refusingPort(): Promise<number> {
+  return listen(createServer((peer) => peer.destroy()));
 }
 
 function serve(answer: (request: string) => string | null): Promise<number> {
@@ -411,12 +408,12 @@ test("Security.loadPolicyFile's files are asked as the master policy allows", as
   // A socket policy on a port of its own, named by an xmlsocket: URL, where no master answers.
   const policy = await serve(() => `${ANY_PORT}\0`);
   const sockets = new NodeNetwork({
-    socketPolicyPort: await closedPort(),
+    socketPolicyPort: await refusingPort(),
     masterSocketTimeout: 300,
     policyTimeout: 300,
     classify: () => "public",
   });
-  const target = await closedPort();
+  const target = await refusingPort();
   assert.match(refusal(await sockets.allowSocket("127.0.0.1", target)), /no socket policy/);
   sockets.loadPolicyFile(`xmlsocket://127.0.0.1:${policy}`);
   assert.deepEqual(await sockets.allowSocket("127.0.0.1", target), { address: "127.0.0.1" });
@@ -536,7 +533,7 @@ test("close() ends the policy files under way and tells no more refusals", async
     onRefused: (message) => refused.push(message),
   });
   const started = performance.now();
-  const pending = network.allowSocket("127.0.0.1", await closedPort());
+  const pending = network.allowSocket("127.0.0.1", await refusingPort());
   await new Promise((wait) => setTimeout(wait, 100));
   network.close();
 

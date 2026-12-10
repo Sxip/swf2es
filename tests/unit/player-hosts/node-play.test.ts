@@ -203,16 +203,13 @@ function policyServer(domain: string, ports: string): Promise<number> {
   );
 }
 
-/** A port nothing listens on. */
-async function closedPort(): Promise<number> {
-  const server = createServer();
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const address = server.address();
-  assert.ok(address && typeof address !== "string");
-  server.close();
-  await once(server, "close");
-  return address.port;
+/**
+ * A port that answers nothing: each connection dropped as it comes. Held
+ * for the test's lifetime, so that no test running beside it can take the
+ * port, as one could a port merely closed.
+ */
+function refusingPort(): Promise<number> {
+  return listen(createServer((peer) => peer.destroy()));
 }
 
 /** Play `swf` from a local file, its traces gathered, until it ends. */
@@ -253,7 +250,7 @@ test("a SWF traces, reads its flashvars, and connects as its server's socket pol
 
 test("a socket no policy grants is refused, unless policy files are ignored", async () => {
   const port = await echoServer();
-  const none = await closedPort();
+  const none = await refusingPort();
   const refusedRun = await play(socketSwf, {
     parameters: { name: "node", port: String(port) },
     socketPolicyPort: none,
