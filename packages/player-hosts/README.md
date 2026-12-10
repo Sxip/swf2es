@@ -51,6 +51,9 @@ npm install @swf2es/player-hosts
   fetch and file system judged by a `NodeNetwork`.
 - `@swf2es/player-hosts/policy`: Flash's cross-domain policy files, URL
   and socket: the parser, and what a set of them grants a SWF.
+- `@swf2es/player-hosts/addresses`: where an IP address is, on this
+  machine, a private network or the internet, and the ports no request
+  reaches, as the desktop app ranks them.
 - `@swf2es/player-hosts/workers`: `webWorkerHost()`, flash.system.Worker
   on Web Workers, which run `@swf2es/player-hosts/web-worker`
   (`node-worker` is node's).

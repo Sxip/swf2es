@@ -166,8 +166,9 @@ its origin alone to another, and none from an https SWF to what is not
 potentially trustworthy (http, but for this machine's loopback addresses
 and localhost names), a URL past 4096 characters going as its origin; a
 local SWF sends none. `x-flash-version` goes as Flash Player 32 sent it.
-Every address is placed (`src/main/addresses.ts`): on this machine
-(127/8, ::1), on a private network (10/8, 172.16/12, 192.168/16,
+Every address is placed (`@swf2es/player-hosts/addresses`, shared with
+node's hosts): on this machine (127/8, ::1), on a private network (10/8,
+172.16/12, 192.168/16,
 100.64/10, link-local 169.254/16, where clouds keep their metadata
 service, unique and link-local IPv6, the documentation blocks), or
 public; an IPv4 address inside an IPv6 one, mapped, translated
@@ -930,8 +931,9 @@ deadlines, the address each name resolves to, rebinding included, and
 certificates, self-signed ones accepted, refused or unanswered, expired
 ones refused, `relay.test.ts` the events
 gathered for the page, the window's leading edge, the order kept, reads
-joined, a batch sent at 256 KB and dropped with the page, `addresses.test.ts` where each address is, in every form an IPv4
-address takes inside an IPv6 one, `policy.test.ts` the policy parser and
+joined, a batch sent at 256 KB and dropped with the page,
+`addresses.test.ts` (in tests/unit/player-hosts) where each address is, in
+every form an IPv4 address takes inside an IPv6 one, `policy.test.ts` the policy parser and
 what policies grant, by the specification's examples, and
 `proxy.test.ts` `--proxy`'s URL and the tunnels through a SOCKS5 and an
 HTTP proxy of its own (`proxy-server.ts`): by address and by name, IPv6,

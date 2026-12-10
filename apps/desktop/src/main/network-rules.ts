@@ -3,8 +3,8 @@
 // helpers its requests share. Without Electron, as network.ts is.
 import { isIP, isIPv4, isIPv6 } from "node:net";
 import * as tls from "node:tls";
+import { type AddressClass, addressClass, badPort } from "@swf2es/player-hosts/addresses";
 import type { Requester } from "@swf2es/player-hosts/policy";
-import { type AddressClass, addressClass, badPort } from "./addresses.ts";
 import { type NetResponse, Refused } from "./network-types.ts";
 import { ProxyError } from "./proxy.ts";
 

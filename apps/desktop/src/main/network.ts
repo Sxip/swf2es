@@ -13,6 +13,7 @@ import { lookup } from "node:dns/promises";
 import { type ClientRequest, request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { connect, isIP, type Socket } from "node:net";
+import { type AddressClass, addressClass, RANK } from "@swf2es/player-hosts/addresses";
 import { readSocketPolicy } from "@swf2es/player-hosts/node";
 import {
   allowsAccess,
@@ -26,7 +27,6 @@ import {
   type UrlPolicy,
   urlPolicyOf,
 } from "@swf2es/player-hosts/policy";
-import { type AddressClass, addressClass, RANK } from "./addresses.ts";
 import { DECODED, Decompressor } from "./decompress.ts";
 import { type CacheEntry, type CacheRequest, type HttpCache, servedHeaders } from "./http-cache.ts";
 import { ConnectionPool } from "./http-pool.ts";

@@ -27,7 +27,7 @@ import { pathToFileURL } from "node:url";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { brotliCompressSync, deflateRawSync, deflateSync, gzipSync } from "node:zlib";
-import { addressClass } from "../../apps/desktop/src/main/addresses.ts";
+import { addressClass } from "@swf2es/player-hosts/addresses";
 import { GZIP_HEADER_MAX, GzipHeader } from "../../apps/desktop/src/main/decompress.ts";
 import { Network } from "../../apps/desktop/src/main/network.ts";
 import {

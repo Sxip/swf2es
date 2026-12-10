@@ -203,6 +203,9 @@ importers:
       '@swf2es/desktop':
         specifier: workspace:*
         version: link:../../apps/desktop
+      '@swf2es/player-hosts':
+        specifier: workspace:*
+        version: link:../../packages/player-hosts
 
   tests/fuzz:
     dependencies:
