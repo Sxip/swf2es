@@ -41,8 +41,8 @@ export function deflateCompress(data: Uint8Array): Uint8Array<ArrayBuffer> {
   return deflate(data, 9, true);
 }
 
-/** The most an inflate may write: as much as a wasm32 memory holds. */
-const NO_LIMIT = 2 ** 32 - 1;
+/** Ceiling on uncompressed output for ByteArray zlib and SWF bodies: 1 GiB. */
+const MAX_INFLATE = 1 << 30;
 
 /** A failed decode's status as a CompressedDataError. */
 function failure(result: Decoded): CompressedDataError {
@@ -63,7 +63,11 @@ function failure(result: Decoded): CompressedDataError {
  * end: anything after is left, as zlib's inflate leaves it. The header is
  * checked here, so that every way it can be wrong reads as avmplus' does.
  */
-export function zlibUncompress(data: Uint8Array, raw = false): Uint8Array<ArrayBuffer> {
+export function zlibUncompress(
+  data: Uint8Array,
+  raw = false,
+  limit = MAX_INFLATE,
+): Uint8Array<ArrayBuffer> {
   if (!raw) {
     if (data.length < 2) {
       throw new CompressedDataError("truncated");
@@ -80,7 +84,7 @@ export function zlibUncompress(data: Uint8Array, raw = false): Uint8Array<ArrayB
     }
   }
 
-  const result = inflate(data, raw, NO_LIMIT);
+  const result = inflate(data, raw, Math.min(limit, MAX_INFLATE));
   if (result.status !== DONE) {
     throw failure(result);
   }
@@ -190,6 +194,10 @@ export function decompressSwf(swf: Uint8Array): Uint8Array {
   const fileLength = new DataView(swf.buffer, swf.byteOffset, swf.byteLength).getUint32(4, true);
   if (fileLength < 8 && (signature === "CWS" || signature === "ZWS")) {
     throw new CompressedDataError(`a file length of ${fileLength}, shorter than its header`);
+  }
+
+  if (fileLength > MAX_INFLATE && (signature === "CWS" || signature === "ZWS")) {
+    throw new CompressedDataTooLargeError(`a file length of ${fileLength} exceeds the limit`);
   }
 
   let result: Decoded;
