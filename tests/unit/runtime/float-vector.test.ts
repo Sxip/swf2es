@@ -84,12 +84,13 @@ test("FloatVector.resizeSplice and Vector._spliceHelper handle large inserts saf
     fv.push(n);
   }
 
+  // The room keeps what the move leaves in it, as avmshell's: the old
+  // elements where they were, 0 past the old length.
   fv.resizeSplice(1, 2, 150_000);
   assert.equal(fv.length, 150_002);
-  assert.equal(fv.data[0], 1);
-  assert.equal(fv.data[1], 0);
-  assert.equal(fv.data[150_000], 0);
-  assert.equal(fv.data[150_001], 4);
+  assert.deepEqual(Array.from(fv.data.subarray(0, 5)), [1, 2, 3, 4, 0]);
+  assert.equal(fv.data[149_998], 0);
+  assert.deepEqual(Array.from(fv.data.subarray(149_999, 150_002)), [2, 3, 4]);
 
   // Exercise Vector$int::_spliceHelper across same-size, small, delete and 150k inserts.
   const rt = new avm2.Runtime(() => ({}), {});
@@ -119,4 +120,33 @@ test("FloatVector.resizeSplice and Vector._spliceHelper handle large inserts saf
   // Shrinking via _spliceHelper also preserves surrounding elements.
   spliceHelper.call(vec as unknown as avm2.AsObject, 1, 1, 150_000, { $a: [99] }, 0);
   assert.deepEqual(vec.$a, [10, 99, 40]);
+
+  // A conversion that throws leaves the room as avmshell does: numbers
+  // where they were, objects cleared where the move left them.
+  const throwing = { $a: Array.from({ length: 2000 }, (_, i) => (i === 1 ? "throw" : i)) };
+  const convert = (_r: avm2.Runtime, _c: unknown, v: unknown) => {
+    if (v === "throw") {
+      throw new Error("conversion");
+    }
+
+    return v;
+  };
+  const ints = { $a: [1, 2, 3, 4], $traits: { cls: { $fill: 0, $convert: convert } } };
+  assert.throws(() => spliceHelper.call(ints as unknown as avm2.AsObject, 1, 2000, 1, throwing, 0));
+  assert.equal(ints.$a.length, 2003);
+  assert.deepEqual(ints.$a.slice(0, 5), [1, 0, 3, 4, 0]);
+  assert.deepEqual(ints.$a.slice(2000), [2, 3, 4]);
+
+  const objectHelper =
+    vectorNatives["__AS3__.vec::Vector$object#__AS3__.vec:Vector$object::_spliceHelper"](rt);
+  const objects = {
+    $a: ["a", "b", "c", "d"],
+    $traits: { cls: { $fill: null, $convert: convert } },
+  };
+  assert.throws(() =>
+    objectHelper.call(objects as unknown as avm2.AsObject, 1, 2000, 1, throwing, 0),
+  );
+  assert.equal(objects.$a.length, 2003);
+  assert.deepEqual(objects.$a.slice(0, 5), ["a", 0, null, null, null]);
+  assert.deepEqual(objects.$a.slice(2000), ["b", "c", "d"]);
 });

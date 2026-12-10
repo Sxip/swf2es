@@ -61,6 +61,7 @@ const VECTORS: [string, Convert, Value, (length: number) => Value[], ElementStor
 for (const [kind, , , elementsOf, store] of VECTORS) {
   const c = `${VEC}::${kind}`;
   const own = `${VEC}:${kind}`;
+  const objects = store === storeObject;
   vectorNatives[`${c}#get:length`] = plain(function (this: AsObject) {
     return this.$a.length;
   });
@@ -201,7 +202,8 @@ for (const [kind, , , elementsOf, store] of VECTORS) {
       offset: Value,
     ) {
       // As unshift: room made, then each item converted, as the Vector's
-      // type does, and written in its place.
+      // type does, and written in its place. The room is not cleared, so a
+      // conversion that throws leaves in it what avmshell leaves.
       const cls = this.$traits.cls;
       const at = rt.toUint(insert);
       const count = rt.toUint(insertCount);
@@ -212,38 +214,7 @@ for (const [kind, , , elementsOf, store] of VECTORS) {
       if (a instanceof FloatVector) {
         a.resizeSplice(at, del, count);
       } else {
-        const fill = cls.$fill;
-        const start = Math.min(at, a.length);
-        const removed = Math.min(del, a.length - start);
-        if (count === removed) {
-          for (let k = 0; k < count; k++) {
-            a[start + k] = fill;
-          }
-        } else if (count === 0) {
-          a.splice(start, removed);
-        } else if (count === 1) {
-          a.splice(start, removed, fill);
-        } else if (count <= 1024) {
-          a.splice(start, removed, ...new Array(count).fill(fill));
-        } else {
-          const delta = count - removed;
-          if (delta > 0) {
-            const oldLength = a.length;
-            for (let k = 0; k < delta; k++) {
-              a.push(fill);
-            }
-
-            for (let k = oldLength - 1; k >= start + removed; k--) {
-              a[k + delta] = a[k];
-            }
-          } else {
-            a.splice(start, -delta);
-          }
-
-          for (let k = 0; k < count; k++) {
-            a[start + k] = fill;
-          }
-        }
+        makeRoom(a, at, del, count, cls.$fill, objects);
       }
 
       for (let k = 0; k < count; k++) {
@@ -393,6 +364,65 @@ for (const [kind, convert, fill, elementsOf, store] of VECTORS) {
       return o;
     },
   };
+}
+
+/**
+ * Room for `count` elements in place of the `remove` at `start`, made as
+ * avmshell's splice makes it before it converts what goes there: the
+ * elements after the room moved to follow it, and the room left holding
+ * what the move leaves. Growing, the elements from `start` on move up, and
+ * the room keeps the ones that were in it, as a move of numbers leaves
+ * them, or the fill value where the move left them behind, as a move of
+ * objects clears them; shrinking or level, it keeps the removed elements
+ * it covers. Past the old length it holds the fill value.
+ */
+function makeRoom(
+  a: Value[],
+  at: number,
+  remove: number,
+  count: number,
+  fill: Value,
+  objects: boolean,
+): void {
+  const start = Math.min(at, a.length);
+  const removed = Math.min(remove, a.length - start);
+  const delta = count - removed;
+  if (delta < 0) {
+    a.splice(start + count, -delta);
+    return;
+  }
+
+  if (delta === 0) {
+    return;
+  }
+
+  const length = a.length;
+  if (delta === 1) {
+    a.splice(start, 0, objects || start === length ? fill : a[start]);
+  } else if (delta <= 1024) {
+    const room = objects ? [] : a.slice(start, start + delta);
+    while (room.length < delta) {
+      room.push(fill);
+    }
+
+    a.splice(start, 0, ...room);
+  } else {
+    // Moved by hand, not spread into a call's arguments.
+    for (let k = 0; k < delta; k++) {
+      a.push(fill);
+    }
+
+    for (let k = length - 1; k >= start; k--) {
+      a[k + delta] = a[k];
+    }
+
+    if (objects) {
+      const end = Math.min(start + delta, length);
+      for (let k = start; k < end; k++) {
+        a[k] = fill;
+      }
+    }
+  }
 }
 
 /**
