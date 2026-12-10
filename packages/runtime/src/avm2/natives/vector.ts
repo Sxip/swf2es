@@ -100,23 +100,24 @@ for (const [kind, , , elementsOf, store] of VECTORS) {
         throw rt.error("RangeError", 1126);
       }
 
-      // Each at the length there is before it, set as an element: after
-      // its conversion, which can run AS3 that changes the Vector.
+      // As TypedVectorObject::AS3_push, a splice at the end: room made for
+      // them all, then each converted and written in its place, so that a
+      // conversion that throws leaves the default in its place and the
+      // rest's, and one that runs AS3 sees the room. The room is stored
+      // through the kind's own site, as the elements are.
       const cls = this.$traits.cls;
-      const convert = cls.$convert;
-      for (let k = 0; k < args.length; k++) {
-        const i: number = this.$a.length;
-        const x = convert(rt, cls, args[k]);
-        const a: Value[] = this.$a;
-        if (i > a.length || (i === a.length && this.$fixed)) {
-          throw rt.error("RangeError", 1125, i, a.length);
+      const a = this.$a;
+      const at: number = a.length;
+      if (a instanceof FloatVector) {
+        a.resizeSplice(at, 0, args.length);
+      } else {
+        for (let k = 0; k < args.length; k++) {
+          store(a, at + k, cls.$fill);
         }
+      }
 
-        if (a instanceof FloatVector) {
-          setFloatElement(rt, this, i, x);
-        } else {
-          store(a, i, x);
-        }
+      for (let k = 0; k < args.length; k++) {
+        writeElement(this, at + k, cls.$convert(rt, cls, args[k]), store);
       }
 
       return this.$a.length;
