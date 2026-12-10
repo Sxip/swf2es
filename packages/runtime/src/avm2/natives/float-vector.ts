@@ -82,7 +82,8 @@ export class FloatVector {
   /**
    * Room for `insert` elements in place of the `remove` at `start`, as
    * makeRoom in vector.ts makes it for numbers: not cleared, so that it
-   * keeps what the move leaves in it, and 0 past the old length.
+   * keeps what the move leaves in it. Past the old length, where avmshell
+   * leaves whatever its buffer held, 0.
    */
   resizeSplice(start: number, remove: number, insert: number): void {
     const at = Math.min(start, this.count);

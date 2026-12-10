@@ -176,9 +176,16 @@ for (const [kind, , , elementsOf, store] of VECTORS) {
         throw rt.error("RangeError", 1126);
       }
 
-      // Room made first, then each converted and written in its place.
+      // As avmshell's, a splice at 0: room made as splice makes it (see
+      // makeRoom), then each converted and written in its place.
       const cls = this.$traits.cls;
-      this.$a.unshift(...args.map(() => cls.$fill));
+      const a = this.$a;
+      if (a instanceof FloatVector) {
+        a.resizeSplice(0, 0, args.length);
+      } else {
+        makeRoom(a, 0, 0, args.length, cls.$fill, objects);
+      }
+
       for (let k = 0; k < args.length; k++) {
         writeElement(this, k, cls.$convert(rt, cls, args[k]), store);
       }
@@ -201,16 +208,17 @@ for (const [kind, , , elementsOf, store] of VECTORS) {
       args: Value,
       offset: Value,
     ) {
-      // As unshift: room made, then each item converted, as the Vector's
-      // type does, and written in its place. The room is not cleared, so a
-      // conversion that throws leaves in it what avmshell leaves.
+      // Room made (see makeRoom), then each item converted, as the
+      // Vector's type does, and written in its place. _splice clamps the
+      // insertion point already; clamped here too, the items go where the
+      // room is.
       const cls = this.$traits.cls;
-      const at = rt.toUint(insert);
+      const a = this.$a;
+      const at = Math.min(rt.toUint(insert), a.length);
       const count = rt.toUint(insertCount);
       const del = rt.toUint(deleteCount);
       const from = rt.toUint(offset);
       const items: Value[] = args?.$a ?? [];
-      const a = this.$a;
       if (a instanceof FloatVector) {
         a.resizeSplice(at, del, count);
       } else {
@@ -368,13 +376,15 @@ for (const [kind, convert, fill, elementsOf, store] of VECTORS) {
 
 /**
  * Room for `count` elements in place of the `remove` at `start`, made as
- * avmshell's splice makes it before it converts what goes there: the
- * elements after the room moved to follow it, and the room left holding
- * what the move leaves. Growing, the elements from `start` on move up, and
- * the room keeps the ones that were in it, as a move of numbers leaves
- * them, or the fill value where the move left them behind, as a move of
- * objects clears them; shrinking or level, it keeps the removed elements
- * it covers. Past the old length it holds the fill value.
+ * avmshell's splice and unshift make it before they convert what goes
+ * there: the elements after the room moved to follow it, and the room left
+ * holding what the move leaves, which a conversion that throws shows.
+ * Growing, the elements from `start` on move up, and the room keeps the
+ * ones that were in it, as a move of numbers leaves them, or the fill value
+ * where the move left them behind, as a move of objects clears them;
+ * shrinking or level, it keeps the removed elements it covers. Past the old
+ * length avmshell leaves whatever its buffer held, stale or uninitialized;
+ * there the room holds the fill value, 0 or null.
  */
 function makeRoom(
   a: Value[],
@@ -397,15 +407,25 @@ function makeRoom(
   }
 
   const length = a.length;
+  // At 0, as unshift makes room, Array.prototype.unshift: V8's is quicker there than splice.
   if (delta === 1) {
-    a.splice(start, 0, objects || start === length ? fill : a[start]);
+    const x = objects || start === length ? fill : a[start];
+    if (start === 0) {
+      a.unshift(x);
+    } else {
+      a.splice(start, 0, x);
+    }
   } else if (delta <= 1024) {
     const room = objects ? [] : a.slice(start, start + delta);
     while (room.length < delta) {
       room.push(fill);
     }
 
-    a.splice(start, 0, ...room);
+    if (start === 0) {
+      a.unshift(...room);
+    } else {
+      a.splice(start, 0, ...room);
+    }
   } else {
     // Moved by hand, not spread into a call's arguments.
     for (let k = 0; k < delta; k++) {

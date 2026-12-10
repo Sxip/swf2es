@@ -149,4 +149,17 @@ test("FloatVector.resizeSplice and Vector._spliceHelper handle large inserts saf
   assert.equal(objects.$a.length, 2003);
   assert.deepEqual(objects.$a.slice(0, 5), ["a", 0, null, null, null]);
   assert.deepEqual(objects.$a.slice(2000), ["b", "c", "d"]);
+
+  // unshift makes its room the same way, moved by hand past 1024 items.
+  const unshift =
+    vectorNatives["__AS3__.vec::Vector$int#http://adobe.com/AS3/2006/builtin::unshift"](rt);
+  const shifted = {
+    $a: Array.from({ length: 3000 }, (_, i) => i + 1),
+    $traits: { cls: { $fill: 0, $convert: convert } },
+  };
+  assert.throws(() => unshift.call(shifted as unknown as avm2.AsObject, ...throwing.$a));
+  assert.equal(shifted.$a.length, 5000);
+  assert.deepEqual(shifted.$a.slice(0, 3), [0, 2, 3]);
+  assert.deepEqual(shifted.$a.slice(2000, 2003), [1, 2, 3]);
+  assert.equal(shifted.$a[4999], 3000);
 });
