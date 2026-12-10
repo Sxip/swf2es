@@ -147,6 +147,23 @@ function byName(target: Pinned): boolean {
   return isIP(target.address) === 0;
 }
 
+/**
+ * Whether a name the proxy resolves names one machine however often it is resolved: an onion
+ * service's is its key, and an I2P destination's its own, which no one rebinds. Any other the
+ * proxy may answer differently for each connection, a policy file's and the request's.
+ */
+function unrebindable(name: string): boolean {
+  return /\.(onion|i2p)$/.test(name);
+}
+
+/** Why a SWF does not reach `name`, which the proxy resolves anew for each connection. */
+function proxyNameRefusal(shown: string, name: string): string {
+  return (
+    `${shown} is the proxy's to resolve, anew for each connection, so no policy file vouches ` +
+    `for it; only --ignore-policy-files=${name} reaches it`
+  );
+}
+
 export class Network {
   private readonly limits: Limits;
   private readonly resolveHost: (host: string) => Promise<string[]>;
@@ -344,15 +361,14 @@ export class Network {
     }
 
     // As for a request (fetchFor): a socket policy fetched by a name the proxy resolves grants
-    // only the SWF's own host, which a policy and the socket would reach by the same name.
+    // only the SWF's own host, and only where the name cannot be rebound between them.
     if (
       byName(target) &&
-      (origin.requester.host === null || target.address !== plainName(origin.requester.host))
+      (!unrebindable(target.address) ||
+        origin.requester.host === null ||
+        target.address !== plainName(origin.requester.host))
     ) {
-      throw new Refused(
-        `${host} is the proxy's to resolve, and no socket policy grants a SWF from elsewhere ` +
-          `a host it cannot place; --ignore-policy-files=${target.address} does`,
-      );
+      throw new Refused(proxyNameRefusal(host, target.address));
     }
 
     const policy = (at: number, timeout: number) =>
@@ -649,11 +665,13 @@ export class Network {
       checkPort(url);
       const target = await this.pin(url.hostname, signal);
       const same = origin === url.origin;
-      // A name the proxy resolves is the SWF's own host's place where it is that host.
+      // A name the proxy resolves is the SWF's own host's place where it is that host, and
+      // the name cannot be bound elsewhere between one connection and the next.
       const ownName =
         byName(target) &&
+        unrebindable(target.address) &&
         requester.host !== null &&
-        plainName(url.hostname) === plainName(requester.host);
+        target.address === plainName(requester.host);
       const morePrivate = target.rank > rank && !ownName;
       const custom = headers.map(([n]) => n).filter((n) => n.toLowerCase() !== "content-type");
       const needsAccess = !application && (morePrivate || (!same && request.purpose === "data"));
@@ -662,14 +680,10 @@ export class Network {
       if (needsPolicy && policyIgnored(this.ignorePolicy, url.hostname, target.place)) {
         ignored = true;
       } else if (needsPolicy && morePrivate && byName(target)) {
-        // The proxy resolves the policy file and the request apart: a name that answers one
-        // way for the first and another for the second would reach what the policy never
-        // spoke for. Only the user's naming it reaches it.
-        throw new Refused(
-          `${url.host} is the proxy's to resolve, and no policy file grants a SWF from ` +
-            "elsewhere a host it cannot place; " +
-            `--ignore-policy-files=${plainName(url.hostname)} does`,
-        );
+        // The proxy resolves the policy file and the request apart, and the SWF's own host's
+        // keep-alive and the next connection apart: a name that answers one way, then another,
+        // would reach what neither the policy nor the SWF's origin spoke for.
+        throw new Refused(proxyNameRefusal(url.host, target.address));
       } else if (needsPolicy) {
         const policies = await abortable(this.policiesFor(session, url, target.address), signal);
         if (needsAccess && !allowsAccess(policies, requester, url)) {

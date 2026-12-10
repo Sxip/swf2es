@@ -1082,12 +1082,15 @@ whether it is on this machine or your network, which a SWF from the
 internet may not reach without a policy file there, and then asks the
 proxy for the address it judged. A host this machine cannot resolve, such
 as a `.onion` or a host on the network behind the proxy, is sent to the
-proxy by name instead. A SWF from such a host counts as one from the
-internet, and reads its own host as usual. Any other SWF reaches such a
-host only if you name it, `--ignore-policy-files=host.onion`: a policy
-file there does not count, because the proxy looks the name up again for
-each connection and could answer differently for the policy file and the
-request. A proxy that fails or refuses is a
+proxy by name instead. The proxy looks the name up again for each
+connection, and whoever controls the name can point it at a machine
+inside the proxy's network between one connection and the next. So a
+policy file there does not count, and a SWF reaches such a host, even
+its own, only if you name it: `--ignore-policy-files=intranet.example`.
+A `.onion` or `.i2p` name cannot be pointed elsewhere, so a SWF from one
+reads its own host without the switch; any other host still needs it.
+A SWF from such a host otherwise counts as one from the internet. A
+proxy that fails or refuses is a
 failed load or socket to the SWF, and a line on stderr saying why. An HTTP
 proxy that allows `CONNECT` only to port 443, as Squid does by default,
 refuses plain http and sockets on other ports.

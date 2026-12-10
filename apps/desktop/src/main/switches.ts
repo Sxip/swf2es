@@ -97,7 +97,8 @@ if (unverified) {
 }
 
 const unverifiedHost = (host: string) =>
-  !!unverified && (unverified.all || unverified.hosts.includes(host.toLowerCase()));
+  !!unverified &&
+  (unverified.all || unverified.hosts.includes(host.toLowerCase().replace(/\.$/, "")));
 
 /**
  * --ignore-policy-files[=host,...]: hosts whose cross-domain policy files

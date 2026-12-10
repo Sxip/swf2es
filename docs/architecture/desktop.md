@@ -478,18 +478,23 @@ for each connection apart. Nothing here placed it, so:
 
 - As a SWF's origin it stands for the internet (rank public), its
   redirects within the host the user opened followed, one to another
-  such name refused as more private. So it reaches this machine, a
-  private network or another name the proxy resolves only as a SWF from
-  the internet would.
+  such name refused as more private. So an address on this machine or a
+  private network, or a name this machine places there, needs its
+  policy file, as for a SWF from the internet.
 - As a target it is a private network's, a name under `localhost` this
-  machine's. It is reached unasked by an AIR application, and by a SWF
-  from that very host, by name, as its own origin (another port's data,
-  as for any host, needs its policy file). Any other SWF, a local one
-  included, reaches it only where `--ignore-policy-files` names it; the
-  switch alone, which covers public addresses, does not. No policy file
-  grants it, URL or socket: the proxy resolves the policy file and the
-  request apart, so a name that answers the internet for the one and an
-  inside host for the other would reach what no policy spoke for.
+  machine's, and the proxy may bind it to another machine for each
+  connection: whoever answers for the name at the proxy's resolver can
+  serve a policy file, or the SWF itself, from their own server, then
+  point the name at an inside host for the next connection, once a
+  keep-alive has gone. So no policy file grants it, URL or socket, and
+  not even its own SWF reaches it by being from there: a SWF reaches it
+  only where `--ignore-policy-files` names it (written in any case, with
+  or without its root's dot; the switch alone, which covers public
+  addresses, does not), and an AIR application unasked. The one
+  exception is a name no one can rebind, an onion service's (`.onion`,
+  its key) or an I2P destination's (`.i2p`): the SWF from that very host
+  reaches it by name as its own origin (another port's data, as for any
+  host, needing its policy file there).
 
 A name this machine resolves goes by its address as before. Where no
 rule judges an address, a local
