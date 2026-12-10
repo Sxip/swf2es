@@ -70,8 +70,29 @@
   times out a while after its last output. adl is not in CI (it runs the Windows AIR
   runtime under Wine), so what the player's tests compare against is drawn
   once and committed (`tests/player/references`, `node tests/player/run.ts
-  --update`); CI needs only Chrome. The oracles take adl and amxmlc from
-  `ADL` and `AMXMLC`, else from swf2es/flash-containers (`adl-container`
+  --update`); CI needs only Chrome, and that Chrome is pinned: the
+  Chrome for Testing build that the root's exact `playwright-core`
+  devDependency names (on Linux arm64, Playwright's own Chromium build),
+  with every codec branded Chrome has, which `pnpm exec playwright-core
+  install --no-shell chromium` puts in Playwright's browser cache
+  (`~/.cache/ms-playwright` on Linux, `~/Library/Caches/ms-playwright` on
+  macOS, `%LOCALAPPDATA%\ms-playwright` on Windows;
+  `PLAYWRIGHT_BROWSERS_PATH` moves it). It is the full build, not the
+  headless shell, as the tests run `--headless=new` and the bench's
+  `--gpu` path. `tests/player/chrome.ts` finds it by Playwright's
+  `chromium.executablePath()` and launches it through its own
+  DevTools-protocol driver, not Playwright's, printing its version once a
+  run. A Chrome update, or SwiftShader's in it, moves what the cases draw,
+  so it comes only with a bump of playwright-core, the references and
+  draw counts checked again. Another Chromium draws other pixels (one
+  that adds noise to canvases against fingerprinting failed over a
+  hundred cases), and so may Chrome of another version: none on the PATH
+  stands in for a missing build, `CHROME` is best left unset, and a
+  browser it names is warned about unless it is Google Chrome of the
+  pinned version. CI caches the build by playwright-core's version.
+  Firefox and WebKit install the same way (`pnpm exec playwright-core
+  install firefox webkit`), for a later runner across engines. The
+  oracles take adl and amxmlc from `ADL` and `AMXMLC`, else from swf2es/flash-containers (`adl-container`
   and `amxmlc-container` on PATH, or in the `bin/` of the clone
   `FLASH_CONTAINERS` names; on Linux only), else from an AIR SDK on PATH
   (`oracle/air-tools.ts`), and say which adl as they start. A container's
