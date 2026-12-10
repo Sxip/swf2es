@@ -254,3 +254,76 @@ test("CSMTextSettings reads its flags and its little-endian floats", () => {
   assert.equal(readCsmTextSettings(bytes, tag).useFlashType, false);
   assert.equal(readCsmTextSettings(bytes, tag).gridFit, 1);
 });
+
+test("DefineFont3 shares duplicate glyph offsets and rejects truncated or out-of-range tables", () => {
+  // Four glyphs with offsets [10, 12, 12, 12]: distinct offsets parsed once and shared.
+  const emptyShape = new Uint8Array([0x00, 0x00]);
+  const lineShape = new BitWriter()
+    .ub(1, 4)
+    .ub(0, 4)
+    .ub(0, 1)
+    .ub(0, 1)
+    .ub(0, 1)
+    .ub(0, 1)
+    .ub(1, 1)
+    .ub(0, 1)
+    .ub(1, 1)
+    .ub(1, 1)
+    .ub(1, 1)
+    .ub(2, 4)
+    .ub(0, 1)
+    .ub(0, 1)
+    .sb(5, 4)
+    .ub(0, 6)
+    .done();
+  const shared = new BitWriter()
+    .u16(1)
+    .u8(0x04)
+    .u8(0)
+    .u8(1)
+    .raw(new Uint8Array([0x41]))
+    .u16(4)
+    .u16(10)
+    .u16(10 + emptyShape.length)
+    .u16(10 + emptyShape.length)
+    .u16(10 + emptyShape.length)
+    .u16(10 + emptyShape.length + lineShape.length)
+    .raw(emptyShape)
+    .raw(lineShape)
+    .u16(65)
+    .u16(66)
+    .u16(67)
+    .u16(68)
+    .done();
+  const font = readFont(shared, {
+    code: tags.DefineFont3,
+    offset: 0,
+    length: shared.length,
+    long: true,
+  });
+  assert.equal(font.glyphs.length, 4);
+  assert.equal(font.glyphs[0].records.length, 0);
+  assert.ok(font.glyphs[1].records.length > 0);
+  assert.strictEqual(font.glyphs[1].records, font.glyphs[2].records);
+  assert.strictEqual(font.glyphs[1].records, font.glyphs[3].records);
+
+  // Truncated offset table claiming 65,535 glyphs on a tiny tag returns no glyphs.
+  const truncated = new BitWriter().u16(2).u8(0).u8(0).u8(0).u16(65535).done();
+  const empty = readFont(truncated, {
+    code: tags.DefineFont3,
+    offset: 0,
+    length: truncated.length,
+    long: true,
+  });
+  assert.equal(empty.glyphs.length, 0);
+
+  // Out-of-range glyph offset returns no glyphs.
+  const oob = new BitWriter().u16(3).u8(0).u8(0).u8(0).u16(1).u16(999).u16(4).done();
+  const bad = readFont(oob, {
+    code: tags.DefineFont3,
+    offset: 0,
+    length: oob.length,
+    long: true,
+  });
+  assert.equal(bad.glyphs.length, 0);
+});
