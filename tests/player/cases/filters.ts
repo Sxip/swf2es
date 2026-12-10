@@ -848,6 +848,17 @@ export const filterCases: PlayerCase[] = [
     maxOutliers: 0,
   },
   {
+    // As alpha-mask-arithmetic on a colour's three channels, each of them masked so
+    // (scripts/AlphaMaskColor.as).
+    name: "alpha-mask-color",
+    swf: (abc) => bare(abc, 1, "AlphaMaskColor", 512, 20),
+    script: "AlphaMaskColor",
+    frames: 1,
+    capture: [1],
+    tolerance: 0,
+    maxOutliers: 0,
+  },
+  {
     // A script's masks on filtered objects, by shape and by alpha, which adl applies before the
     // filters, and the kept output following a mask moved, redrawn and taken off
     // (scripts/FilterMasks.as).
