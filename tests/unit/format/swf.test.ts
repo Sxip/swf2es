@@ -679,6 +679,37 @@ const scannedShapes = [
     ],
     newStyles: true,
   }),
+  // 300 line styles, which DefineShape2 counts in an extended count, and a bitmap after them.
+  w.shape({
+    id: 14,
+    bounds: [0, 400, 0, 400],
+    fills: [0xff0000],
+    lines: Array.from({ length: 300 }, (_, i) => ({ width: 20, color: i })),
+    paths: [
+      { fill1: 1, line: 300, commands: [{ move: [0, 0] }, { line: [400, 0] }, { line: [0, 0] }] },
+      {
+        fill1: 1,
+        styles: { fills: [{ bitmap: 21, type: 0x41 }], lines: [] },
+        commands: [{ move: [10, 10] }, { line: [50, 10] }, { line: [10, 10] }],
+      },
+    ],
+    version: 2,
+  }),
+  // A gradient of ten stops, more than three bits count, and a bitmap after it.
+  w.shape({
+    id: 15,
+    bounds: [0, 400, 0, 400],
+    fills: [
+      {
+        type: 0x10,
+        stops: Array.from({ length: 10 }, (_, i): [number, number] => [i * 28, 0xff000000 | i]),
+      },
+      { bitmap: 22, type: 0x40 },
+    ],
+    lines: [],
+    paths: [{ fill1: 2, commands: [{ move: [0, 0] }, { line: [400, 0] }, { line: [0, 0] }] }],
+    version: 3,
+  }),
   w.shape({
     id: 13,
     bounds: [0, 400, 0, 400],
@@ -689,7 +720,7 @@ const scannedShapes = [
   }),
 ];
 
-/** The bitmap ids `scanShape` should give for what `readShape` read: distinct, in order of first use. */
+/** The bitmap ids `scanShape` should give for what `readShape` read: distinct, in first use's order. */
 function expectedBitmaps(full: ReturnType<typeof readShape>): number[] {
   const ids: number[] = [];
   const add = (fill: { type: string; bitmap?: number } | null) => {
@@ -780,4 +811,38 @@ test("scanShape matches readShape on mutated and truncated shape bodies", () => 
     assert.deepEqual(scanned.edgeBounds, full.edgeBounds, message);
     assert.deepEqual(scanned.bitmaps, expectedBitmaps(full), message);
   }
+});
+
+test("scanShape stays linear on a shape naming tens of thousands of bitmaps", () => {
+  // A DefineShape3 of 65,535 bitmap fills, as a hostile SWF may write, its
+  // ids distinct but for the last 5,535, which name the first ones again.
+  const n = 65535;
+  const body = new Uint8Array(2 + 1 + 3 + n * 4 + 3);
+  body.set([1, 0, 0, 0xff, n & 0xff, n >> 8]);
+  for (let i = 0; i < n; i++) {
+    const id = i % 60000;
+    body.set([0x40, id & 0xff, id >> 8, 0], 6 + i * 4);
+  }
+
+  const time = (f: () => void) => {
+    let least = Number.POSITIVE_INFINITY;
+    for (let k = 0; k < 3; k++) {
+      const start = performance.now();
+      f();
+      least = Math.min(least, performance.now() - start);
+    }
+
+    return least;
+  };
+
+  const scanned = scanShape(body, tags.DefineShape3, 0, body.length);
+  assert.deepEqual(
+    scanned.bitmaps,
+    Array.from({ length: 60000 }, (_, i) => i),
+  );
+
+  // Linear, it takes about as long as readShape; quadratic, hundreds of times as long.
+  const scan = time(() => scanShape(body, tags.DefineShape3, 0, body.length));
+  const read = time(() => readShape(body, tags.DefineShape3, 0, body.length));
+  assert.ok(scan < read * 10 + 50, `scanShape ${scan} ms against readShape's ${read} ms`);
 });
