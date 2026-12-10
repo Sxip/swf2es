@@ -129,9 +129,10 @@ controls") and its Cross Domain Policy File Specification (2.0):
 - A **local-with-networking** SWF has no domain: it loads content from
   anywhere, sends anywhere, and reads data only where a policy file
   grants every domain (`domain="*"`), as the Developer's Guide says.
-- **Policy files** (`@swf2es/player-hosts/policy`, shared with node's hosts) are read as the specification
-  defines them. The master policy file is `/crossdomain.xml`; others,
-  named with `Security.loadPolicyFile`, count only as the master's
+- **Policy files** (`@swf2es/player-hosts/policy`, shared with node's
+  hosts) are read as the specification defines them. The master policy
+  file is `/crossdomain.xml`; others, named with
+  `Security.loadPolicyFile`, count only as the master's
   meta-policy permits (site-control, or the
   `X-Permitted-Cross-Domain-Policies` header, the stricter of the two
   winning), and Flash Player 10's default is master-only: a site without

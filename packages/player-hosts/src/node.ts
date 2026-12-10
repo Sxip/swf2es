@@ -32,7 +32,9 @@ export { type TlsTransport, tlsSocket, validCertificate } from "./tls.js";
 const SOCKET_ERROR = "Error #2031: Socket Error.";
 
 export interface NodeSocketOptions extends NodeNetworkOptions {
-  /** The judge to ask, shared with the SWF's fetch host; one of its own, from the rest, by default. */
+  /**
+   * The judge to ask, shared with the SWF's fetch host; one of its own, from the rest, by default.
+   */
   network?: NodeNetwork;
 }
 

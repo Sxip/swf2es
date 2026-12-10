@@ -54,7 +54,9 @@ export interface NodePlayOptions
   sandboxType?: NodeSandboxType;
   /** Its flashvars, loaderInfo.parameters: names and values, or a query string. */
   parameters?: Readonly<Record<string, string>> | string;
-  /** Where its relative URLs resolve, as a page's `base` parameter: against its own URL by default. */
+  /**
+   * Where its relative URLs resolve, as a page's `base` parameter: against its own URL by default.
+   */
   base?: string;
   /**
    * Frames a second: the SWF's own by default, as its scripts set it; a
@@ -75,7 +77,10 @@ export interface NodePlayOptions
    * it: one whose server never answers holds it until stop().
    */
   manual?: boolean;
-  /** Where trace() writes a line: stdout by default, null for nowhere (the "trace" event still comes). */
+  /**
+   * Where trace() writes a line: stdout by default, null for nowhere (the "trace" event still
+   * comes).
+   */
   trace?: ((line: string) => void) | null;
   /**
    * Each error no script caught: on stderr by default, null for nowhere
@@ -95,7 +100,10 @@ export interface NodePlayOptions
   drawer?: Drawer | null;
   /** The fetch of what the SWF loads: nodeFetchHost, judged as Flash judged it, by default. */
   fetch?: FetchHost;
-  /** Its sockets: nodeSocketHost, each as its server's socket policy allows, by default; null for none. */
+  /**
+   * Its sockets: nodeSocketHost, each as its server's socket policy allows, by default; null for
+   * none.
+   */
   socket?: SocketHost | null;
   /** Whether flash.system.Worker runs on worker threads: true by default. */
   workers?: boolean;
@@ -116,7 +124,10 @@ interface NodePlayEvents {
   exit: [code: number];
 }
 
-/** How often, at least, a real-time player is advanced: a display's rate, which Player.advance paces by. */
+/**
+ * How often, at least, a real-time player is advanced: a display's rate, which Player.advance paces
+ * by.
+ */
 const DISPLAY_RATE = 60;
 const MAX_REDIRECTS = 10;
 /** The bytes of "WorkerDomain", which a SWF that starts workers names. */
@@ -178,7 +189,9 @@ function memoryStorage(): SharedObjectStorage {
   };
 }
 
-/** A local file as the player takes one, from the real path it was judged at: its bytes, status 0. */
+/**
+ * A local file as the player takes one, from the real path it was judged at: its bytes, status 0.
+ */
 async function readLocal(path: string, signal: AbortSignal): Promise<FetchResult> {
   try {
     return { bytes: await readFile(path, { signal }), status: 0, headers: [], local: true };
@@ -266,7 +279,9 @@ export function nodeFetchHost(network: NodeNetwork): FetchHost {
  * script caught, and "exit" once it ends.
  */
 export class NodePlayer extends EventEmitter<NodePlayEvents> {
-  /** Resolves once the SWF has loaded and its first frame has played, or rejects where it could not. */
+  /**
+   * Resolves once the SWF has loaded and its first frame has played, or rejects where it could not.
+   */
   readonly ready: Promise<void>;
   /**
    * Resolves with the exit code once it ends: fscommand("quit")'s 0,
@@ -283,7 +298,9 @@ export class NodePlayer extends EventEmitter<NodePlayEvents> {
   /** Frames played. */
   frames = 0;
   private ended = false;
-  /** The code it ends with once the script that asked returns: fscommand("quit")'s or System.exit's. */
+  /**
+   * The code it ends with once the script that asked returns: fscommand("quit")'s or System.exit's.
+   */
   private quitting: number | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private last = 0;
@@ -369,7 +386,9 @@ export class NodePlayer extends EventEmitter<NodePlayEvents> {
     this.finish(code);
   }
 
-  /** End once the script that asked has returned, as the standalone player closed: no frame after. */
+  /**
+   * End once the script that asked has returned, as the standalone player closed: no frame after.
+   */
   private quit(code: number): void {
     if (this.quitting === null && !this.ended) {
       this.quitting = code;
