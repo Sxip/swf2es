@@ -31,7 +31,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 // The built package, as the tests use it: node runs its .js, not its sources.
 import { backgroundColor, isAs3, readSwf, tags } from "../packages/format/dist/index.js";
-import { type AirToolName, airTool, describeAdl } from "./air-tools.ts";
+import { type AirToolName, describeAdl, readyAirTool } from "./air-tools.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = resolve(here, "out/flash");
@@ -109,7 +109,7 @@ const QUALITIES = ["low", "medium", "high", "best"];
 let told = false;
 
 function tool(name: AirToolName): string {
-  const found = airTool(name);
+  const found = readyAirTool(name);
   if (name === "adl" && !told) {
     told = true;
     console.error(`flash oracle: ${describeAdl(found)}`);
@@ -315,6 +315,7 @@ async function runRoot(job: FlashJob, timeout: number, timed: boolean): Promise<
       stdio: ["ignore", "pipe", "pipe"],
     });
     let traces = "";
+    let ended = "";
     adl.stdout?.resume();
     const running = adl;
     await new Promise<void>((done) => {
@@ -325,13 +326,24 @@ async function runRoot(job: FlashJob, timeout: number, timed: boolean): Promise<
         clearTimeout(timer);
         timer = setTimeout(done, timeout);
       });
-      running.once("exit", () => {
+      running.once("exit", (code, signal) => {
+        ended = `adl exited with ${signal ? `signal ${signal}` : `status ${code}`}`;
+        clearTimeout(timer);
+        afterOutput(running, done);
+      });
+      running.once("error", (e) => {
+        ended = `adl did not run: ${e.message}`;
         clearTimeout(timer);
         done();
       });
     });
     splitOutput(traces, [result]);
     result.incomplete = !traces.includes(`${MARK}end 0`);
+    // One that never reached the helper failed to start, as a container's wrapper does: why.
+    if (result.incomplete && ended && !traces.includes(MARK)) {
+      const said = traces.trim().slice(-2000);
+      result.errors.push(said ? `${ended}: ${said}` : ended);
+    }
     // AIR prints what stopped it, before the helper's mark where the ABCs
     // did not verify: its error, as the job's.
     if (result.incomplete) {
@@ -403,10 +415,28 @@ async function runAdl(jobs: FlashJob[], timeout: number, timed: boolean): Promis
       traces += d;
     });
 
+    // adl that ends or cannot start before it connects says why on stderr.
+    const starting = adl;
     const connection = await new Promise<Socket>((ok, fail) => {
-      const timer = setTimeout(() => fail(new Error("adl did not connect")), timeout);
+      const failed = (why: string) => {
+        clearTimeout(timer);
+        const said = traces.trim().slice(-2000);
+        fail(new Error(said ? `${why}:\n${said}` : why));
+      };
+      const timer = setTimeout(() => failed("adl did not connect"), timeout);
+      const exited = (code: number | null, signal: string | null) =>
+        afterOutput(starting, () =>
+          failed(
+            `adl exited with ${signal ? `signal ${signal}` : `status ${code}`} before it connected`,
+          ),
+        );
+      const error = (e: Error) => failed(`adl did not run: ${e.message}`);
+      starting.once("exit", exited);
+      starting.once("error", error);
       server.once("connection", (s) => {
         clearTimeout(timer);
+        starting.off("exit", exited);
+        starting.off("error", error);
         ok(s);
       });
     });
@@ -487,6 +517,21 @@ async function runAdl(jobs: FlashJob[], timeout: number, timed: boolean): Promis
   }
 
   return results;
+}
+
+/** Call `then` once `child`'s stderr has ended, which may come after its exit, or after half a second. */
+function afterOutput(child: ChildProcess, then: () => void): void {
+  const stderr = child.stderr;
+  if (!stderr || stderr.readableEnded) {
+    then();
+    return;
+  }
+
+  const timer = setTimeout(then, 500);
+  stderr.once("end", () => {
+    clearTimeout(timer);
+    then();
+  });
 }
 
 /** The first line of an error AIR prints as it stops a SWF, as "VerifyError: Error #1053: ...". */

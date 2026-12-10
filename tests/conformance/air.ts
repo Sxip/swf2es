@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { airTool } from "../../oracle/air-tools.ts";
+import { readyAirTool } from "../../oracle/air-tools.ts";
 import { runFlash } from "../../oracle/flash.ts";
 import { readDoAbc, readSwf, tags } from "../../packages/format/dist/index.js";
 import { runPlayer } from "../player/chrome.ts";
@@ -16,7 +16,7 @@ const fixture = `${here}../player/fixtures/AirFloat.abc`;
 const reference = `${here}../player/references/air-float/trace.txt`;
 mkdirSync(out, { recursive: true });
 const compiled = spawnSync(
-  airTool("amxmlc").command,
+  readyAirTool("amxmlc").command,
   [
     "-compiler.float=true",
     "-strict=false",

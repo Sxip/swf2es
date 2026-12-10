@@ -145,7 +145,7 @@ checkerboard of its own pixels survives, and at 1 nothing changes.
 prefix at 192 DPI, which a container's is not: run it with `ADL` naming a
 desktop's adl. `composition-oracle.ts`, `viewport-oracle.ts` and
 `stage-layout-oracle.ts` capture adl's window from the host's X display, and
-so take the host's adl, never a container's. The reference runner is separate
+so take the host's adl, and refuse a container that `ADL` names. The reference runner is separate
 from `oracle/flash.ts`: that harness uses CPU display-list capture, which
 does not capture Stage3D.
 

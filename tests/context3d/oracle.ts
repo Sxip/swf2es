@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { airTool, describeAdl } from "../../oracle/air-tools.ts";
+import { describeAdl, readyAirTool } from "../../oracle/air-tools.ts";
 import { fixtureSource } from "./fixtures.ts";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
-const adl = airTool("adl");
+const adl = readyAirTool("adl");
 console.error(`context3d oracle: ${describeAdl(adl)}`);
 // On the CPU some probes differ from the references, which a GPU drew.
 if (adl.container && !process.env.FLASH_CONTAINERS_GPU) {
@@ -117,7 +117,7 @@ writeFileSync(
 }`,
 );
 const compiled = spawnSync(
-  airTool("amxmlc").command,
+  readyAirTool("amxmlc").command,
   [
     "-compiler.float=false",
     "-omit-trace-statements=false",
@@ -132,7 +132,7 @@ const compiled = spawnSync(
   ],
   { encoding: "utf8", timeout: 60_000 },
 );
-assert.equal(compiled.status, 0, compiled.stdout + compiled.stderr);
+assert.equal(compiled.status, 0, compiled.error?.message ?? compiled.stdout + compiled.stderr);
 writeFileSync(
   `${out}app.xml`,
   `<application xmlns="http://ns.adobe.com/air/application/51.3">
@@ -159,7 +159,7 @@ const run = spawnSync(adl.command, ["app.xml", "."], {
       : 30_000,
 });
 writeFileSync(`${out}trace.log`, run.stdout + run.stderr);
-assert.equal(run.status, 0, run.stdout + run.stderr);
+assert.equal(run.status, 0, run.error?.message ?? run.stdout + run.stderr);
 const lines = (run.stdout + run.stderr)
   .replaceAll("\r", "")
   .split("\n")

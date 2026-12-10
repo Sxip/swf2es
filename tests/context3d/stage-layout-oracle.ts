@@ -4,12 +4,12 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { airTool, describeAdl } from "../../oracle/air-tools.ts";
+import { describeAdl, readyAirTool } from "../../oracle/air-tools.ts";
 import { decodePng } from "../player/image.ts";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
-// It captures adl's window from the host's X display: never a container's.
-const adl = airTool("adl", { hostDisplay: true });
+// It captures adl's window from the host's X display: a container's is refused.
+const adl = readyAirTool("adl", { hostDisplay: true });
 console.error(`context3d stage-layout-oracle: ${describeAdl(adl)}`);
 const out = `${here}out/stage-layout-oracle/`;
 mkdirSync(out, { recursive: true });
@@ -72,7 +72,7 @@ async function reference(name: string, driver: string, capture: boolean) {
 }`,
   );
   const compiled = spawnSync(
-    airTool("amxmlc").command,
+    readyAirTool("amxmlc").command,
     [
       "-compiler.float=false",
       "-omit-trace-statements=false",
@@ -84,7 +84,7 @@ async function reference(name: string, driver: string, capture: boolean) {
     ],
     { encoding: "utf8", timeout: 60000 },
   );
-  assert.equal(compiled.status, 0, compiled.stdout + compiled.stderr);
+  assert.equal(compiled.status, 0, compiled.error?.message ?? compiled.stdout + compiled.stderr);
   writeFileSync(
     `${directory}app.xml`,
     `<application xmlns="http://ns.adobe.com/air/application/51.3">
