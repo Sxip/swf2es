@@ -54,6 +54,7 @@ export type {
   FileStat,
   FileSystemHost,
   FullScreenHost,
+  MemoryUsage,
   MicrophoneCapture,
   MicrophoneEvents,
   MicrophoneMode,
@@ -79,7 +80,7 @@ export type {
   WorkerHost,
   WorkerThread,
 } from "./hosts.js";
-export { AMF3_KEY, browserClipboard, globalWebSocketHost } from "./hosts.js";
+export { AMF3_KEY, browserClipboard, browserMemory, globalWebSocketHost } from "./hosts.js";
 export { bindActivation } from "./input/activation.js";
 export type { MenuItem } from "./input/context-menu.js";
 export type { FocusHighlight } from "./input/focus-highlight.js";
