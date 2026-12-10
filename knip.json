@@ -8,8 +8,7 @@
   },
   "workspaces": {
     ".": {
-      "entry": ["tools/**/*.ts", "tests/parity/run.ts"],
-      "ignoreDependencies": ["playwright-core"]
+      "entry": ["tools/**/*.ts", "tests/parity/run.ts"]
     },
     "apps/desktop": {
       "entry": ["src/renderer/index.ts", "src/renderer/open-url.ts"],
