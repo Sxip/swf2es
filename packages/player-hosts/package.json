@@ -40,6 +40,10 @@
       "types": "./dist/node.d.ts",
       "default": "./dist/node.js"
     },
+    "./policy": {
+      "types": "./dist/policy.d.ts",
+      "default": "./dist/policy.js"
+    },
     "./workers": {
       "types": "./dist/workers.d.ts",
       "default": "./dist/workers.js"

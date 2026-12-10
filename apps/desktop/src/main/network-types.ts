@@ -1,10 +1,11 @@
 // What network.ts's requests are and what bounds them: the request and
 // response a SWF's fetch carries, the movie they are judged for, the
 // limits, and the state one movie's requests share.
+
+import type { Requester, SocketPolicy, UrlPolicy } from "@swf2es/player-hosts/policy";
 import type { AddressClass } from "./addresses.ts";
 import type { PoolLimits } from "./http-pool.ts";
 import type { HostList } from "./network-rules.ts";
-import type { Requester, SocketPolicy, UrlPolicy } from "./policy.ts";
 import type { ProxyConfig } from "./proxy.ts";
 
 export type Purpose = "movie" | "content" | "data" | "send";
