@@ -6,7 +6,7 @@ import {
   filterDefaults,
   paddingCap,
 } from "../../../../packages/player/dist/display/filters.js";
-import { planFilters } from "../../../../packages/player/dist/scene/filters.js";
+import { needsBitmapEdges, planFilters } from "../../../../packages/player/dist/scene/filters.js";
 import { BLUR, COLOR_MATRIX, CONVOLUTION, GLOW } from "../../../../packages/render/dist/index.js";
 
 test("filters pad by their reach at the units a stage pixel, each inset by those after it", () => {
@@ -93,15 +93,34 @@ test("a colour matrix maps the object grown by the filters before it, as far in 
   assert.deepEqual(box([convolution, matrix]), [2, 1, 1, 1, 1]);
   // A Shape's bitmap has a pixel more right and down, which a matrix alone pads for: what
   // bitmapEdges gives one at whole pixels, past the solid layer's rectangle and the other one's.
-  const shape = 1 | (1 << 2) | (1 << 4) | (1 << 6);
+  const shape = { solid: [1, 1], edge: [1, 1], whole: [0, 0] };
   assert.deepEqual(box([matrix], 1, { edges: shape }), [1, 1, 1, 0, 0]);
   assert.deepEqual(box([blur, matrix], 1, { edges: shape }), [10, 1, 1, 0, 0]);
   assert.deepEqual(box([matrix], 2, { edges: shape }), [2, 2, 2, 0, 0]);
   // One at (0.5, 0.5) in a container: past the solid layer's width rounded up, as far as the pixel
   // its right edge lies on, which the other layer's rectangle reaches already.
-  const half = 1 | (1 << 2);
+  const half = { solid: [1, 1], edge: [0, 0], whole: [0, 0] };
   assert.deepEqual(box([matrix], 1, { edges: half }), [1, 1, 1, 0, 0]);
   assert.deepEqual(box([shadow, matrix], 1, { edges: half }), [7, 6, 6, 2, 2]);
+  // On a target of several pixels a stage pixel, where the other rectangle ends within one.
+  const quarter = { solid: [0, 0], edge: [0.5, 0.25], whole: [0, 0] };
+  assert.deepEqual(box([shadow, matrix], 1, { edges: quarter }), [7, 6, 6, 1.5, 1.75]);
+});
+
+test("only filters that fill or read a clear pixel past the object need adl's bitmap's edges", () => {
+  const matrix = (offset: number) => {
+    const m = { ...filterDefaults("colorMatrix") };
+    m.matrix = [...m.matrix];
+    m.matrix[19] = offset;
+    return m;
+  };
+  // A tint or greyscale leaves a clear pixel clear; an alpha offset turns it opaque.
+  assert.equal(needsBitmapEdges([matrix(0)]), false);
+  assert.equal(needsBitmapEdges([matrix(-20)]), false);
+  assert.equal(needsBitmapEdges([matrix(128)]), true);
+  assert.equal(needsBitmapEdges([filterDefaults("blur"), matrix(0)]), false);
+  assert.equal(needsBitmapEdges([filterDefaults("convolution")]), true);
+  assert.equal(needsBitmapEdges([filterDefaults("shader")]), true);
 });
 
 test("a plan says whether a draw's would box its filters otherwise than the stage's", () => {

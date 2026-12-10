@@ -668,6 +668,22 @@ export const filterCases: PlayerCase[] = [
     maxOutliers: 180,
   },
   {
+    // As "filter-chain-edges" on turned and scaled Shapes, whose bitmap in adl has a pixel more
+    // right and down only where a Shape's edge lands far enough into a pixel
+    // (scripts/FilterEdgesTurned.as). Within 14 a channel but at 606 channels, up to 127, where
+    // an alpha offset or a bias magnifies a trace of coverage: along the turned squares' edges,
+    // where adl's anti-aliasing leaves a pixel clear that swf2es covers a little, and on the stage,
+    // where swf2es filters a half-covered pixel's samples, as many of them as the edges cross,
+    // which adl filters once covered. A column or row past adl's bitmap would add some 60 more.
+    name: "filter-edges-turned",
+    swf: (abc) => bare(abc, 1, "FilterEdgesTurned", 320, 450),
+    script: "FilterEdgesTurned",
+    frames: 1,
+    capture: [1],
+    tolerance: 14,
+    maxOutliers: 620,
+  },
+  {
     // Filtered objects in filtered objects: the renderer draws the inner ones a level before
     // the outer, side by side, and composites them into the outer's content.
     name: "filters-nested",

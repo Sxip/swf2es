@@ -27,7 +27,7 @@ import {
   paddedDistance,
 } from "../bitmap/filters.js";
 import type { ShaderImage } from "../bitmap/pixel-bender.js";
-import { EDGE_BASE, pastEdge, SOLID_BASE, WHOLE_BASE } from "../display/bounds.js";
+import { type BitmapEdges, NO_EDGES } from "../display/bounds.js";
 import { emptyKernel, type Filter as FilterRecord, filterOffset } from "../display/filters.js";
 import { kernelGlslOf, kernelParameters } from "./pixel-bender-glsl.js";
 
@@ -77,6 +77,8 @@ export interface FilterPlan {
    */
   drawing: boolean;
   differsInDraws: boolean;
+  /** How far adl's bitmap reaches past the layer's rectangles, which they were planned for (PlanFor). */
+  edges: BitmapEdges;
 }
 
 /**
@@ -87,14 +89,28 @@ export interface FilterPlan {
  */
 export interface PlanFor {
   drawing?: boolean;
-  edges?: number;
+  edges?: BitmapEdges;
 }
 
-/** Whether `records` hold a filter whose box adl's bitmap past the layer's rectangle moves (bitmapEdges). */
-export function readsBitmapEdges(records: readonly FilterRecord[]): boolean {
+/**
+ * Whether `records` draw otherwise for adl's bitmap reaching past the
+ * layer's rectangle (bitmapEdges): a convolution and a ShaderFilter read
+ * it, and a colour matrix fills it where its alpha offset turns a clear
+ * pixel opaque; one that leaves clear pixels clear, a tint or greyscale,
+ * leaves it as clear as the rest of the layer.
+ */
+export function needsBitmapEdges(records: readonly FilterRecord[]): boolean {
   for (const f of records) {
-    if (f.kind === "colorMatrix" || f.kind === "convolution" || f.kind === "shader") {
-      return true;
+    switch (f.kind) {
+      case "convolution":
+      case "shader":
+        return true;
+      case "colorMatrix":
+        if (f.matrix[19] > 0) {
+          return true;
+        }
+
+        break;
     }
   }
 
@@ -139,7 +155,7 @@ export function planFilters(
   const drawing = planFor.drawing ?? false;
   // adl's bitmap of a Shape reaches a pixel past the object right and down, and a container's
   // past it where a Shape in it reaches its edge: past the layer's rectangle, which it pads for.
-  const edges = planFor.edges ?? 0;
+  const edges = planFor.edges ?? NO_EDGES;
   const pixel = Math.ceil(units) || 0;
   const extra = edgesPadding(edges, units);
   const planned: Planned[] = [];
@@ -164,9 +180,18 @@ export function planFilters(
   const whole = planned.some((p) => p.kind === SHADER);
   const solid = planned.every((p) => p.padding === p.wanted && evenGrowth(p.kind, p.record));
   // Past the rectangle the layer is cut to (filteredRect).
-  const base = whole ? WHOLE_BASE : solid ? SOLID_BASE : EDGE_BASE;
-  const right = pastEdge(edges, base, 0) * pixel;
-  const bottom = pastEdge(edges, base, 1) * pixel;
+  // The solid and whole rectangles of whole stage pixels; the other one's to the target's pixel,
+  // which the box reaches past by a part of a stage pixel where the target has several to one.
+  const right = whole
+    ? edges.whole[0] * pixel
+    : solid
+      ? edges.solid[0] * pixel
+      : edges.edge[0] * units;
+  const bottom = whole
+    ? edges.whole[1] * pixel
+    : solid
+      ? edges.solid[1] * pixel
+      : edges.edge[1] * units;
   const grown = [0, 0, right, bottom];
   const other = [0, 0, right, bottom];
   let differsInDraws = false;
@@ -194,6 +219,7 @@ export function planFilters(
     solid,
     drawing,
     differsInDraws,
+    edges,
   };
 }
 
@@ -202,24 +228,21 @@ function readsBox(kind: number): boolean {
   return kind !== BLUR && kind !== GLOW && kind !== BEVEL;
 }
 
-/** The padding bitmapEdges' `edges` take at `units`: the furthest adl's bitmap reaches past a rectangle of the layer's. */
-function edgesPadding(edges: number, units: number): number {
-  let past = 0;
-  for (let k = 0; k < 6; k++) {
-    past = Math.max(past, pastEdge(edges, k >> 1, k & 1));
-  }
-
-  return past * (Math.ceil(units) || 0);
+/** The padding bitmapEdges' `edges` take at `units`: the furthest adl's bitmap reaches past a rectangle of the layer's, whole. */
+function edgesPadding(edges: BitmapEdges, units: number): number {
+  const past = Math.max(...edges.solid, ...edges.edge, ...edges.whole);
+  return Math.ceil(past - 1e-9) * (Math.ceil(units) || 0);
 }
 
 /**
  * How far `records` pad past their object altogether at `units` of the
  * target to a stage pixel, as planFilters pads them, uncut, for an object
- * whose bitmap has a pixel past `edges` (PlanFor): for what needs their
- * reach without their passes, as BitmapData.draw's area does.
+ * whose bitmap reaches `past` stage pixels past its layer's rectangle
+ * (bitmapEdges): for what needs their reach without their passes, as
+ * BitmapData.draw's area does.
  */
-export function filtersPadding(records: readonly FilterRecord[], units: number, edges = 0): number {
-  const extra = edgesPadding(edges, units);
+export function filtersPadding(records: readonly FilterRecord[], units: number, past = 0): number {
+  const extra = past * (Math.ceil(units) || 0);
   let padding = 0;
   for (const record of records) {
     const kind = drawnKind(record);

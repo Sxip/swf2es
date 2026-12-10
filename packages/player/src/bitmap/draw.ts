@@ -2,14 +2,14 @@
 // over its own bounds alone, then composited as a bitmap is
 // (composite.ts). AS3's BitmapData.draw and AVM1's share it.
 
-import { bitmapEdges, paintBounds } from "../display/bounds.js";
+import { paintBounds } from "../display/bounds.js";
 import { Container } from "../display/container.js";
 import { type DisplayObject, pickWork } from "../display/display.js";
 import { transformRect } from "../display/geometry.js";
 import { drawnAsStage } from "../display/perspective.js";
 import { VideoObject } from "../display/videoobject.js";
 import type { Drawer } from "../hosts.js";
-import { filtersPadding, readsBitmapEdges } from "../scene/filters.js";
+import { filtersPadding, needsBitmapEdges } from "../scene/filters.js";
 import { BitmapStore } from "./bitmap.js";
 import { type Affine, type ColorTransformValues, drawBitmap } from "./composite.js";
 import type { PixelRect } from "./pixel-rect.js";
@@ -125,7 +125,8 @@ function filtersReach(d: DisplayObject): number {
     return within;
   }
 
-  return within + filtersPadding(d.filters, 1, readsBitmapEdges(d.filters) ? bitmapEdges(d) : 0);
+  // As far as adl's bitmap may reach past the object, whatever the draw's matrix (bitmapEdges).
+  return within + filtersPadding(d.filters, 1, needsBitmapEdges(d.filters) ? 2 : 0);
 }
 
 /** Whether `c` leaves every colour as it is, as a layer's own colour transform often does. */
