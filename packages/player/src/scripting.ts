@@ -40,7 +40,6 @@ import { browserFileHost, type FileHost } from "./files.js";
 import {
   type AirApplication,
   browserClipboard,
-  browserMemory,
   browserNavigate,
   type CaptureHost,
   type ClipboardHost,
@@ -558,9 +557,10 @@ export class Scripting {
        */
       collectGarbage?: (() => void) | null;
       /**
-       * What flash.system.System reports of memory, in bytes: by default
-       * the browser's where it tells it (browserMemory), else none, where
-       * System reports 0.
+       * What flash.system.System reports of memory, in bytes: none by
+       * default, where System reports 0. browserMemory() reads the
+       * browser's where it tells it, the whole page's heap; nodeMemory()
+       * (@swf2es/player-hosts/node) the process's.
        */
       memory?: (() => MemoryUsage) | null;
       /**
@@ -654,7 +654,7 @@ export class Scripting {
     );
     this.fsCommand = options.fsCommand ?? null;
     this.collectGarbage = options.collectGarbage ?? null;
-    this.memory = options.memory === undefined ? browserMemory() : options.memory;
+    this.memory = options.memory ?? null;
     this.exit = options.exit ?? null;
     this.workers = new Workers(this, options);
     const apiVersion = runtimeApiVersion(options, options.air ?? false);

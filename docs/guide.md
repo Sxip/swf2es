@@ -585,6 +585,7 @@ interface Configuration {
   fileHost?: FileHost | null;
   fetch?: FetchHost;
   loadPolicyFile?: (url: string) => void;
+  memory?: (() => MemoryUsage) | null;
   sandboxType?: string;
   relativeUrls?: RelativeUrls;
   cache?: boolean | { maxBytes?: number };
@@ -828,9 +829,12 @@ heap in use and its array buffers, `freeMemory` the heap V8 holds and
 does not use, and `privateMemory` the process's resident set: Flash
 counted its own allocator's pages, which these stand in for, and they
 come out alike (in adl, a 50 MB ByteArray adds 50 MB to `totalMemory`,
-and the process's memory is in the hundred megabytes). In a browser,
-`Scripting`'s `memory` reads Chrome's `performance.memory`, and the
-values are 0 where there is none.
+and the process's memory is in the hundred megabytes). In a browser
+they are 0 unless the host opts in, with `configure({ memory:
+browserMemory() })` or `Scripting`'s `memory` option: Chrome's
+`performance.memory` counts the whole page's heap, the player's caches
+and compiler among it, so a SWF that acts once `totalMemory` passes a
+mark may act sooner than in Flash.
 
 ### Sandboxes and policy files
 

@@ -284,7 +284,9 @@ export interface MemoryUsage {
  * performance.memory): the JavaScript heap in use as `total`, the heap
  * held and not in use as `free`, and the whole heap as `private`, as no
  * page sees its process's. Null elsewhere, where System reports 0. Chrome
- * rounds the values and updates them only now and then.
+ * rounds the values and updates them only now and then. A host's choice,
+ * not the default: the heap is the whole page's, the player's caches and
+ * compiler among it, more than the SWF's own that Flash counted.
  */
 export function browserMemory(): (() => MemoryUsage) | null {
   type Heap = { usedJSHeapSize: number; totalJSHeapSize: number };
