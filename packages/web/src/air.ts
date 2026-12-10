@@ -360,10 +360,8 @@ export function openAirApp(source: Uint8Array | ArrayBuffer | Iterable<AirAppFil
 export function namesAir(swf: Swf): boolean {
   for (const tag of swf.tags) {
     if (tag.code === tags.DoABC || tag.code === tags.DoABC2) {
-      for (const name of abcReferences(readDoAbc(swf.bytes, tag).abc)) {
-        if (AIR_DEFINITIONS.has(name)) {
-          return true;
-        }
+      if (abcReferences(readDoAbc(swf.bytes, tag).abc, AIR_DEFINITIONS).size > 0) {
+        return true;
       }
     }
   }
