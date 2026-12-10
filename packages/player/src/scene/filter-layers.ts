@@ -411,7 +411,7 @@ export class FilterLayers {
     }
 
     const area = this.drawn;
-    drawnArea(scene, rows, this.geometries, from, scale * resolution, area);
+    drawnArea(scene, rows, this.geometries, from, target.scale, area);
     const room = filterRoom(
       textureLimit,
       res,

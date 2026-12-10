@@ -210,7 +210,13 @@ export class RenderView implements Drawer {
   static checkSpans = false;
   /** View pixels a stage pixel, before the resolution: a host showing the stage larger. */
   scale = 1;
-  /** Screen pixels a stage pixel, which hairlines will be drawn a pixel of; the scale's if null. */
+  /**
+   * Screen pixels a stage pixel, which hairlines will be drawn a pixel of; the scale's if null.
+   * Set, it also says that the host averages each screen pixel's canvas pixels down, as the test
+   * page draws Flash's grid: where it is 1, the scale 1 and the resolution a power of two, filters
+   * run at the screen's pixels, each filtered layer halved to them first (Target.filterPixel). The
+   * web element sets none, its multisampled layers resolved to its pixels before they are filtered.
+   */
   screenScale: number | null = null;
   /**
    * The focus's yellow rectangle, drawn over everything (Player.focusHighlight);
@@ -638,6 +644,23 @@ export class RenderView implements Drawer {
     target.resolution = this.resolution;
     // A pixel of the screen, where the host says what that is (screenScale).
     target.pixel = this.screenScale ? target.scale / this.screenScale : 1;
+    // Where each screen pixel is drawn as samples a side that the host averages, as the test page
+    // draws Flash's grid, filters run at the screen's pixels, as Flash filters a pixel once covered:
+    // each layer halved to them first, as a draw into a bitmap is (planChain). Filtered at the
+    // samples and averaged, an alpha offset after a glow filled a corner pixel's clear samples
+    // black where Flash's pixel took the glow's colour, 23 a channel off.
+    const pixel = target.pixel;
+    target.filterPixel =
+      this.scale === 1 &&
+      this.screenScale === 1 &&
+      pixel > 1 &&
+      Number.isInteger(Math.log2(pixel)) &&
+      target.width % pixel === 0 &&
+      target.height % pixel === 0
+        ? pixel
+        : 1;
+    // A unit's texels as the filters read them, at the pixels they run at.
+    target.resolution = this.resolution / target.filterPixel;
     // Outputs kept at another scale, with bitmaps smoothed otherwise or hairlines at another
     // width, are drawn again.
     if (
@@ -1586,7 +1609,7 @@ export class RenderView implements Drawer {
         this.scene,
         this.rows,
         this.target,
-        this.resolution,
+        this.target.resolution,
         this.scale,
         this.filterUnits,
         this.drawRoot !== null,
