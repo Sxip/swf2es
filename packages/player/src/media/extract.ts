@@ -91,8 +91,8 @@ class Mp3Stream implements FrameStream {
         // Sequential or short forward step: continue from the current decoder state.
         keepFrom = Math.max(this.ringStart, index - RING_MASK);
       } else {
-        // Large forward jump: prime a fresh decoder close to `index` instead of decoding the gap.
-        this.decoder = new Mp3Decoder();
+        // Large forward jump: reset the decoder and prime close to `index` rather than the gap.
+        this.freshDecoder();
         this.decodedFrame = start - 1;
         this.ringStart = index;
         keepFrom = index;
@@ -105,13 +105,13 @@ class Mp3Stream implements FrameStream {
           ? Math.max(0, index - (RING_FRAMES >> 1))
           : index;
       const start = this.primeStart(fillFrom);
-      this.decoder = new Mp3Decoder();
+      this.freshDecoder();
       this.decodedFrame = start - 1;
       this.ringStart = fillFrom;
       keepFrom = fillFrom;
     }
 
-    const decoder = this.decoder;
+    const decoder = this.decoder as Mp3Decoder;
     for (let f = this.decodedFrame + 1; f <= index; f++) {
       const k = f * 2;
       const count = decoder.read(this.bytes.subarray(this.whole[k], this.whole[k + 1]));
@@ -159,6 +159,16 @@ class Mp3Stream implements FrameStream {
     }
 
     return p;
+  }
+
+  private freshDecoder(): Mp3Decoder {
+    if (this.decoder) {
+      this.decoder.reset();
+    } else {
+      this.decoder = new Mp3Decoder();
+    }
+
+    return this.decoder;
   }
 
   private slotOf(index: number): Float32Array {

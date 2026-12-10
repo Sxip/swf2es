@@ -1,8 +1,9 @@
 // Sound.extract's counting, as adl counts (the player's sound-extract case
 // has the rest).
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { nativeMemory } from "@swf2es/native/memory";
 import { prepareMp3 } from "../../../../packages/native/dist/mp3/index.js";
 import {
   extractSamples,
@@ -111,9 +112,7 @@ test("streaming MP3 extraction matches whole-file decoding across random seeks",
     "M2L3_bitrate_22_all.bit",
   ]) {
     const url = new URL(`../../../../vendor/minimp3/vectors/${vector}`, import.meta.url);
-    if (existsSync(url)) {
-      inputs.push([vector, new Uint8Array(readFileSync(url)), 0]);
-    }
+    inputs.push([vector, new Uint8Array(readFileSync(url)), 0]);
   }
 
   for (const [label, bytes, skip] of inputs) {
@@ -157,4 +156,27 @@ test("streaming MP3 extraction matches whole-file decoding across random seeks",
       checkExtract(start, length, `rand#${i}(${start},${length})`);
     }
   }
+});
+
+test("streaming MP3 seeks reuse one decoder instance without growing nativeMemory", () => {
+  const longTone = new Uint8Array(tone.length * 8);
+  for (let i = 0; i < 8; i++) {
+    longTone.set(tone, i * tone.length);
+  }
+
+  const streamed = mp3StreamSource(longTone);
+  assert.ok(streamed);
+  // First read instantiates the stream's single Mp3Decoder.
+  extractSamples(streamed, 0, 64);
+  const baseline = nativeMemory();
+
+  let state = 0x12345678;
+  for (let i = 0; i < 3000; i++) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    // Jump across the whole track so most calls seek outside the 16-frame ring.
+    const pos = state % (12672 * 8 - 128);
+    extractSamples(streamed, pos, 64);
+  }
+
+  assert.equal(nativeMemory(), baseline);
 });
