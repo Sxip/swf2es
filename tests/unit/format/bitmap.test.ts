@@ -9,6 +9,7 @@ import {
   readBitmap,
   readSwf,
   zlibCompress,
+  zlibUncompress,
 } from "../../../packages/format/dist/index.js";
 import * as w from "../../swf-writer.ts";
 
@@ -195,14 +196,50 @@ test("DefineBitsJPEG3's alpha is a JPEG's alone; JPEG4's is none", () => {
   assert.equal(gif.type === "image" && gif.format, "gif");
 });
 
-test("lossless bitmaps enforce pixel cap and still decode streams with trailing data", () => {
-  // Oversized dimensions (16000 x 16000 = 256M pixels > 64M cap) are rejected before allocation.
+test("DefineBitsJPEG3 PNG/GIF and DefineBitsJPEG4 ignore corrupt or missing alpha streams", () => {
+  const jpeg = [0xff, 0xd8, 0xff, 0xda, 0, 2, 9, 0xff, 0xd9];
+  const png = [0x89, 0x50, 0x4e, 0x47, 1, 2];
+  const gif = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61];
+  const garbage = [1, 2, 3, 4, 5];
+  const [pngGarbage, pngEmpty, gifGarbage, j4Garbage, j4Empty] = bitmaps(
+    w.tag(35, Uint8Array.from([...u16(1), ...u32(png.length), ...png, ...garbage]), true),
+    w.tag(35, Uint8Array.from([...u16(2), ...u32(png.length), ...png]), true),
+    w.tag(35, Uint8Array.from([...u16(3), ...u32(gif.length), ...gif, ...garbage]), true),
+    w.tag(
+      90,
+      Uint8Array.from([...u16(4), ...u32(jpeg.length), ...u16(0x100), ...jpeg, ...garbage]),
+      true,
+    ),
+    w.tag(90, Uint8Array.from([...u16(5), ...u32(jpeg.length), ...u16(0x100), ...jpeg]), true),
+  );
+  assert.deepEqual(pngGarbage.type === "image" && [pngGarbage.format, pngGarbage.alpha], [
+    "png",
+    null,
+  ]);
+  assert.deepEqual(pngEmpty.type === "image" && [pngEmpty.format, pngEmpty.alpha], ["png", null]);
+  assert.deepEqual(gifGarbage.type === "image" && [gifGarbage.format, gifGarbage.alpha], [
+    "gif",
+    null,
+  ]);
+  assert.deepEqual(
+    j4Garbage.type === "image" && [j4Garbage.format, j4Garbage.alpha, j4Garbage.opaque],
+    ["jpeg", null, true],
+  );
+  assert.deepEqual(j4Empty.type === "image" && [j4Empty.format, j4Empty.alpha, j4Empty.opaque], [
+    "jpeg",
+    null,
+    true,
+  ]);
+});
+
+test("lossless bitmaps cap output at 1 GiB and stop inflating at maxBytes", () => {
+  // Oversized dimensions (20000 x 20000 ARGB = 1.6 GiB > 1 GiB cap) are rejected before allocation.
   const huge = {
     id: 1,
     type: "lossless" as const,
     format: 5 as const,
-    width: 16000,
-    height: 16000,
+    width: 20000,
+    height: 20000,
     colors: 0,
     transparent: true,
     data: zlibCompress(new Uint8Array(64)),
@@ -236,6 +273,30 @@ test("lossless bitmaps enforce pixel cap and still decode streams with trailing 
   assert.equal(decoded.height, 50);
   assert.equal(decoded.pixels[0], 0xffff0000);
   assert.equal(decoded.pixels[50 * 50 - 1], 0xff0000ff);
+
+  // A 4x4 ARGB stream whose pixels finish in stored block 1 (level 0) still decodes
+  // even when stored block 2 past byte 65,535 has a corrupted LEN byte.
+  const raw = new Uint8Array(64 + 70_000);
+  raw.set([0x80, 0x40, 0x20, 0x10], 0);
+  raw.set([0xff, 0x11, 0x22, 0x33], 60);
+  const storedBlocks = zlibCompress(raw, 0);
+  // Zlib header (2 bytes) + block 1 header (5 bytes) + block 1 data (65,535 bytes) -> block 2 LEN.
+  storedBlocks[2 + 5 + 65535 + 1] ^= 0xff;
+  assert.throws(() => zlibUncompress(storedBlocks));
+  const brokenTail = {
+    id: 4,
+    type: "lossless" as const,
+    format: 5 as const,
+    width: 4,
+    height: 4,
+    colors: 0,
+    transparent: true,
+    data: storedBlocks,
+  };
+  const tailDecoded = decodeLossless(brokenTail);
+  assert.ok(tailDecoded !== null);
+  assert.equal(tailDecoded.pixels[0], 0x80402010);
+  assert.equal(tailDecoded.pixels[15], 0xff112233);
 
   // Truncated lossless payload returns null without allocating full output.
   const short = {

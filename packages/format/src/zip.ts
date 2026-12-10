@@ -2,7 +2,8 @@
 // application's folder hold them: the central directory read from the
 // archive's end, each file stored or deflated. Enough for what packagers
 // write; ZIP64, encryption and the other methods are refused.
-import { CompressedDataTooLargeError, zlibUncompress } from "./compression.js";
+import { DONE, FULL, inflate } from "@swf2es/native/compress";
+import { compressionFailure, MAX_INFLATE } from "./compression.js";
 import { utf8 } from "./display.js";
 
 const END_SIGNATURE = 0x06054b50;
@@ -118,19 +119,20 @@ function entryBytes(
   if (method === STORED) {
     bytes = data.slice();
   } else {
-    if (size > 1 << 30) {
+    if (size > MAX_INFLATE) {
       throw new ZipError(`${name}: declared size ${size} exceeds limit`);
     }
 
-    try {
-      bytes = zlibUncompress(data, true, size + 1);
-    } catch (error) {
-      if (error instanceof CompressedDataTooLargeError) {
-        throw new ZipError(`${name}: expands past declared size ${size}`);
-      }
-
-      throw error;
+    const result = inflate(data, true, size + 1);
+    if (result.status === FULL) {
+      throw new ZipError(`${name}: expands past declared size ${size}`);
     }
+
+    if (result.status !== DONE) {
+      throw compressionFailure(result);
+    }
+
+    bytes = result.bytes;
   }
 
   if (bytes.length !== size) {

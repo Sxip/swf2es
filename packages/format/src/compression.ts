@@ -41,11 +41,16 @@ export function deflateCompress(data: Uint8Array): Uint8Array<ArrayBuffer> {
   return deflate(data, 9, true);
 }
 
-/** Ceiling on uncompressed output for ByteArray zlib and SWF bodies: 1 GiB. */
-const MAX_INFLATE = 1 << 30;
+/**
+ * Ceiling on uncompressed output for ByteArray zlib, SWF bodies, ZIP entries
+ * and lossless bitmaps: 1 GiB. Deliberately below Flash's machine-dependent
+ * limit (adl uncompresses 1.1 GiB and aborts without a catchable error past
+ * ~2.5 GiB) so oversized streams fail with a catchable error instead.
+ */
+export const MAX_INFLATE = 1 << 30;
 
 /** A failed decode's status as a CompressedDataError. */
-function failure(result: Decoded): CompressedDataError {
+export function compressionFailure(result: Decoded): CompressedDataError {
   switch (result.status) {
     case TRUNCATED:
       return new CompressedDataError("truncated");
@@ -86,7 +91,7 @@ export function zlibUncompress(
 
   const result = inflate(data, raw, Math.min(limit, MAX_INFLATE));
   if (result.status !== DONE) {
-    throw failure(result);
+    throw compressionFailure(result);
   }
 
   return result.bytes;
@@ -113,7 +118,7 @@ export function lzmaByteArrayUncompress(data: Uint8Array): Uint8Array<ArrayBuffe
 
   const result = lzmaDecode(data, 0, LZMA_HEADER, length);
   if (result.status !== DONE) {
-    throw failure(result);
+    throw compressionFailure(result);
   }
 
   if (result.bytes.length !== length) {
@@ -236,7 +241,7 @@ export function decompressSwf(swf: Uint8Array): Uint8Array {
   }
 
   if (result.status !== DONE) {
-    throw failure(result);
+    throw compressionFailure(result);
   }
 
   const file = result.bytes;

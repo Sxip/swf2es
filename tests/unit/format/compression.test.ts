@@ -307,5 +307,12 @@ test("CWS lengths past 1 GiB and ZIP entries past declared size are refused", ()
   assert.ok(cd >= 0);
   view.setUint32(cd + 24, 4, true);
   const [entry] = readZip(archive);
-  assert.throws(() => entry.bytes(), ZipError);
+  assert.throws(
+    () => entry.bytes(),
+    (err: unknown) => {
+      assert.ok(err instanceof ZipError);
+      assert.match(err.message, /expands past declared size 4/);
+      return true;
+    },
+  );
 });

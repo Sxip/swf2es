@@ -3,7 +3,7 @@
 // JPEG tags hold an image (a JPEG, PNG or GIF) for the player to decode,
 // with what Flash does to its bytes first already done.
 import { DONE, FULL, inflate } from "@swf2es/native/compress";
-import { zlibUncompress } from "./compression.js";
+import { MAX_INFLATE, zlibUncompress } from "./compression.js";
 import type { Tag } from "./swf.js";
 import {
   DefineBits,
@@ -97,12 +97,7 @@ export function readBitmap(bytes: Uint8Array, tag: Tag, tables: Uint8Array | nul
 
         const payload = body.subarray(start, start + size);
         const jpeg4 = tag.code === DefineBitsJPEG4;
-        // DefineBitsJPEG4 and PNG/GIF payloads discard the separate alpha stream.
-        const alpha =
-          jpeg4 || isPngOrGif(payload)
-            ? null
-            : zlibUncompress(body.subarray(start + size), false, MAX_BITMAP_PIXELS);
-        return image(id, payload, alpha, jpeg4);
+        return image(id, payload, body.subarray(start + size), jpeg4);
       }
     }
   } catch {
@@ -113,16 +108,6 @@ export function readBitmap(bytes: Uint8Array, tag: Tag, tables: Uint8Array | nul
 
 function invalid(id: number): Bitmap {
   return { id, type: "invalid" };
-}
-
-/** Maximum pixels in one SWF bitmap tag (64M pixels = 256 MiB ARGB). */
-const MAX_BITMAP_PIXELS = 64 * 1024 * 1024;
-
-function isPngOrGif(data: Uint8Array): boolean {
-  return (
-    (data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4e && data[3] === 0x47) ||
-    (data[0] === 0x47 && data[1] === 0x49 && data[2] === 0x46 && data[3] === 0x38)
-  );
 }
 
 function u16(b: Uint8Array, at: number): number {
@@ -140,7 +125,12 @@ function concat(a: Uint8Array, b: Uint8Array): Uint8Array {
   return out;
 }
 
-function image(id: number, data: Uint8Array, alpha: Uint8Array | null, jpeg4: boolean): Bitmap {
+function image(
+  id: number,
+  data: Uint8Array,
+  alphaBytes: Uint8Array | null,
+  jpeg4: boolean,
+): Bitmap {
   if (data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4e && data[3] === 0x47) {
     // A PNG or GIF keeps its own alpha; the tag's is ignored.
     return { id, type: "image", format: "png", data, alpha: null, opaque: false };
@@ -160,7 +150,7 @@ function image(id: number, data: Uint8Array, alpha: Uint8Array | null, jpeg4: bo
     type: "image",
     format: "jpeg",
     data: jpeg,
-    alpha: jpeg4 ? null : alpha,
+    alpha: !jpeg4 && alphaBytes ? zlibUncompress(alphaBytes) : null,
     opaque: jpeg4,
   };
 }
@@ -254,25 +244,27 @@ export function decodeLossless(
 function inflateLossless(bitmap: Extract<Bitmap, { type: "lossless" }>): BitmapPixelData | null {
   const { format, width, height, colors, transparent: alpha } = bitmap;
   const count = width * height;
-  if (count > MAX_BITMAP_PIXELS) {
-    return null;
-  }
-
+  const entry = alpha ? 4 : 3;
+  let stride = 0;
+  let start = 0;
   let needed: number;
   let maxBytes: number;
   if (format === 3) {
-    const entry = alpha ? 4 : 3;
-    const stride = (width + 3) & ~3;
-    const start = colors * entry;
+    stride = (width + 3) & ~3;
+    start = colors * entry;
     needed = start + stride * (height - 1) + width;
     maxBytes = start + stride * height;
   } else if (format === 4) {
-    const stride = (width * 2 + 3) & ~3;
+    stride = (width * 2 + 3) & ~3;
     needed = stride * (height - 1) + width * 2;
     maxBytes = stride * height;
   } else {
     needed = count * 4;
     maxBytes = needed;
+  }
+
+  if (maxBytes > MAX_INFLATE) {
+    return null;
   }
 
   // Decode at most maxBytes and accept FULL so valid lossless bitmaps with
@@ -289,7 +281,6 @@ function inflateLossless(bitmap: Extract<Bitmap, { type: "lossless" }>): BitmapP
 
   const pixels = new Uint32Array(count);
   if (format === 3) {
-    const entry = alpha ? 4 : 3;
     const palette = new Uint32Array(256);
     for (let i = 0; i < colors; i++) {
       const p = i * entry;
@@ -299,8 +290,6 @@ function inflateLossless(bitmap: Extract<Bitmap, { type: "lossless" }>): BitmapP
         : (0xff000000 | (data[p] << 16) | (data[p + 1] << 8) | data[p + 2]) >>> 0;
     }
 
-    const stride = (width + 3) & ~3;
-    const start = colors * entry;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         pixels[y * width + x] = palette[data[start + y * stride + x]];
@@ -308,7 +297,6 @@ function inflateLossless(bitmap: Extract<Bitmap, { type: "lossless" }>): BitmapP
     }
   } else if (format === 4) {
     // 15-bit RGB, rows padded to 4 bytes; a channel v is v * 8 + 7, 0 kept at 0.
-    const stride = (width * 2 + 3) & ~3;
     const widen = (v: number) => (v === 0 ? 0 : v * 8 + 7);
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
