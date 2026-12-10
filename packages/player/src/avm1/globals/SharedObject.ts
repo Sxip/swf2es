@@ -21,8 +21,10 @@ type Obj = avm1.Avm1Object;
 /** What SharedObject reads of the movie. */
 export interface SharedObjectHost {
   readonly realm: avm1.Realm;
-  /** The SWF's URL, which the key is made of. */
+  /** The main SWF's URL, used to migrate same-origin child default saves. */
   readonly url: string;
+  /** The SWF whose code is running, whose URL keys its objects. */
+  currentSwf(): { readonly url: string };
   readonly storage: SharedObjectStorage;
   /** The name Object.registerClass gave `constr`, which AMF0 writes an object of as typed; null for none. */
   registeredName(constr: Value): string | null;
@@ -135,9 +137,10 @@ export function sharedObjectClass(host: SharedObjectHost): {
         return null;
       }
 
+      const currentUrl = host.currentSwf().url;
       let url: URL;
       try {
-        url = new URL(host.url, "file:///");
+        url = new URL(currentUrl, "file:///");
       } catch {
         return null;
       }
@@ -149,9 +152,10 @@ export function sharedObjectClass(host: SharedObjectHost): {
 
       // The SWF's own path by default; a path it names must lead to the SWF, as AS3's.
       const own = url.pathname.endsWith("/") ? `${url.pathname}[swf]` : url.pathname;
+      const explicitPath = args.length > 1 && typeof args[1] === "string";
       let path = own;
-      if (args.length > 1 && typeof args[1] === "string") {
-        path = args[1];
+      if (explicitPath) {
+        path = args[1] as string;
         if (path === "") {
           return null;
         }
@@ -173,11 +177,24 @@ export function sharedObjectClass(host: SharedObjectHost): {
       }
 
       const o = new avm1.Avm1Object(avm1.get(constr, "prototype", v));
-      let stored: Uint8Array | null = null;
-      try {
-        stored = host.storage.get(key);
-      } catch {
-        stored = null;
+      let stored = readStorage(host.storage, key);
+      // Same-origin child SWFs loaded via loadMovie previously wrote default saves under
+      // the main SWF's path; read that own-path save as a fallback, never "/" or directories.
+      if (stored === null && !explicitPath && currentUrl !== host.url) {
+        try {
+          const mainUrl = new URL(host.url, "file:///");
+          if (sameOrigin(mainUrl, url)) {
+            const mainOwn = mainUrl.pathname.endsWith("/")
+              ? `${mainUrl.pathname}[swf]`
+              : mainUrl.pathname;
+            const legacyKey = `${mainUrl.host}${mainOwn.startsWith("/") ? "" : "/"}${mainOwn}/${name}${secure ? "#secure" : ""}`;
+            if (legacyKey !== key && !legacyKey.split("/").some((part) => part.startsWith("."))) {
+              stored = readStorage(host.storage, legacyKey);
+            }
+          }
+        } catch {
+          // Ignore malformed main URL.
+        }
       }
 
       const data = (stored && deserialize(stored, realm, v)) ?? realm.newObject(v);
@@ -302,6 +319,24 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   }
 
   return true;
+}
+
+/** Read from storage without throwing if the host refuses access. */
+function readStorage(storage: SharedObjectStorage, key: string): Uint8Array | null {
+  try {
+    return storage.get(key);
+  } catch {
+    return null;
+  }
+}
+
+/** Whether two SWF URLs share an origin (for same-origin loader migration). */
+function sameOrigin(a: URL, b: URL): boolean {
+  if (/^https?:$/i.test(a.protocol) || /^https?:$/i.test(b.protocol)) {
+    return a.origin === b.origin;
+  }
+
+  return a.protocol === b.protocol && a.host === b.host;
 }
 
 /** The AMF3 file AS3 may have kept for `key`, which the AMF0 one written there now replaces. */

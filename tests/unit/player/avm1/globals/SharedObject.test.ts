@@ -302,3 +302,90 @@ trace("flush " + SharedObject.getLocal("typed").flush());`;
   assert.ok(text.includes("\x00\x01p\x10\x00\x08My.Class"), JSON.stringify(text));
   assert.ok(text.includes("\x00\x01q\x03"), JSON.stringify(text));
 });
+
+test("loaded AVM1 child SWF keys SharedObject by its own URL and only migrates same-origin default saves", async () => {
+  const { stored, storage } = memory();
+  // Seed a save written previously under the main SWF's own path.
+  await play(
+    `var so = SharedObject.getLocal("save");
+     so.data.fromMain = "yes";
+     so.flush();`,
+    storage,
+    "https://host.test/app/loader.swf",
+  );
+
+  // A cross-origin child SWF cannot read the main SWF's default save or pass the main SWF's path.
+  const crossChild = swfOf(`
+    var own = SharedObject.getLocal("save");
+    var outside = SharedObject.getLocal("save", "/app");
+    trace("cross own=" + own.data.fromMain + " outside=" + outside);
+    own.data.child = "ok";
+    own.flush();
+  `);
+  const crossLines: string[] = [];
+  const crossPlayer = new Player(
+    swfOf(`
+      this.createEmptyMovieClip("box", 1);
+      box.loadMovie("https://other.test/sub/child.swf");
+    `),
+    null,
+    new Avm1(codegen, {
+      print: (l) => crossLines.push(l),
+      url: "https://host.test/app/loader.swf",
+      storage,
+      fetch: async ({ url }) => {
+        if (url === "https://other.test/sub/child.swf") {
+          return { bytes: crossChild, status: 200, headers: [], url };
+        }
+
+        throw new Error(`unexpected fetch ${url}`);
+      },
+    }),
+  );
+  await crossPlayer.start();
+  for (let i = 0; i < 4; i++) {
+    crossPlayer.tick();
+    await new Promise((r) => setTimeout(r, 0));
+  }
+
+  assert.deepEqual(crossLines, ["cross own=undefined outside=null"]);
+  assert.ok(stored.has("other.test/sub/child.swf/save"));
+
+  // A same-origin child SWF reads the legacy main-keyed default save when its own key is empty,
+  // writes back to its own key, and still shares "/" without migrating "/" from the own-path key.
+  const sameChild = swfOf(`
+    var own = SharedObject.getLocal("save");
+    var root = SharedObject.getLocal("save", "/");
+    trace("same own=" + own.data.fromMain + " root=" + root.data.fromMain);
+    own.data.updated = 2;
+    own.flush();
+  `);
+  const sameLines: string[] = [];
+  const samePlayer = new Player(
+    swfOf(`
+      this.createEmptyMovieClip("box", 1);
+      box.loadMovie("https://host.test/app/game.swf");
+    `),
+    null,
+    new Avm1(codegen, {
+      print: (l) => sameLines.push(l),
+      url: "https://host.test/app/loader.swf",
+      storage,
+      fetch: async ({ url }) => {
+        if (url === "https://host.test/app/game.swf") {
+          return { bytes: sameChild, status: 200, headers: [], url };
+        }
+
+        throw new Error(`unexpected fetch ${url}`);
+      },
+    }),
+  );
+  await samePlayer.start();
+  for (let i = 0; i < 4; i++) {
+    samePlayer.tick();
+    await new Promise((r) => setTimeout(r, 0));
+  }
+
+  assert.deepEqual(sameLines, ["same own=yes root=undefined"]);
+  assert.ok(stored.has("host.test/app/game.swf/save"));
+});
