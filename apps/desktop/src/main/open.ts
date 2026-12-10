@@ -41,6 +41,20 @@ const MAX_URL = 8192;
 export let air: AirCommand | null = null;
 /** The EncryptedLocalStore of the AIR application playing, if one is. */
 export let encryptedItems: EncryptedItems | null = null;
+/** Bridge revokers registered by main.ts, called whenever the playing movie switches or closes. */
+const bridgeResets: (() => void)[] = [];
+
+/** Register a bridge reset hook to revoke capabilities and connections on movie switch or close. */
+export function onMovieReset(reset: () => void): void {
+  bridgeResets.push(reset);
+}
+
+function resetBridges(): void {
+  resetCapture();
+  for (const reset of bridgeResets) {
+    reset();
+  }
+}
 
 /**
  * `text` as the URL of a remote SWF: http or https, with a host and no
@@ -246,7 +260,7 @@ function show(
     movie.params = params;
   }
 
-  resetCapture();
+  resetBridges();
   current = { path: entry, movie, embedding, sockets };
   playOnNetwork(onNetwork);
   allowedOnce = new Set();
@@ -379,7 +393,7 @@ function playOnNetwork(movie: Movie | null): void {
 }
 
 export function closeMovie(): void {
-  resetCapture();
+  resetBridges();
   current = null;
   air = null;
   sandbox.stop();

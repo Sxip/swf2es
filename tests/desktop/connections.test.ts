@@ -3,7 +3,7 @@
 // peer that stops reading cannot make the main process buffer without end,
 // and that each sends at once unless the SWF's tcpNoDelay said otherwise.
 import assert from "node:assert/strict";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import { createServer, type Server, type Socket } from "node:net";
 import { after, test } from "node:test";
 import { type TLSSocket, createServer as tlsServer } from "node:tls";
@@ -14,6 +14,7 @@ import {
   secureOptions,
 } from "../../apps/desktop/src/main/connections.ts";
 import { parseProxy } from "../../apps/desktop/src/main/proxy.ts";
+import { bridgeSockets } from "../../apps/desktop/src/main/sockets.ts";
 import type { SocketEvent } from "../../apps/desktop/src/shared/api.ts";
 import { noDelayOf, socketsOpenedBy } from "../tcp-nodelay.ts";
 import { tlsCertificates } from "../tls-certificates.ts";
@@ -566,4 +567,77 @@ test("TLS IPC options reject malformed certificates and bounded-input violations
   ]) {
     assert.equal(secureOptions(value), null);
   }
+});
+
+test("bridgeSockets reset closes active sockets and cancels pending permits", async (t) => {
+  let peers = 0;
+  let closedPeers = 0;
+  let onClosed: (() => void) | null = null;
+  let onPeer: (() => void) | null = null;
+  const [server, port] = await listen((socket) => {
+    peers++;
+    onPeer?.();
+    socket.on("close", () => {
+      closedPeers++;
+      onClosed?.();
+    });
+  });
+  t.after(() => new Promise<void>((done) => server.close(() => done())));
+
+  const ipc = new EventEmitter();
+  const sent: unknown[] = [];
+  const sender = Object.assign(new EventEmitter(), {
+    isDestroyed: () => false,
+    isCrashed: () => false,
+    send: (_channel: string, batch: unknown) => {
+      sent.push(batch);
+    },
+  });
+  let finishPending!: (value: { address?: string } | null) => void;
+  let permitCalls = 0;
+  const reset = bridgeSockets(
+    () => true,
+    async () => {
+      permitCalls++;
+      if (permitCalls === 2) {
+        return new Promise((resolve) => {
+          finishPending = resolve;
+        });
+      }
+
+      return { address: "127.0.0.1" };
+    },
+    ipc as unknown as Parameters<typeof bridgeSockets>[2],
+  );
+  const event = { sender };
+
+  const firstConnected = new Promise<void>((resolve) => {
+    onPeer = resolve;
+  });
+  ipc.emit("socket:connect", event, 1, "127.0.0.1", port, true, undefined);
+  await firstConnected;
+  assert.equal(peers, 1);
+
+  ipc.emit("socket:connect", event, 2, "127.0.0.1", port, true, undefined);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+
+  const firstClosed = new Promise<void>((resolve) => {
+    onClosed = resolve;
+  });
+  reset();
+  await firstClosed;
+  assert.equal(closedPeers, 1);
+
+  finishPending({ address: "127.0.0.1" });
+  await new Promise<void>((resolve) => setTimeout(resolve, 25));
+  assert.equal(peers, 1);
+
+  const reopened = new Promise<void>((resolve) => {
+    onPeer = resolve;
+  });
+  ipc.emit("socket:connect", event, 1, "127.0.0.1", port, true, undefined);
+  await reopened;
+  assert.equal(peers, 2);
+  reset();
+  assert.ok(sent.length >= 0);
 });

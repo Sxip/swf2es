@@ -6,6 +6,7 @@
 // docs/architecture/services.md ("AIR's WebSocket").
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { type AddressInfo, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -20,6 +21,7 @@ import {
   WebSocketConnections,
   type WebSocketOptions,
 } from "../../apps/desktop/src/main/websocket-connections.ts";
+import { bridgeWebSockets } from "../../apps/desktop/src/main/websockets.ts";
 import type { WebSocketEvent } from "../../apps/desktop/src/shared/api.ts";
 import { testProxy } from "./proxy-server.ts";
 import { type Handlers, type Peer, webSocketServer } from "./websocket-server.ts";
@@ -951,4 +953,66 @@ test("an expired self-signed certificate is refused without a question", async (
   assert.deepEqual(await next("error"), { type: "error" });
   await next("close");
   await old.close();
+});
+
+test("bridgeWebSockets reset closes active connections and drops queued events", async () => {
+  let peers = 0;
+  let closedPeers = 0;
+  let onPeer: ((peer: Peer) => void) | null = null;
+  let onClosed: (() => void) | null = null;
+  const server = await listening({
+    open: (peer) => {
+      peers++;
+      peer.request.socket.once("close", () => {
+        closedPeers++;
+        onClosed?.();
+      });
+      onPeer?.(peer);
+    },
+  });
+
+  const ipc = new EventEmitter();
+  const batches: unknown[] = [];
+  const sender = Object.assign(new EventEmitter(), {
+    isDestroyed: () => false,
+    isCrashed: () => false,
+    send: (_channel: string, batch: unknown) => {
+      batches.push(batch);
+    },
+  });
+  const reset = bridgeWebSockets(
+    () => true,
+    () => true,
+    { resolve: async () => ["127.0.0.1"] },
+    ipc as unknown as Parameters<typeof bridgeWebSockets>[3],
+  );
+  opened.push(reset);
+  const event = { sender };
+
+  const firstPeer = new Promise<Peer>((resolve) => {
+    onPeer = resolve;
+  });
+  ipc.emit("websocket:connect", event, 1, `ws://127.0.0.1:${server.port}/`, []);
+  const peer = await firstPeer;
+  assert.equal(peers, 1);
+
+  // Queue a message and reset right away so the relay drops any pending batch too.
+  peer.send("stale");
+  const firstClosed = new Promise<void>((resolve) => {
+    onClosed = resolve;
+  });
+  reset();
+  await firstClosed;
+  assert.equal(closedPeers, 1);
+
+  const afterReset = batches.length;
+  await new Promise<void>((resolve) => setTimeout(resolve, 25));
+  assert.equal(batches.length, afterReset);
+
+  const secondPeer = new Promise<Peer>((resolve) => {
+    onPeer = resolve;
+  });
+  ipc.emit("websocket:connect", event, 1, `ws://127.0.0.1:${server.port}/`, []);
+  await secondPeer;
+  assert.equal(peers, 2);
 });
