@@ -86,6 +86,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           oracle: "true"
+          chromium: "true"
           store: ${{ matrix.mode }}-${{ matrix.part.name }}
       - run: ${{ matrix.part.run }}
       # After the conformance and programs runners, whose ABCs it compiles again.
@@ -111,6 +112,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           oracle: "true"
+          chromium: "true"
       # Fetched, never committed; a commit's corpus never changes, so it keys the cache.
       - id: ruffle
         run: |
