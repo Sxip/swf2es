@@ -8,7 +8,7 @@
   },
   "workspaces": {
     ".": {
-      "entry": ["tools/**/*.ts", "tests/parity/run.ts"]
+      "entry": ["tools/**/*.ts", "tests/parity/run.ts", "oracle/projector.ts"]
     },
     "apps/desktop": {
       "entry": ["src/renderer/index.ts", "src/renderer/open-url.ts"],
