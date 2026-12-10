@@ -544,9 +544,20 @@ off the list, clips by the shape; so does a timeline's mask, even with
 both cached by their places (`alpha-masks-avm1`). The view draws what is
 masked as a layer, then the mask, as it would be drawn where it stands,
 into a layer of its own inside it, which is composited onto it by its
-alpha (`ALPHA_MASK`, GL's blending keeping d × sa), and the masked layer
+alpha (`ALPHA_MASK`), and the masked layer
 is cut to the mask's rectangle, past which nothing of it shows
-(`measureLayers`). A filtered object is masked before its filters run,
+(`measureLayers`). Each premultiplied byte d of what is masked keeps
+(d × m) >> 8 of itself, m the mask's alpha, and all of itself where m
+is 255, as adl masks (`alpha-mask-arithmetic`): a level under the
+d × m / 255 that GL's blending rounds to at nearly every byte, which a
+glow after the mask then magnifies (`filter-masks`). No blending
+computes that, so the composite reads a copy of the masked layer below
+it (`MASKED`), as the blend modes that read what is below do. A filled
+shape's alpha in adl is a further level under its byte for some alphas
+(a fill of alpha 11 / 255 draws 10), which swf2es does not follow: the
+alphas a level down are those of 11, 13, 15, 45, 53, 59, 61 and the like
+and every one doubled, a set no rounding of k / 255 found reproduces.
+A filtered object is masked before its filters run,
 as with a mask by shape: what it masks and the mask's layer go in a
 layer of their own inside the filters', which takes its blend mode. A
 mask met while an alpha mask is drawn clips by its shape, so that no two

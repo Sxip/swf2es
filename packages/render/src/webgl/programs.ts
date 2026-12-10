@@ -678,6 +678,16 @@ export const SOLID_FRONT = 128;
  */
 export const BELOW_STEP = 256;
 
+/**
+ * A composite's uMode, below FRESH, for an alpha mask's layer (ALPHA_MASK):
+ * what is below it kept as Flash masks a pixel, each premultiplied byte d
+ * times the mask's alpha m as (d × m) >> 8, d itself where m is 255
+ * (adl's, the `alpha-mask-arithmetic` case). GL's blending rounds d × m /
+ * 255 instead, a level over Flash's at nearly every byte, which a glow
+ * then magnifies.
+ */
+export const MASKED = FRESH - 1;
+
 /** A composited layer's pixel, `front`, coloured by its row's colour transform where it has one (uRow not -1). */
 export const LAYER_COLOR = layerColor("uRow");
 
@@ -793,10 +803,11 @@ vec3 hardlight(vec3 cb, vec3 cf) {
  * where it is the canvas (uFlip), from uOffset in its framebuffer. Coloured
  * by its row's colour transform where it has one (uRow not -1), on its
  * straight colour where it covers anything; then blended by its mode
- * (BLEND_FRONT).
+ * (BLEND_FRONT), or, an alpha mask's, masking what is below (MASKED).
  */
 export const compositeFragment = `#version 300 es
 precision highp float;
+precision highp int;
 uniform sampler2D uLayer;
 uniform sampler2D uBack;
 uniform highp sampler2D uRows;
@@ -817,6 +828,13 @@ void main(void) {
   }
 
 ${LAYER_COLOR}
+  if ((uMode & ${FRESH - 1}) == ${MASKED}) {
+    ivec4 d = ivec4(round(texelFetch(uBack, frag - uBackOffset, 0) * 255.0));
+    int m = int(round(front.a * 255.0));
+    finalColor = vec4(m == 255 ? d : (d * m) >> 8) / 255.0;
+    return;
+  }
+
 ${BLEND_FRONT}}
 `;
 
