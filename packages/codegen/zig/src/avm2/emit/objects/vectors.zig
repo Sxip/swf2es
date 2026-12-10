@@ -37,7 +37,24 @@ pub fn accessOf(em: *MethodEmitter, disp: u32, m: i32, src: i32, argc: u32) Erro
         return .none;
     }
 
+    // The method is a Vector class's own, which a Vector of some type has
+    // from Vector.<*>: asked first, as most calls are no Vector's and the
+    // receiver's kind may take a subtype query.
     const domain = em.domain;
+    const holder = domain.traits.methodTraits.get(@intCast(m));
+    if (holder == .none) {
+        return .none;
+    }
+
+    const h = TypeId.of(holder.index());
+    const vector = h.isBuiltin(domain.vectorIntType) or
+        h.isBuiltin(domain.vectorUintType) or
+        h.isBuiltin(domain.vectorDoubleType) or
+        h.isBuiltin(domain.vectorObjectType);
+    if (!vector) {
+        return .none;
+    }
+
     const t = receiverType(em, src);
     const kind = try properties.vectorKind(em, t);
     const class: TypeId = switch (kind) {
@@ -47,11 +64,7 @@ pub fn accessOf(em: *MethodEmitter, disp: u32, m: i32, src: i32, argc: u32) Erro
         .Object => if (t != domain.vectorObjectType) domain.vectorObjectType else return .none,
         else => return .none,
     };
-
-    // The method is the Vector class's own, which a Vector of some type
-    // has from Vector.<*>.
-    const holder = domain.traits.methodTraits.get(@intCast(m));
-    if (holder == .none or !TypeId.of(holder.index()).isBuiltin(class)) {
+    if (h != class) {
         return .none;
     }
 
