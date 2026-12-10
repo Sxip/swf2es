@@ -1,0 +1,360 @@
+// A SWF played headless in node by playInNode: its traces, flashvars,
+// ExternalInterface's absence and the process's memory; a socket to an
+// echo server, allowed by a socket policy, refused without one, and let
+// through by ignorePolicyFiles; a cross-domain load refused without a
+// crossdomain.xml and allowed by one; frames stepped by hand; and
+// fscommand("quit") and the frames option ending it.
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { createServer as createHttpServer, type Server as HttpServer } from "node:http";
+import { createServer, type Server } from "node:net";
+import { after, test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { playInNode } from "@swf2es/player-hosts/node-play";
+import { compiler } from "../../player/scripts.ts";
+import * as w from "../../swf-writer.ts";
+
+const out = fileURLToPath(new URL("../out/node-play/", import.meta.url));
+mkdirSync(out, { recursive: true });
+const compile = compiler(out);
+
+/** An ActionScript 3 SWF whose document class is `name`, with UseNetwork set. */
+function swfOf(name: string, source: string, frames = 1): Uint8Array {
+  return w.swf({
+    width: 100,
+    height: 50,
+    frameRate: 24,
+    frameCount: frames,
+    tags: [
+      w.fileAttributes(true, true),
+      w.doAbc(compile(name, source), name),
+      w.symbolClass([[0, name]]),
+      ...Array.from({ length: frames }, () => w.showFrame()),
+      w.end(),
+    ],
+  });
+}
+
+const socketSwf = swfOf(
+  "NodePlaySocket",
+  `package {
+  import flash.display.Sprite;
+  import flash.events.*;
+  import flash.external.ExternalInterface;
+  import flash.net.Socket;
+  import flash.system.System;
+  import flash.system.fscommand;
+  public class NodePlaySocket extends Sprite {
+    private var _socket:Socket = new Socket();
+    public function NodePlaySocket() {
+      var params:Object = loaderInfo.parameters;
+      trace("hello " + params.name);
+      trace("external " + ExternalInterface.available);
+      trace("memory " + (System.totalMemory > 0) + " " + (System.totalMemoryNumber > 0) + " " + (System.privateMemory > 0));
+      _socket.addEventListener(Event.CONNECT, connected);
+      _socket.addEventListener(ProgressEvent.SOCKET_DATA, received);
+      _socket.addEventListener(IOErrorEvent.IO_ERROR, failed);
+      _socket.addEventListener(SecurityErrorEvent.SECURITY_ERROR, failed);
+      _socket.connect("127.0.0.1", int(params.port));
+    }
+
+    private function connected(e:Event):void {
+      _socket.writeUTFBytes("ping");
+      _socket.flush();
+    }
+
+    private function received(e:ProgressEvent):void {
+      trace("received " + _socket.readUTFBytes(_socket.bytesAvailable));
+      fscommand("quit");
+    }
+
+    private function failed(e:Event):void {
+      trace("failed " + e.type);
+      fscommand("quit");
+    }
+  }
+}`,
+);
+
+const loadSwf = swfOf(
+  "NodePlayLoad",
+  `package {
+  import flash.display.Sprite;
+  import flash.events.*;
+  import flash.net.URLLoader;
+  import flash.net.URLRequest;
+  import flash.system.fscommand;
+  public class NodePlayLoad extends Sprite {
+    private var _loader:URLLoader = new URLLoader();
+    public function NodePlayLoad() {
+      _loader.addEventListener(Event.COMPLETE, loaded);
+      _loader.addEventListener(IOErrorEvent.IO_ERROR, failed);
+      _loader.addEventListener(SecurityErrorEvent.SECURITY_ERROR, failed);
+      _loader.load(new URLRequest(loaderInfo.parameters.data));
+    }
+
+    private function loaded(e:Event):void {
+      trace("loaded " + _loader.data);
+      fscommand("quit");
+    }
+
+    private function failed(e:Event):void {
+      trace("failed " + e.type);
+      fscommand("quit");
+    }
+  }
+}`,
+);
+
+const frameSwf = swfOf(
+  "NodePlayFrames",
+  `package {
+  import flash.display.Sprite;
+  import flash.events.Event;
+  import flash.system.System;
+  public class NodePlayFrames extends Sprite {
+    private var _frames:int = 0;
+    public function NodePlayFrames() {
+      addEventListener(Event.ENTER_FRAME, entered);
+    }
+
+    private function entered(e:Event):void {
+      _frames++;
+      trace("frame " + _frames);
+      if (_frames == 3 && loaderInfo.parameters.exit == "true") {
+        System.exit(7);
+      }
+    }
+  }
+}`,
+);
+
+const servers: (Server | HttpServer)[] = [];
+after(() => {
+  for (const server of servers) {
+    server.close();
+  }
+});
+
+async function listen<T extends Server | HttpServer>(server: T): Promise<number> {
+  servers.push(server);
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  return address.port;
+}
+
+/** A server that answers "ping" with "pong" and anything else, a policy request among them, with nothing. */
+function echoServer(): Promise<number> {
+  return listen(
+    createServer((peer) => {
+      peer.on("data", (bytes) => {
+        if (bytes.toString() === "ping") {
+          peer.write("pong");
+        }
+      });
+      peer.on("error", () => {});
+    }),
+  );
+}
+
+/** A socket policy server granting `domain` the ports `ports`. */
+function policyServer(domain: string, ports: string): Promise<number> {
+  return listen(
+    createServer((peer) => {
+      peer.on("data", (bytes) => {
+        if (bytes.toString().startsWith("<policy-file-request/>")) {
+          peer.end(
+            `<cross-domain-policy><allow-access-from domain="${domain}" to-ports="${ports}"/></cross-domain-policy>\0`,
+          );
+        }
+      });
+      peer.on("error", () => {});
+    }),
+  );
+}
+
+/** A port nothing listens on. */
+async function closedPort(): Promise<number> {
+  const server = createServer();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  server.close();
+  await once(server, "close");
+  return address.port;
+}
+
+/** Play `swf` from a local file, its traces gathered, until it ends. */
+async function play(
+  swf: Uint8Array,
+  options: Parameters<typeof playInNode>[1] = {},
+): Promise<{ lines: string[]; refused: string[]; code: number; frames: number }> {
+  const lines: string[] = [];
+  const refused: string[] = [];
+  const player = playInNode(swf, {
+    url: pathToFileURL(`${out}movie.swf`).href,
+    trace: null,
+    onRefused: (message) => refused.push(message),
+    ...options,
+  });
+  player.on("trace", (line) => lines.push(line));
+  const code = await player.exited;
+  return { lines, refused, code, frames: player.frames };
+}
+
+test("a SWF traces, reads its flashvars, and connects as its server's socket policy allows", async () => {
+  const port = await echoServer();
+  const policy = await policyServer("*", String(port));
+  const { lines, refused, code } = await play(socketSwf, {
+    parameters: `name=node&port=${port}`,
+    socketPolicyPort: policy,
+  });
+
+  assert.deepEqual(lines, [
+    "hello node",
+    "external false",
+    "memory true true true",
+    "received pong",
+  ]);
+  assert.deepEqual(refused, []);
+  assert.equal(code, 0);
+});
+
+test("a socket no policy grants is refused, unless policy files are ignored", async () => {
+  const port = await echoServer();
+  const none = await closedPort();
+  const refusedRun = await play(socketSwf, {
+    parameters: { name: "node", port: String(port) },
+    socketPolicyPort: none,
+    masterSocketTimeout: 500,
+    policyTimeout: 500,
+  });
+  assert.equal(refusedRun.lines.at(-1), "failed ioError");
+  assert.equal(refusedRun.refused.length, 1);
+  assert.match(refusedRun.refused[0], /no socket policy on 127\.0\.0\.1 grants a local SWF/);
+
+  // A policy for another domain grants a local SWF nothing either.
+  const other = await policyServer("example.com", String(port));
+  const otherRun = await play(socketSwf, {
+    parameters: { name: "node", port: String(port) },
+    socketPolicyPort: other,
+    policyTimeout: 500,
+  });
+  assert.equal(otherRun.lines.at(-1), "failed ioError");
+
+  for (const ignorePolicyFiles of [true, ["127.0.0.1"]]) {
+    const ignored = await play(socketSwf, {
+      parameters: { name: "node", port: String(port) },
+      socketPolicyPort: none,
+      ignorePolicyFiles,
+    });
+    assert.equal(ignored.lines.at(-1), "received pong");
+    assert.deepEqual(ignored.refused, []);
+  }
+
+  const elsewhere = await play(socketSwf, {
+    parameters: { name: "node", port: String(port) },
+    socketPolicyPort: none,
+    masterSocketTimeout: 500,
+    policyTimeout: 500,
+    ignorePolicyFiles: ["example.com"],
+  });
+  assert.equal(elsewhere.lines.at(-1), "failed ioError");
+});
+
+test("a remote SWF reads another origin's data only as its crossdomain.xml grants", async () => {
+  let policy: string | null = null;
+  const dataPort = await listen(
+    createHttpServer((request, response) => {
+      if (request.url === "/crossdomain.xml" && policy !== null) {
+        response.writeHead(200, { "Content-Type": "text/x-cross-domain-policy" });
+        response.end(policy);
+      } else if (request.url === "/data.txt") {
+        response.writeHead(200, { "Content-Type": "text/plain" });
+        response.end("payload");
+      } else {
+        response.writeHead(404);
+        response.end();
+      }
+    }),
+  );
+  const swfPort = await listen(
+    createHttpServer((request, response) => {
+      if (request.url === "/movie.swf") {
+        response.writeHead(200, { "Content-Type": "application/x-shockwave-flash" });
+        response.end(loadSwf);
+      } else if (request.url === "/same.txt") {
+        response.end("own");
+      } else {
+        response.writeHead(404);
+        response.end();
+      }
+    }),
+  );
+  const run = async (data: string) => {
+    const lines: string[] = [];
+    const refused: string[] = [];
+    const player = playInNode(`http://127.0.0.1:${swfPort}/movie.swf`, {
+      parameters: { data },
+      trace: (line) => lines.push(line),
+      onRefused: (message) => refused.push(message),
+    });
+    assert.equal(await player.exited, 0);
+    assert.equal(player.network?.sandboxType, "remote");
+    return { lines, refused };
+  };
+
+  // Its own origin's needs none; a relative URL resolves against the SWF's.
+  assert.deepEqual((await run("same.txt")).lines, ["loaded own"]);
+
+  const denied = await run(`http://127.0.0.1:${dataPort}/data.txt`);
+  assert.deepEqual(denied.lines, ["failed ioError"]);
+  assert.match(
+    denied.refused[0],
+    /no policy file on http:\/\/127\.0\.0\.1:\d+ grants 127\.0\.0\.1/,
+  );
+
+  policy = '<cross-domain-policy><allow-access-from domain="127.0.0.1"/></cross-domain-policy>';
+  assert.deepEqual((await run(`http://127.0.0.1:${dataPort}/data.txt`)).lines, ["loaded payload"]);
+});
+
+test("a local SWF reads no file but itself with the network, and its directory's without", async () => {
+  writeFileSync(`${out}beside.txt`, "beside");
+  const withNetwork = await play(loadSwf, { parameters: { data: "beside.txt" } });
+  assert.deepEqual(withNetwork.lines, ["failed ioError"]);
+  assert.match(withNetwork.refused[0], /reads no local file but itself/);
+
+  const withFiles = await play(loadSwf, {
+    parameters: { data: "beside.txt" },
+    sandboxType: "localWithFile",
+  });
+  assert.deepEqual(withFiles.lines, ["loaded beside"]);
+});
+
+test("frames step by hand, and System.exit ends the player with its code", async () => {
+  const player = playInNode(frameSwf, { manual: true, trace: null, parameters: { exit: "true" } });
+  const lines: string[] = [];
+  player.on("trace", (line) => lines.push(line));
+  await player.ready;
+  assert.equal(await player.step(2), 2);
+  assert.deepEqual(lines, ["frame 1", "frame 2"]);
+
+  // The third frame exits: no more play after it.
+  assert.equal(await player.step(5), 1);
+  assert.equal(await player.exited, 7);
+  assert.deepEqual(lines, ["frame 1", "frame 2", "frame 3"]);
+});
+
+test("the frames option ends a real-time player once they have played", async () => {
+  const started = performance.now();
+  const { lines, code, frames } = await play(frameSwf, { frames: 4, fps: 50 });
+  assert.equal(code, 0);
+  assert.ok(frames >= 4, `${frames} frames`);
+  assert.deepEqual(lines.slice(0, 4), ["frame 1", "frame 2", "frame 3", "frame 4"]);
+  // At 50 frames a second, not the SWF's 24.
+  assert.ok(performance.now() - started < 5000);
+});

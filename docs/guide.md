@@ -783,6 +783,86 @@ To draw the player, see `RenderView` (`@swf2es/player/scene`,
 
 ## Run a SWF headless in node
 
+### Play in node
+
+`playInNode` (`@swf2es/player-hosts/node-play`) plays a SWF in node as a
+standalone player would: its scripts, timeline, timers, loads, sockets
+and Workers, frames played in real time at the SWF's frame rate, and
+nothing drawn.
+
+```ts
+import { playInNode } from "@swf2es/player-hosts/node-play";
+
+const play = playInNode("movie.swf", {
+  // or bytes, or an http(s) or file: URL
+  parameters: { server: "game.example" }, // flashvars, or "server=game.example"
+});
+play.on("trace", (line) => {}); // trace() also goes to stdout unless `trace: null`
+await play.ready; // loaded, its document class constructed
+const code = await play.exited; // fscommand("quit"), System.exit(code), or play.stop()
+```
+
+The handle has `player` and `scripting` once ready, `frames` played,
+`stop(code)`, and the events `trace`, `fscommand`, `uncaught` and
+`exit`. Its options:
+
+- `fps` holds the frame rate at a number, against what the SWF's scripts
+  set; `frames` ends it once that many have played.
+- `manual: true` plays a frame only as `await play.step(n)` asks, each
+  after the loads asked for before it have arrived, and with `getTimer()`
+  and the timers following the frames, so that a test runs the same each
+  time.
+- `trace`, `onUncaught` and `onRefused` take a line, an error no script
+  caught, and why a request or socket was refused: stdout, and stderr for
+  the other two, by default; null for nowhere.
+- `externalInterface` takes an `ExternalInterfaceHost`; without one,
+  `ExternalInterface.available` is false.
+- `drawer` takes a renderer for `BitmapData.draw` of display objects;
+  without one, that draw is not supported, and nothing else needs one.
+- `fetch`, `socket`, `storage` (memory by default), `platform`,
+  `quality`, `apiVersion`, `base` and `url` (the SWF's, where it is
+  given as bytes) are as for `Scripting`.
+
+`flash.system.System.totalMemory` and `totalMemoryNumber` report V8's
+heap in use and its array buffers, `freeMemory` the heap V8 holds and
+does not use, and `privateMemory` the process's resident set: Flash
+counted its own allocator's pages, which these stand in for, and they
+come out alike (in adl, a 50 MB ByteArray adds 50 MB to `totalMemory`,
+and the process's memory is in the hundred megabytes). In a browser,
+`Scripting`'s `memory` reads Chrome's `performance.memory`, and the
+values are 0 where there is none.
+
+### Sandboxes and policy files
+
+The SWF plays in Flash's sandbox for it, and its requests and sockets
+are judged as Flash Player judged them (`NodeNetwork`,
+`@swf2es/player-hosts/node`), by the same policy code as the desktop
+app's:
+
+- From an http(s) URL it is `remote`: no local file, and its own
+  origin's data. A local one is `localWithNetwork` where its
+  FileAttributes' UseNetwork bit is set, reaching the network and no
+  file but itself, else `localWithFile`, reading the files beside it and
+  below and no network. `sandboxType: "localTrusted"` reaches both.
+- Reading data from another origin, or sending it headers of its own,
+  needs that origin's `/crossdomain.xml` (and those
+  `Security.loadPolicyFile` named, as its meta-policy allows) to grant
+  the SWF's domain, or `domain="*"` for a local SWF.
+- Every socket, its own server's included, needs the server's socket
+  policy: the master one on port 843 (`socketPolicyPort`), then the one
+  on the port itself. Refused, the socket fails with an IOErrorEvent.
+- `ignorePolicyFiles: true` takes every host's policy files to grant
+  whatever one could, and `ignorePolicyFiles: ["host", ...]` those
+  hosts' alone, as the desktop app's `--ignore-policy-files`.
+  `nodeSocketHost()` asks the same of its sockets, as a local SWF's by
+  default; `nodeSocketHost({ ignorePolicyFiles: true })` connects
+  anywhere, as it did before it asked.
+
+### Set up the player yourself
+
+`playInNode` is the player's own pieces put together; a host that wants
+them otherwise sets them up itself:
+
 ```ts
 import { readFile } from "node:fs/promises";
 import { createCodegen } from "@swf2es/codegen";
@@ -1238,8 +1318,10 @@ configure({
 
 A player you set up yourself takes `socket:` from
 `webSocketSocketHost(urlFor)` (`@swf2es/player-hosts/websocket`). In node,
-`nodeSocketHost()` (`@swf2es/player-hosts/node`) connects directly, and
-so does the desktop app, through its main process; both send each write
+`nodeSocketHost()` (`@swf2es/player-hosts/node`) connects directly, once
+the server's socket policy allows it, as Flash Player asked (see [Play in
+node](#play-in-node)), and so does the desktop app, through its main
+process; both send each write
 at once, without Nagle's algorithm, unless an AIR SWF set `tcpNoDelay`
 to false before it connected. An embedder with a transport of its own
 gives it as `configure({ sockets })`; its `connect(host, port, events,

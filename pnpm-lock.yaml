@@ -133,6 +133,9 @@ importers:
 
   packages/player-hosts:
     dependencies:
+      '@swf2es/codegen':
+        specifier: workspace:*
+        version: link:../codegen
       '@swf2es/player':
         specifier: workspace:*
         version: link:../player
