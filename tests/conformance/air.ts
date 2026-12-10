@@ -15,9 +15,11 @@ const out = `${here}out/air/`;
 const fixture = `${here}../player/fixtures/AirFloat.abc`;
 const reference = `${here}../player/references/air-float/trace.txt`;
 mkdirSync(out, { recursive: true });
+const amxmlc = readyAirTool("amxmlc");
 const compiled = spawnSync(
-  readyAirTool("amxmlc").command,
+  amxmlc.command,
   [
+    ...amxmlc.args,
     "-compiler.float=true",
     "-strict=false",
     "-debug=false",

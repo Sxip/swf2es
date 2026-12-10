@@ -6,10 +6,10 @@
 //   node oracle/flash.ts <file.swf> [frames, default 1] [frame to capture...] [low|medium|high|best]
 //   node oracle/flash.ts --root <file.swf> [frames, default 2]
 //
-// adl and amxmlc are the ADL and AMXMLC environment variables, else
-// swf2es/flash-containers' adl-container and amxmlc-container, else an AIR
-// SDK's on PATH (oracle/air-tools.ts); a run says which adl on its first
-// line. An adl that runs AIR's Windows runtime under Wine in a flatpak sees
+// adl and amxmlc are the ADL and AMXMLC environment variables, else, on
+// Linux, the AIR SDK's in swf2es's own container (oracle/containers.ts),
+// else an AIR SDK's on PATH (oracle/air-tools.ts); a run says which adl on
+// its first line. An adl that runs AIR's Windows runtime under Wine in a flatpak sees
 // only the home directory, and a container only the directories it mounts,
 // so everything it reads is written under oracle/out/flash and named by
 // paths relative to it. AIR runs one instance of an application
@@ -31,7 +31,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 // The built package, as the tests use it: node runs its .js, not its sources.
 import { backgroundColor, isAs3, readSwf, tags } from "../packages/format/dist/index.js";
-import { type AirToolName, describeAdl, readyAirTool } from "./air-tools.ts";
+import { type AirTool, type AirToolName, describeAdl, readyAirTool } from "./air-tools.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = resolve(here, "out/flash");
@@ -108,14 +108,14 @@ const QUALITIES = ["low", "medium", "high", "best"];
 
 let told = false;
 
-function tool(name: AirToolName): string {
+function tool(name: AirToolName): AirTool {
   const found = readyAirTool(name);
   if (name === "adl" && !told) {
     told = true;
     console.error(`flash oracle: ${describeAdl(found)}`);
   }
 
-  return found.command;
+  return found;
 }
 
 // Traces kept; AIR's float type off, as Flash Player content has none; the
@@ -136,9 +136,12 @@ function compiled(source: string, name: string): string {
   const swf = join(out, `${name}-${hash}.swf`);
   if (!existsSync(swf)) {
     mkdirSync(out, { recursive: true });
-    const result = spawnSync(tool("amxmlc"), [...HARNESS_FLAGS, "-output", swf, source], {
-      encoding: "utf8",
-    });
+    const amxmlc = tool("amxmlc");
+    const result = spawnSync(
+      amxmlc.command,
+      [...amxmlc.args, ...HARNESS_FLAGS, "-output", swf, source],
+      { encoding: "utf8" },
+    );
     if (!existsSync(swf)) {
       throw new Error(`amxmlc failed:\n${result.stdout}${result.stderr}`);
     }
@@ -309,11 +312,16 @@ async function runRoot(job: FlashJob, timeout: number, timed: boolean): Promise<
   let adl: ChildProcess | null = null;
   try {
     const flags = timed ? ["-nodebug"] : [];
-    adl = spawn(tool("adl"), [...flags, `${id}.xml`, ".", "--", String(job.frames)], {
-      cwd: out,
-      detached: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    const found = tool("adl");
+    adl = spawn(
+      found.command,
+      [...found.args, ...flags, `${id}.xml`, ".", "--", String(job.frames)],
+      {
+        cwd: out,
+        detached: true,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
     let traces = "";
     let ended = "";
     adl.stdout?.resume();
@@ -339,7 +347,7 @@ async function runRoot(job: FlashJob, timeout: number, timed: boolean): Promise<
     });
     splitOutput(traces, [result]);
     result.incomplete = !traces.includes(`${MARK}end 0`);
-    // One that never reached the helper failed to start, as a container's wrapper does: why.
+    // One that never reached the helper failed to start, as a container that cannot run: why.
     if (result.incomplete && ended && !traces.includes(MARK)) {
       const said = traces.trim().slice(-2000);
       result.errors.push(said ? `${ended}: ${said}` : ended);
@@ -403,7 +411,8 @@ async function runAdl(jobs: FlashJob[], timeout: number, timed: boolean): Promis
     // The debugger's bookkeeping slows the JIT's code (object creation
     // about 1.7 times): a timing runs without it, its traces as before.
     const flags = timed ? ["-nodebug"] : [];
-    adl = spawn(tool("adl"), [...flags, `${id}.xml`, ".", "--", String(port)], {
+    const found = tool("adl");
+    adl = spawn(found.command, [...found.args, ...flags, `${id}.xml`, ".", "--", String(port)], {
       cwd: out,
       detached: true,
       stdio: ["ignore", "pipe", "pipe"],

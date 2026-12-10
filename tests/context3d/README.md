@@ -76,8 +76,8 @@ own a running test's resources.
 
 `reference.json` is the trace from the same AS3 source in AIR, using direct
 render mode. To check it in AIR (adl as `oracle/flash.ts` takes it: `ADL`,
-else flash-containers' `adl-container`, else an AIR SDK on PATH; in a
-container, with `FLASH_CONTAINERS_GPU=/dev/dri/renderD<n>`, an Intel or AMD
+else swf2es's container, `oracle/containers.ts`, else an AIR SDK on PATH; in
+the container, with `SWF2ES_FLASH_GPU=/dev/dri/renderD<n>`, an Intel or AMD
 GPU's render node, as on the CPU some probes differ from the references):
 
 ```sh

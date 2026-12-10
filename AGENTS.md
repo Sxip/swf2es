@@ -54,12 +54,18 @@ pnpm tamarin:swf2es [--update-baseline | --relax] [prefix...]   # the same tests
                               # swf2es-baseline.json (compiles them itself, without avmshell)
 node oracle/flash.ts file.swf [frames] [capture...] [low|medium|high|best]
                               # what Flash traces and draws, with AIR's adl (not in CI); adl and
-                              # amxmlc are ADL and AMXMLC, else, on Linux, adl-container and
-                              # amxmlc-container (swf2es/flash-containers: clone it, put its bin/
-                              # on PATH or name the clone in FLASH_CONTAINERS, accept the AIR SDK's
-                              # licence at the first run's prompt or with
-                              # FLASH_CONTAINERS_ACCEPT_LICENSES=yes), else an AIR SDK's on PATH;
+                              # amxmlc are ADL and AMXMLC, else, on Linux with podman or docker,
+                              # the AIR SDK's in swf2es's container (oracle/containers/, built on
+                              # first use: accept the licences at its prompt or with
+                              # SWF2ES_FLASH_ACCEPT_LICENSES=yes), else an AIR SDK's on PATH;
                               # a run's first line says which adl. The oracles below take it so too
+pnpm flash:build [adl|fp32|fp11|wine...]   # build the Flash runtimes' images again (adl by
+                              # default; oracle/containers/README.md: licences, GPU, sizes);
+                              # node oracle/containers.ts run adl <adl|amxmlc> [args...] runs
+                              # one, --prune removes images of older sources
+node oracle/projector.ts <fp32|fp32-debug|fp11|fp11-debug> file.swf [--timeout s]
+                              [--capture sec:file.png] [--vnc port]   # Flash Player's projector
+                              # in a container: a debug one's traces on stdout, 124 on timeout
 node oracle/flash.ts --root file.swf [frames, 2 at least]   # what it traces run as the
                               # application's content, at its own version: traces only, AS3 only
 node tests/player/run.ts [--shard i/n] [case...]   # the player's cases in Chrome vs Flash's
@@ -75,7 +81,7 @@ pnpm corpus [--update-baseline] [--diff [--dump]] [prefix...]   # the player on 
 node tests/player/corpus/check-references.ts [prefix...]   # the corpus's expected outputs vs Flash
 node tests/context3d/oracle.ts [--update] [--<fixture>]   # a Stage3D probe's trace in AIR vs its
                               # reference (tests/context3d/README.md); in a container it needs
-                              # FLASH_CONTAINERS_GPU=/dev/dri/renderD<n>, an Intel or AMD GPU's
+                              # SWF2ES_FLASH_GPU=/dev/dri/renderD<n>, an Intel or AMD GPU's
                               # render node (ls -l /dev/dri/by-path), as on the CPU some differ
 node tests/fuzz/abc.ts [cases, 2000] [seed, 1]   # malformed ABCs: codegen never traps, its modules
                               # parse, JIT equals AOT (SWF2ES_CHECKED=1 on the 0xAA build)
