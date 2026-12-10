@@ -610,6 +610,26 @@ test("AS3 localWithNetwork saves live under #localWithNet, skip http URLs, and m
         "LocalNetRead",
       ),
       script(
+        "LocalNetClear",
+        `var own:SharedObject = SharedObject.getLocal("save");
+        own.clear();`,
+        "LocalNetClear",
+      ),
+      script(
+        "LocalNetEmptyFlush",
+        `var own:SharedObject = SharedObject.getLocal("save");
+        delete own.data.secret;
+        delete own.data.updated;
+        own.flush();`,
+        "LocalNetEmptyFlush",
+      ),
+      script(
+        "LocalNetReopen",
+        `var own:SharedObject = SharedObject.getLocal("save");
+        trace("reopen=" + own.data.secret);`,
+        "LocalNetReopen",
+      ),
+      script(
         "HttpLocalNet",
         `var so:SharedObject = SharedObject.getLocal("httpSave");
         so.data.v = 1;
@@ -642,7 +662,23 @@ test("AS3 localWithNetwork saves live under #localWithNet, skip http URLs, and m
   const netLines = await runSandbox("LocalNetRead", "file://file/tok/game.swf", "localWithNetwork");
   assert.deepEqual(netLines, ["own undefined undefined"]);
   assert.ok(stored.has("#localWithNet/tok/game.swf/save#amf3"));
+  assert.equal(stored.has("file/tok/game.swf/save#amf3"), false);
   assert.ok(stored.has("#localWithNet//shared#amf3"));
+
+  // Clearing a migrated desktop localWithNetwork save stays empty on reopen.
+  await runSandbox("LocalNetClear", "file://file/tok/game.swf", "localWithNetwork");
+  assert.deepEqual(
+    await runSandbox("LocalNetReopen", "file://file/tok/game.swf", "localWithNetwork"),
+    ["reopen=undefined"],
+  );
+
+  // Flushing empty data on a freshly migrated save also stays empty on reopen.
+  await runSandbox("LocalFileSeed", "file://file/tok/empty.swf", "localWithFile");
+  await runSandbox("LocalNetEmptyFlush", "file://file/tok/empty.swf", "localWithNetwork");
+  assert.deepEqual(
+    await runSandbox("LocalNetReopen", "file://file/tok/empty.swf", "localWithNetwork"),
+    ["reopen=undefined"],
+  );
 
   await runSandbox("HttpLocalNet", "https://example.test/app/game.swf", "localWithNetwork");
   assert.ok(stored.has("example.test/app/game.swf/httpSave#amf3"));

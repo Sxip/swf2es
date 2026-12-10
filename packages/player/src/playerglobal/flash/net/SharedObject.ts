@@ -259,13 +259,24 @@ export function sharedObjectNatives(s: Scripting): avm2.Natives {
       o.$client = o;
       let amf3 = s.storage.get(key + AMF3_KEY);
       let stored = amf3 ?? s.storage.get(key);
-      // Desktop localWithNetwork SWFs previously wrote under their host (e.g. file/<token>/x.swf/name);
-      // migrate only default own-path saves, never "/" or directory keys.
+      // Desktop localWithNetwork SWFs previously wrote under their host (e.g.
+      // file/<token>/x.swf/name); move only default own-path saves, never "/"
+      // or directory keys, so clear() and empty flushes stick.
       if (stored === null && !explicitPath && localNet) {
         const legacyKey = `${url.host}${own.startsWith("/") ? "" : "/"}${own}/${text}${secure ? "#secure" : ""}`;
         amf3 = s.storage.get(legacyKey + AMF3_KEY);
         stored = amf3 ?? s.storage.get(legacyKey);
+        if (stored !== null) {
+          try {
+            s.storage.set(amf3 !== null ? key + AMF3_KEY : key, stored);
+            remove(legacyKey);
+            remove(legacyKey + AMF3_KEY);
+          } catch {
+            // Keep the read bytes in memory without deleting the old key if storage refuses writes.
+          }
+        }
       }
+
       o.$data = (stored && deserialize(stored, amf3 === null)) ?? s.rt.newObject([]);
       o.$saved = saved(o);
       open.set(key, o);

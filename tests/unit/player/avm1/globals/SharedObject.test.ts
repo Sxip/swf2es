@@ -388,6 +388,122 @@ test("loaded AVM1 child SWF keys SharedObject by its own URL and only migrates s
 
   assert.deepEqual(sameLines, ["same own=yes root=undefined"]);
   assert.ok(stored.has("host.test/app/game.swf/save"));
+
+  // Clearing a migrated same-origin child save stays empty on reopen without wiping the loader's.
+  const runSameChild = async (childSource: string) => {
+    const childBytes = swfOf(childSource);
+    const out: string[] = [];
+    const p = new Player(
+      swfOf(`
+        this.createEmptyMovieClip("box", 1);
+        box.loadMovie("https://host.test/app/game.swf");
+      `),
+      null,
+      new Avm1(codegen, {
+        print: (l) => out.push(l),
+        url: "https://host.test/app/loader.swf",
+        storage,
+        fetch: async ({ url }) => {
+          if (url === "https://host.test/app/game.swf") {
+            return { bytes: childBytes, status: 200, headers: [], url };
+          }
+
+          throw new Error(`unexpected fetch ${url}`);
+        },
+      }),
+    );
+    await p.start();
+    for (let i = 0; i < 4; i++) {
+      p.tick();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+
+    return out;
+  };
+
+  const clearedLines = await runSameChild(`
+    var so = SharedObject.getLocal("save");
+    trace("before=" + so.data.updated);
+    so.clear();
+  `);
+  assert.deepEqual(clearedLines, ["before=2"]);
+
+  const reopenedLines = await runSameChild(`
+    var so = SharedObject.getLocal("save");
+    trace("after=" + so.data.fromMain + "," + so.data.updated);
+  `);
+  assert.deepEqual(reopenedLines, ["after=undefined,undefined"]);
+  // The loader's own save is still intact.
+  assert.ok(stored.has("host.test/app/loader.swf/save"));
+
+  // Clearing immediately on first open of a migrated save also sticks on reopen.
+  const freshClear = await (async () => {
+    const childBytes = swfOf(`
+      var so = SharedObject.getLocal("save");
+      trace("fresh=" + so.data.fromMain);
+      so.clear();
+    `);
+    const out: string[] = [];
+    const p = new Player(
+      swfOf(`
+        this.createEmptyMovieClip("box", 1);
+        box.loadMovie("https://host.test/app/other.swf");
+      `),
+      null,
+      new Avm1(codegen, {
+        print: (l) => out.push(l),
+        url: "https://host.test/app/loader.swf",
+        storage,
+        fetch: async ({ url }) => {
+          if (url === "https://host.test/app/other.swf") {
+            return { bytes: childBytes, status: 200, headers: [], url };
+          }
+
+          throw new Error(`unexpected fetch ${url}`);
+        },
+      }),
+    );
+    await p.start();
+    for (let i = 0; i < 4; i++) {
+      p.tick();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+
+    return out;
+  })();
+  assert.deepEqual(freshClear, ["fresh=yes"]);
+
+  const freshReopen: string[] = [];
+  const freshReopenChild = swfOf(`
+    var so = SharedObject.getLocal("save");
+    trace("reopen=" + so.data.fromMain);
+  `);
+  const freshReopenPlayer = new Player(
+    swfOf(`
+      this.createEmptyMovieClip("box", 1);
+      box.loadMovie("https://host.test/app/other.swf");
+    `),
+    null,
+    new Avm1(codegen, {
+      print: (l) => freshReopen.push(l),
+      url: "https://host.test/app/loader.swf",
+      storage,
+      fetch: async ({ url }) => {
+        if (url === "https://host.test/app/other.swf") {
+          return { bytes: freshReopenChild, status: 200, headers: [], url };
+        }
+
+        throw new Error(`unexpected fetch ${url}`);
+      },
+    }),
+  );
+  await freshReopenPlayer.start();
+  for (let i = 0; i < 4; i++) {
+    freshReopenPlayer.tick();
+    await new Promise((r) => setTimeout(r, 0));
+  }
+
+  assert.deepEqual(freshReopen, ["reopen=undefined"]);
 });
 
 test("AVM1 localWithNetwork saves live under #localWithNet, skip http URLs, and migrate only own-path keys", async () => {
@@ -440,7 +556,34 @@ test("AVM1 localWithNetwork saves live under #localWithNet, skip http URLs, and 
   await netPlayer.start();
   assert.deepEqual(netLines, ["own undefined undefined"]);
   assert.ok(stored.has("#localWithNet/tok/game.swf/save"));
+  assert.equal(stored.has("file/tok/game.swf/save"), false);
   assert.ok(stored.has("#localWithNet//shared"));
+
+  // Clearing a migrated desktop localWithNetwork save stays empty on reopen.
+  const clearPlayer = new Player(
+    swfOf(`var own = SharedObject.getLocal("save"); own.clear();`),
+    null,
+    new Avm1(codegen, {
+      url: "file://file/tok/game.swf",
+      sandboxType: "localWithNetwork",
+      storage,
+    }),
+  );
+  await clearPlayer.start();
+
+  const reopenLines: string[] = [];
+  const reopenPlayer = new Player(
+    swfOf(`var own = SharedObject.getLocal("save"); trace("reopen=" + own.data.secret);`),
+    null,
+    new Avm1(codegen, {
+      print: (l) => reopenLines.push(l),
+      url: "file://file/tok/game.swf",
+      sandboxType: "localWithNetwork",
+      storage,
+    }),
+  );
+  await reopenPlayer.start();
+  assert.deepEqual(reopenLines, ["reopen=undefined"]);
 
   // An HTTP main SWF configured as localWithNetwork keys under its host, matching AS3.
   const httpPlayer = new Player(
