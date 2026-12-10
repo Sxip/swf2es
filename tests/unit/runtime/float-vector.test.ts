@@ -83,6 +83,7 @@ test("FloatVector.resizeSplice and Vector._spliceHelper handle large inserts saf
   for (const n of [1, 2, 3, 4]) {
     fv.push(n);
   }
+
   fv.resizeSplice(1, 2, 150_000);
   assert.equal(fv.length, 150_002);
   assert.equal(fv.data[0], 1);
@@ -90,7 +91,7 @@ test("FloatVector.resizeSplice and Vector._spliceHelper handle large inserts saf
   assert.equal(fv.data[150_000], 0);
   assert.equal(fv.data[150_001], 4);
 
-  // Exercise Vector$int::_spliceHelper directly with 150,000 inserted elements.
+  // Exercise Vector$int::_spliceHelper across same-size, small, delete and 150k inserts.
   const rt = new avm2.Runtime(() => ({}), {});
   const spliceHelper =
     vectorNatives["__AS3__.vec::Vector$int#__AS3__.vec:Vector$int::_spliceHelper"](rt);
@@ -100,6 +101,13 @@ test("FloatVector.resizeSplice and Vector._spliceHelper handle large inserts saf
       cls: { $fill: 0, $convert: (_r: avm2.Runtime, _c: unknown, v: unknown) => Number(v) | 0 },
     },
   };
+  spliceHelper.call(vec as unknown as avm2.AsObject, 1, 1, 1, { $a: [25] }, 0);
+  assert.deepEqual(vec.$a, [10, 25, 30, 40]);
+  spliceHelper.call(vec as unknown as avm2.AsObject, 1, 1, 0, { $a: [15] }, 0);
+  assert.deepEqual(vec.$a, [10, 15, 25, 30, 40]);
+  spliceHelper.call(vec as unknown as avm2.AsObject, 1, 0, 1, { $a: [] }, 0);
+  assert.deepEqual(vec.$a, [10, 25, 30, 40]);
+
   const incoming = { $a: Array.from({ length: 150_000 }, (_, i) => i + 1) };
   spliceHelper.call(vec as unknown as avm2.AsObject, 1, 150_000, 2, incoming, 0);
   assert.equal(vec.$a.length, 150_002);
