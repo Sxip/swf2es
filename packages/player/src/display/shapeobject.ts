@@ -218,7 +218,9 @@ function sameFilters(a: readonly Filter[], b: readonly Filter[]): boolean {
  * the same as a NaN and -0 as 0; but a NaN is no Infinity, which JSON
  * wrote alike, the keys' order is no difference, and an object (a shader,
  * the snapshot of its kernel) is the same only as itself, where JSON wrote
- * the snapshot's Maps as empty.
+ * the snapshot's Maps as empty. Not filters.ts's sameFilterRecords, which
+ * tells -0 from 0 and an undefined key from none: a stale cache keeps the
+ * JSON's answers there.
  */
 export function sameFilter(x: Filter, y: Filter): boolean {
   if (x === y) {

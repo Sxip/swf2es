@@ -1304,6 +1304,17 @@ test("a label is found without ASCII case, the first of a name in order", () => 
   assert.equal(avm1LabelFrame(t, "missing"), undefined);
 });
 
+test("a lower-case label scanned before a capitalised one is the one found", () => {
+  const t = timeline([
+    { name: "ab", frame: 5 },
+    { name: "AB", frame: 2 },
+  ]);
+  for (const q of ["ab", "AB", "Ab", "aB"]) {
+    assert.equal(avm1LabelFrame(t, q), scanned(t, q), q);
+    assert.equal(avm1LabelFrame(t, q), 5, q);
+  }
+});
+
 test("each timeline has its own labels", () => {
   const a = timeline([{ name: "Start", frame: 2 }]);
   const b = timeline([{ name: "start", frame: 7 }]);
