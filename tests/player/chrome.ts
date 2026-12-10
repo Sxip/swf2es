@@ -13,8 +13,9 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { GeometryTally } from "./census.ts";
 import { serve } from "./serve.ts";
 
@@ -159,12 +160,63 @@ let executable: string | undefined;
 /** Whether its version has been printed, which the run's log then shows once. */
 let announced = false;
 
+/** The version of the Chromium playwright-core pins, as the browsers.json beside its package.json has it. */
+function pinnedVersion(): string | undefined {
+  try {
+    const manifest = join(
+      dirname(createRequire(import.meta.url).resolve("playwright-core/package.json")),
+      "browsers.json",
+    );
+    const { browsers } = JSON.parse(readFileSync(manifest, "utf8")) as {
+      browsers: { name: string; browserVersion?: string }[];
+    };
+    return browsers.find((b) => b.name === "chromium")?.browserVersion;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Warns when CHROME is not the pinned build: not Chrome, or Chrome of another version. */
+function checkNamed(named: string): void {
+  // chrome.exe opens a window for --version rather than printing it.
+  if (process.platform === "win32") {
+    return;
+  }
+
+  let version = "";
+  try {
+    version = execFileSync(named, ["--version"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 10_000,
+    }).trim();
+  } catch {
+    // The launch says what is wrong with it.
+  }
+
+  if (!version) {
+    return;
+  }
+
+  const pinned = pinnedVersion();
+  if (!version.startsWith("Google Chrome")) {
+    console.error(
+      `warning: CHROME is ${version}, not Google Chrome; the references and draw counts are from the pinned Chrome for Testing${pinned ? ` ${pinned}` : ""}`,
+    );
+  } else if (pinned && version.match(/\d+(?:\.\d+)+/)?.[0] !== pinned) {
+    console.error(
+      `warning: CHROME is ${version}, the pinned build is ${pinned}; results may differ`,
+    );
+  }
+}
+
 /**
  * The Chrome for Testing build playwright-core pins, or CHROME. The
- * references and draw counts are that build's, and another Chromium may
- * draw other pixels (one that adds noise to canvases against
- * fingerprinting failed over a hundred cases), so none stands in for a
- * missing build, and one CHROME names that is not Chrome is warned about.
+ * references and draw counts are that build's, and another Chromium, or
+ * Chrome of another version, may draw other pixels (one that adds noise
+ * to canvases against fingerprinting failed over a hundred cases), so none
+ * stands in for a missing build, and one CHROME names that is not the
+ * pinned build is warned about.
  */
 async function browser(): Promise<string> {
   if (executable) {
@@ -173,24 +225,7 @@ async function browser(): Promise<string> {
 
   const named = process.env.CHROME;
   if (named) {
-    let version = "";
-    try {
-      version = execFileSync(named, ["--version"], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-        timeout: 10_000,
-      }).trim();
-    } catch {
-      // The launch says what is wrong with it.
-    }
-
-    // Chrome on Windows prints no version.
-    if (version && !version.startsWith("Google Chrome")) {
-      console.error(
-        `warning: CHROME is ${version}, not Google Chrome; the references and draw counts are from the pinned Chrome for Testing`,
-      );
-    }
-
+    checkNamed(named);
     executable = named;
     return named;
   }
