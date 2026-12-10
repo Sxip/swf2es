@@ -67,11 +67,27 @@
   (`run.ts` and `runFlash` refuse others, the latter for that job alone).
   An error it leaves uncaught before its first frame ends stops it with
   AIR's dialog, and it comes back incomplete, not run again; a root job
-  times out a while after its last output. adl is not in CI (here it runs the Windows AIR
+  times out a while after its last output. adl is not in CI (it runs the Windows AIR
   runtime under Wine), so what the player's tests compare against is drawn
   once and committed (`tests/player/references`, `node tests/player/run.ts
-  --update`); CI needs only Chrome. The tests' Chrome is pinned: the
-  Chrome for Testing build that the root's exact `playwright-core`
+  --update`); CI needs only Chrome. The oracles take adl and amxmlc from
+  `ADL` and `AMXMLC`, else from swf2es/flash-containers (`adl-container`
+  and `amxmlc-container` on PATH, or in the `bin/` of the clone
+  `FLASH_CONTAINERS` names; on Linux only), else from an AIR SDK on PATH
+  (`oracle/air-tools.ts`), and say which adl as they start. A container's
+  first run, which builds its image and asks for the AIR SDK's licence to
+  be accepted, runs in the foreground before any adl the oracle spawns. The container,
+  the AIR SDK 51.5.1.1 under Wine 11.0 on Xvfb, gives what a desktop's adl
+  gives, byte for byte, but for device text, which follows the X session
+  (a desktop's Xft settings move a pixel by 1 here and there); results are
+  cached without regard to which adl drew them. Stage3D in a container
+  draws on the CPU, where some of `tests/context3d`'s probes differ from
+  their references, drawn on a GPU: `FLASH_CONTAINERS_GPU=/dev/dri/renderD<n>`
+  gives the container an Intel or AMD GPU's render node to draw on. The
+  context3d oracles that capture adl's window from the host's display
+  (composition, viewport and stage layout) use the host's adl, and refuse
+  a container that `ADL` names. The tests' Chrome is pinned: the Chrome
+  for Testing build that the root's exact `playwright-core`
   devDependency names, with every codec branded Chrome has, which `pnpm
   exec playwright-core install --no-shell chromium` puts in
   `~/.cache/ms-playwright` (`PLAYWRIGHT_BROWSERS_PATH` moves it); the full

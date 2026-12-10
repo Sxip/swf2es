@@ -50,12 +50,19 @@ pnpm tamarin --update-baseline [prefix...]   # after an oracle or harness change
 pnpm tamarin:swf2es [--update-baseline | --relax] [prefix...]   # the same tests in swf2es, vs
                               # swf2es-baseline.json (compiles them itself, without avmshell)
 node oracle/flash.ts file.swf [frames] [capture...] [low|medium|high|best]
-                              # what Flash traces and draws, with AIR's adl (not in CI)
+                              # what Flash traces and draws, with AIR's adl (not in CI); adl and
+                              # amxmlc are ADL and AMXMLC, else, on Linux, adl-container and
+                              # amxmlc-container (swf2es/flash-containers: clone it, put its bin/
+                              # on PATH or name the clone in FLASH_CONTAINERS, accept the AIR SDK's
+                              # licence at the first run's prompt or with
+                              # FLASH_CONTAINERS_ACCEPT_LICENSES=yes), else an AIR SDK's on PATH;
+                              # a run's first line says which adl. The oracles below take it so too
 node oracle/flash.ts --root file.swf [frames, 2 at least]   # what it traces run as the
                               # application's content, at its own version: traces only, AS3 only
 node tests/player/run.ts [--shard i/n] [case...]   # the player's cases in Chrome vs Flash's
                               # frames (--shard: every n-th from the i-th, as CI splits them)
 node tests/player/run.ts --update [case...]  # draw the player's references in Flash
+                              # (SWF2ES_FLASH_FRESH=1: not from oracle/out/flash's cache)
 node tests/player/corpus/fetch-ruffle.ts     # Ruffle's test corpus, for the two below
 pnpm corpus [--update-baseline] [--diff [--dump]] [prefix...]   # the player on the corpus's avm1, avm2,
                               # timeline and import_assets tests vs corpus/baseline.json (Chrome; about 5 minutes; CI's
@@ -63,6 +70,10 @@ pnpm corpus [--update-baseline] [--diff [--dump]] [prefix...]   # the player on 
                               # for every failing test, --dump with its whole trace; --distance ranks the
                               # failing tests by the lines they differ on, nearest to passing first
 node tests/player/corpus/check-references.ts [prefix...]   # the corpus's expected outputs vs Flash
+node tests/context3d/oracle.ts [--update] [--<fixture>]   # a Stage3D probe's trace in AIR vs its
+                              # reference (tests/context3d/README.md); in a container it needs
+                              # FLASH_CONTAINERS_GPU=/dev/dri/renderD<n>, an Intel or AMD GPU's
+                              # render node (ls -l /dev/dri/by-path), as on the CPU some differ
 node tests/fuzz/abc.ts [cases, 2000] [seed, 1]   # malformed ABCs: codegen never traps, its modules
                               # parse, JIT equals AOT (SWF2ES_CHECKED=1 on the 0xAA build)
 node tests/fuzz/avm1.ts [cases, 2000] [seed, 1]   # malformed AVM1 action blocks: the decoder
