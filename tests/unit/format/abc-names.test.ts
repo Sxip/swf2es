@@ -126,4 +126,42 @@ test("abcReferences with a wanted set stops early and caps unbounded expansion",
   assert.deepEqual([...hit], ["pkg42::target"]);
   assert.deepEqual([...miss], []);
   assert.equal(all.size, nsCount);
+
+  // Without `wanted`, distinct multiname x namespace expansion stops at the 262,144-pair cap.
+  const capNs = 600;
+  const capNames = 500;
+  const cappedBytes: number[] = [
+    16,
+    0,
+    46,
+    0,
+    ...u30(0),
+    ...u30(0),
+    ...u30(0),
+    ...u30(capNs + capNames + 1),
+  ];
+  for (let i = 0; i < capNs; i++) {
+    cappedBytes.push(...str(`p${i}`));
+  }
+
+  for (let i = 0; i < capNames; i++) {
+    cappedBytes.push(...str(`n${i}`));
+  }
+
+  cappedBytes.push(...u30(capNs + 1));
+  for (let i = 0; i < capNs; i++) {
+    cappedBytes.push(0x16, ...u30(i + 1));
+  }
+
+  cappedBytes.push(...u30(2), ...u30(capNs));
+  for (let i = 0; i < capNs; i++) {
+    cappedBytes.push(...u30(i + 1));
+  }
+
+  cappedBytes.push(...u30(capNames + 1));
+  for (let i = 0; i < capNames; i++) {
+    cappedBytes.push(0x09, ...u30(capNs + i + 1), ...u30(1));
+  }
+
+  assert.equal(abcReferences(Uint8Array.from(cappedBytes)).size, 262_144);
 });

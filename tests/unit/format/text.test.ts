@@ -255,7 +255,7 @@ test("CSMTextSettings reads its flags and its little-endian floats", () => {
   assert.equal(readCsmTextSettings(bytes, tag).gridFit, 1);
 });
 
-test("DefineFont3 shares duplicate glyph offsets and rejects truncated or out-of-range tables", () => {
+test("DefineFont3 caches shared glyph offsets and keeps malformed glyphs empty", () => {
   // Four glyphs with offsets [10, 12, 12, 12]: distinct offsets parsed once and shared.
   const emptyShape = new Uint8Array([0x00, 0x00]);
   const lineShape = new BitWriter()
@@ -307,23 +307,38 @@ test("DefineFont3 shares duplicate glyph offsets and rejects truncated or out-of
   assert.strictEqual(font.glyphs[1].records, font.glyphs[2].records);
   assert.strictEqual(font.glyphs[1].records, font.glyphs[3].records);
 
-  // Truncated offset table claiming 65,535 glyphs on a tiny tag returns no glyphs.
+  // Truncated table claiming 65,535 glyphs shares one cached parse across repeated 0 offsets.
   const truncated = new BitWriter().u16(2).u8(0).u8(0).u8(0).u16(65535).done();
-  const empty = readFont(truncated, {
+  const repeated = readFont(truncated, {
     code: tags.DefineFont3,
     offset: 0,
     length: truncated.length,
     long: true,
   });
-  assert.equal(empty.glyphs.length, 0);
+  assert.equal(repeated.glyphs.length, 65535);
+  assert.strictEqual(repeated.glyphs[0].records, repeated.glyphs[65534].records);
 
-  // Out-of-range glyph offset returns no glyphs.
-  const oob = new BitWriter().u16(3).u8(0).u8(0).u8(0).u16(1).u16(999).u16(4).done();
-  const bad = readFont(oob, {
+  // One out-of-range glyph offset leaves only that glyph empty without dropping valid siblings.
+  const mixed = new BitWriter()
+    .u16(3)
+    .u8(0x04)
+    .u8(0)
+    .u8(0)
+    .u16(2)
+    .u16(6)
+    .u16(999)
+    .u16(6 + lineShape.length)
+    .raw(lineShape)
+    .u16(65)
+    .u16(66)
+    .done();
+  const partial = readFont(mixed, {
     code: tags.DefineFont3,
     offset: 0,
-    length: oob.length,
+    length: mixed.length,
     long: true,
   });
-  assert.equal(bad.glyphs.length, 0);
+  assert.equal(partial.glyphs.length, 2);
+  assert.ok(partial.glyphs[0].records.length > 0);
+  assert.equal(partial.glyphs[1].records.length, 0);
 });

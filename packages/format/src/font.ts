@@ -152,8 +152,6 @@ export function readFont(bytes: Uint8Array, tag: Tag): Font {
   const wideCodes = (flags & 0x04) !== 0;
   const count = r.u16();
   const table = r.pos;
-  const entrySize = wideOffsets ? 4 : 2;
-  const tableBytes = count > 0 ? (count + 1) * entrySize : 0;
   const font: Font = {
     ...named,
     em: tag.code === DefineFont3 ? 20480 : 1024,
@@ -164,7 +162,7 @@ export function readFont(bytes: Uint8Array, tag: Tag): Font {
     leading: 0,
     kerning: new Map(),
   };
-  if (r.overrun || table + tableBytes > tagEnd) {
+  if (r.overrun) {
     return font;
   }
 
@@ -181,11 +179,6 @@ export function readFont(bytes: Uint8Array, tag: Tag): Font {
   const glyphs = font.glyphs;
   for (let i = 0; i < count; i++) {
     const off = offsets[i];
-    if (off > tagEnd - table) {
-      glyphs.length = 0;
-      return font;
-    }
-
     let records = parsed.get(off);
     if (records === undefined) {
       const shape = new SwfReader(bytes, table + off, tagEnd);
@@ -195,6 +188,7 @@ export function readFont(bytes: Uint8Array, tag: Tag): Font {
 
     glyphs.push({ code: 0, records, advance: 0, bounds: null });
   }
+
   if (count > 0) {
     r.pos = table + codeTable;
   }
