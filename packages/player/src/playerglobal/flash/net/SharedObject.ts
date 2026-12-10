@@ -203,9 +203,23 @@ export function sharedObjectNatives(s: Scripting): avm2.Natives {
         throw s.rt.error("Error", 2134);
       }
 
-      // The SWF whose code asks, which a loaded one's is, not the main SWF.
-      const caller = s.code.codeUrl();
-      const url = new URL(caller, "file:///");
+      // The SWF whose code asks, or the SWF that scheduled the running timer (matching adl).
+      // Fall back to the main SWF only when no other SWF has ever been loaded (e.g. a deep
+      // stack under a frozen Error on an SES page); fail closed with #2134 otherwise.
+      const caller =
+        s.code.runningUrl() ??
+        s.timers.activeUrl ??
+        (s.code.everUrls().length === 1 ? s.url : null);
+      if (caller === null) {
+        throw s.rt.error("Error", 2134);
+      }
+
+      let url: URL;
+      try {
+        url = new URL(caller, "file:///");
+      } catch {
+        throw s.rt.error("Error", 2134);
+      }
       // A secure one only for a SWF that came over HTTPS; adl, whose SWFs
       // never do, refuses it so.
       if (secure && url.protocol !== "https:") {

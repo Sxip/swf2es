@@ -647,3 +647,130 @@ test("AS3 localWithNetwork saves live under #localWithNet, skip http URLs, and m
   await runSandbox("HttpLocalNet", "https://example.test/app/game.swf", "localWithNetwork");
   assert.ok(stored.has("example.test/app/game.swf/httpSave#amf3"));
 });
+
+test("setTimeout(SharedObject.getLocal, ...) attributes the call to the SWF that scheduled it", {
+  skip,
+}, async () => {
+  const abcs = compileScripts(
+    [
+      {
+        name: "TimerSoChild",
+        source: `package {
+  import flash.display.Sprite;
+  import flash.net.SharedObject;
+  import flash.utils.setTimeout;
+  public class TimerSoChild extends Sprite {
+    public function TimerSoChild() {
+      setTimeout(SharedObject.getLocal, 0, "own");
+      setTimeout(SharedObject.getLocal, 0, "root", "/");
+      setTimeout(SharedObject.getLocal, 0, "home", "/home/");
+      setTimeout(SharedObject.getLocal, 0, "outside", "/app/");
+    }
+  }
+}`,
+      },
+      {
+        name: "TimerSoHost",
+        source: `package {
+  import flash.display.Loader;
+  import flash.display.Sprite;
+  import flash.net.SharedObject;
+  import flash.net.URLRequest;
+  import flash.utils.setTimeout;
+  public class TimerSoHost extends Sprite {
+    public function TimerSoHost() {
+      setTimeout(SharedObject.getLocal, 0, "rootOutside", "/home/");
+      var loader:Loader = new Loader();
+      addChild(loader);
+      loader.load(new URLRequest("https://child.test/home/child.swf"));
+    }
+  }
+}`,
+      },
+    ],
+    out,
+  );
+  const childSwf = bare(abcs.get("TimerSoChild") as Uint8Array, 1, "TimerSoChild");
+  const hostSwf = bare(abcs.get("TimerSoHost") as Uint8Array, 1, "TimerSoHost");
+  const requestedKeys: string[] = [];
+  const uncaught: string[] = [];
+  const { storage } = mapStorage();
+  const observedStorage = {
+    ...storage,
+    get: (key: string) => {
+      requestedKeys.push(key);
+      return storage.get(key);
+    },
+  };
+  const scripting = new Scripting(await createCodegen(wasm), {
+    url: "https://host.test/app/main.swf",
+    storage: observedStorage,
+    realTime: null,
+    onUncaught: (error) => uncaught.push(scripting.rt.toString(error as never)),
+    fetch: async ({ url }) => {
+      if (url === "https://child.test/home/child.swf") {
+        return { bytes: childSwf, status: 200, headers: [], url };
+      }
+
+      throw new Error(`unexpected fetch ${url}`);
+    },
+  });
+  await scripting.loadLibraries(libraryAbcs(`${out}libraries/`));
+  const player = new Player(hostSwf, scripting);
+  await player.start();
+  await scripting.settled();
+  for (let i = 0; i < 4; i++) {
+    player.tick();
+    await scripting.settled();
+  }
+
+  // Child's own, "/" and "/home/" timer calls all succeed under child.test.
+  assert.ok(requestedKeys.includes("child.test/home/child.swf/own#amf3"), requestedKeys.join("\n"));
+  assert.ok(requestedKeys.includes("child.test//root#amf3"), requestedKeys.join("\n"));
+  assert.ok(requestedKeys.includes("child.test/home//home#amf3"), requestedKeys.join("\n"));
+  // Neither root's "/home/" nor child's "/app/" was opened; both threw Error #2134.
+  assert.ok(!requestedKeys.some((k) => k.includes("rootOutside") || k.includes("outside")));
+  assert.equal(uncaught.length, 2, uncaught.join("\n"));
+  assert.ok(
+    uncaught.every((e) => e.includes("#2134")),
+    uncaught.join("\n"),
+  );
+});
+
+test("SharedObject.getLocal still works when Error.stackTraceLimit is non-writable (SES)", {
+  skip,
+}, async () => {
+  const abcs = compileScripts(
+    [
+      script(
+        "SesSo",
+        `var so:SharedObject = SharedObject.getLocal("ses");
+        so.data.ok = true;
+        trace(so.flush());`,
+      ),
+    ],
+    out,
+  );
+  const { stored, storage } = mapStorage();
+  const descriptor = Object.getOwnPropertyDescriptor(Error, "stackTraceLimit");
+  Object.defineProperty(Error, "stackTraceLimit", {
+    get: () => descriptor?.value ?? 10,
+    set: () => {
+      throw new TypeError("Cannot assign to read only property 'stackTraceLimit'");
+    },
+    configurable: true,
+  });
+  try {
+    const lines = await run(
+      abcs.get("SesSo") as Uint8Array,
+      "https://example.test/app/ses.swf",
+      storage,
+    );
+    assert.deepEqual(lines, ["flushed"]);
+    assert.ok(stored.has("example.test/app/ses.swf/ses#amf3"));
+  } finally {
+    if (descriptor) {
+      Object.defineProperty(Error, "stackTraceLimit", descriptor);
+    }
+  }
+});
