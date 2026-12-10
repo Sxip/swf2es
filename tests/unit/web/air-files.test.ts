@@ -5,7 +5,7 @@
 // checks in Chrome.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { airAppForSwf } from "../../../packages/web/dist/air.js";
+import { AirApp, airAppForSwf } from "../../../packages/web/dist/air.js";
 import { AirFiles } from "../../../packages/web/dist/air-files.js";
 import { airItems } from "../../../packages/web/dist/air-items.js";
 
@@ -55,7 +55,7 @@ test("an application's files: written, made, removed and moved", () => {
   assert.equal(files.remove(""), false);
 });
 
-test("airAppForSwf keys fetched SWFs by url:<origin><pathname> and uses defaults for non-URLs", () => {
+test("airAppForSwf keys fetched SWFs by url:<origin><pathname> apart from AIR ids", () => {
   const bytes = new Uint8Array([0]);
   const a = airAppForSwf(bytes, "https://one.test/games/Main.swf?v=1#top");
   const b = airAppForSwf(bytes, "https://one.test/games/Main.swf?v=2#other");
@@ -66,6 +66,17 @@ test("airAppForSwf keys fetched SWFs by url:<origin><pathname> and uses defaults
   assert.equal(a.storageId, b.storageId);
   assert.notEqual(a.storageId, c.storageId);
   assert.notEqual(a.storageId, d.storageId);
+
+  // Valid AIR ids keep their storage key; a descriptor <id> that mimics url: gets prefixed.
+  const entries = new Map([["Main.swf", { size: bytes.length, modified: 0, bytes: () => bytes }]]);
+  const xml = (id: string) =>
+    `<application xmlns="http://ns.adobe.com/air/application/51.3">` +
+    `<id>${id}</id><initialWindow><content>Main.swf</content></initialWindow></application>`;
+  const valid = new AirApp(xml("org.example.App-1"), entries);
+  assert.equal(valid.storageId, "org.example.App-1");
+  const spoof = new AirApp(xml("url:https://one.test/games/Main.swf"), entries);
+  assert.equal(spoof.storageId, "air:url:https://one.test/games/Main.swf");
+  assert.notEqual(spoof.storageId, a.storageId);
 
   const bare = airAppForSwf(bytes, "");
   assert.equal(bare.descriptor.id, "swf2es.Main");

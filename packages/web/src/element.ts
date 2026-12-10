@@ -608,7 +608,11 @@ export class Swf2esPlayerElement extends ElementBase {
       audioBlocked: false,
     };
     if (source instanceof AirApp) {
-      this.#playAsAir(session, source, args, keep, false, true);
+      this.#playAsAir(session, source, args, {
+        keepFiles: keep,
+        keepItems: true,
+        auto: false,
+      });
     }
 
     this.#session = session;
@@ -626,9 +630,7 @@ export class Swf2esPlayerElement extends ElementBase {
     session: Session,
     app: AirApp,
     args: readonly string[],
-    keepFiles: boolean,
-    auto: boolean,
-    keepItems = true,
+    options: { keepFiles: boolean; keepItems: boolean; auto: boolean },
   ): void {
     const exit = (code: number) => {
       // After the script that called it, which a destroy would pull from under it.
@@ -639,11 +641,11 @@ export class Swf2esPlayerElement extends ElementBase {
         }
       });
     };
-    const files = airFiles(app.storageId, AIR_DIRECTORIES, keepFiles);
-    const items = airItems(app.storageId, keepItems);
+    const files = airFiles(app.storageId, AIR_DIRECTORIES, options.keepFiles);
+    const items = airItems(app.storageId, options.keepItems);
     session.air = {
       app,
-      auto,
+      auto: options.auto,
       application: app.application(elementWindow(this, app.descriptor.title), args, exit),
       fileSystem: app.fileSystem(files.files),
       files: files.files,
@@ -660,6 +662,7 @@ export class Swf2esPlayerElement extends ElementBase {
     try {
       const pageUrl = document.baseURI;
       const base = attribute(this, "base");
+      const explicitBase = relativeBase(base, null, pageUrl, "movie");
       let bytes: Uint8Array;
       let url: string;
       // From the URL it came from, where it came from one.
@@ -680,7 +683,6 @@ export class Swf2esPlayerElement extends ElementBase {
       } else {
         // A copy: the page may reuse its buffer; its URL is `base`'s, else the page's.
         bytes = new Uint8Array(source instanceof Uint8Array ? source : new Uint8Array(source));
-        const explicitBase = relativeBase(base, null, pageUrl, "movie");
         url = explicitBase ?? pageUrl;
         if (explicitBase === null) {
           opaqueUrl = url;
@@ -710,16 +712,16 @@ export class Swf2esPlayerElement extends ElementBase {
       // A SWF that names what only AIR has plays as an AIR application, as
       // adl would run it, rather than fail as Flash Player's plugin does.
       if (!session.air && !configuration().air && isAs3(swf) && namesAir(swf)) {
-        const isHttp = (value: string | null): value is string =>
-          value !== null && (value.startsWith("http:") || value.startsWith("https:"));
-        const fetchedHttp = isHttp(fetched) ? fetched : null;
-        const explicitHttp =
-          fetchedHttp === null ? relativeBase(base, null, pageUrl, "movie") : null;
+        const fetchedHttp = isHttpUrl(fetched) ? fetched : null;
         // Pass "" when no http/https URL or base was given so airAppForSwf uses its defaults.
-        const appUrl = fetchedHttp ?? (isHttp(explicitHttp) ? explicitHttp : "");
+        const appUrl = fetchedHttp ?? (isHttpUrl(explicitBase) ? explicitBase : "");
         const persistent = fetchedHttp !== null;
         const app = airAppForSwf(bytes, appUrl);
-        this.#playAsAir(session, app, [], persistent, true, persistent);
+        this.#playAsAir(session, app, [], {
+          keepFiles: persistent,
+          keepItems: persistent,
+          auto: true,
+        });
         url = `app:/${encodeURIComponent(app.descriptor.content)}`;
       }
 
@@ -1378,6 +1380,20 @@ export class Swf2esPlayerElement extends ElementBase {
       session.audioBlocked = false;
       dispatch(this, new Event("audiounblocked"));
     }
+  }
+}
+
+/** Whether `value` parses as an http: or https: URL. */
+function isHttpUrl(value: string | null): value is string {
+  if (value === null) {
+    return false;
+  }
+
+  try {
+    const protocol = new URL(value).protocol;
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
   }
 }
 

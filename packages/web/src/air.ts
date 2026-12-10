@@ -69,6 +69,9 @@ interface Entry {
   bytes(): Uint8Array;
 }
 
+/** AIR's descriptor id syntax: ASCII letters, digits, dots and hyphens, 1 to 212 chars. */
+const VALID_AIR_ID = /^[A-Za-z0-9.-]{1,212}$/;
+
 /** An AIR application opened from its files; `Swf2esPlayerElement.loadAir` plays it. */
 export class AirApp {
   /** The descriptor as written, which NativeApplication.applicationDescriptor gives. */
@@ -97,7 +100,11 @@ export class AirApp {
     this.xml = xml;
     this.base = base;
     this.descriptor = readAirDescriptor(xml);
-    this.storageId = storageId ?? this.descriptor.id;
+    // Keep valid AIR ids as-is for existing saves; prefix non-standard ids so a
+    // descriptor cannot collide with airAppForSwf's url: namespace.
+    this.storageId =
+      storageId ??
+      (VALID_AIR_ID.test(this.descriptor.id) ? this.descriptor.id : `air:${this.descriptor.id}`);
     this.#files = files;
     this.#directories = new Set([""]);
     for (const path of files.keys()) {

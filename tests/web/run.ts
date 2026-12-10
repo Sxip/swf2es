@@ -1824,7 +1824,7 @@ check("an AVM1 SWF's ExternalInterface calls the page and takes its calls", asyn
 });
 
 check(
-  "bytes and blob: loads are denied ExternalInterface under default sameDomain while keeping SharedObject root paths",
+  "bytes and blob: loads are denied ExternalInterface by default while keeping SharedObject /",
   async (evaluate) => {
     const r = await call<{
       bytesDefault: boolean;

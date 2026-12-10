@@ -737,7 +737,10 @@ async function autoAirFullscreenCleanup() {
   return true;
 }
 
-/** Hostile width attributes cannot inject CSS rules, while valid CSS expressions still size the host. */
+/**
+ * Hostile width attributes cannot inject CSS rules, while valid CSS
+ * expressions still size the host.
+ */
 async function sizingCssCheck() {
   const p = await newPlayer();
   p.setAttribute("width", "100px; background-color: rgb(255, 0, 0)");
@@ -760,7 +763,8 @@ async function sizingCssCheck() {
     height: validStyle.height,
   };
 
-  // An invalid CSS value without separators falls back to the default size rather than keeping calc().
+  // An invalid CSS value without separators falls back to the default size
+  // rather than keeping calc().
   p.setAttribute("width", "not-a-length");
   const fallbackWidth = getComputedStyle(p).width;
 

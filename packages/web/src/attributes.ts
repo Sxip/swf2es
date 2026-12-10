@@ -49,13 +49,15 @@ export function scriptAccess(value: string | null, swfUrl: string, pageUrl: stri
     default:
       try {
         const parsed = new URL(swfUrl, pageUrl);
-        // blob: inherits the creating page's origin even for user-supplied SWFs, so treat it as opaque.
+        // blob: inherits the creating page's origin even for user-supplied SWFs,
+        // so treat it as opaque.
         if (parsed.protocol === "blob:") {
           return false;
         }
 
         const origin = parsed.origin;
-        // An opaque origin ("null": data:, about:, a sandboxed frame) is no one's domain, not even its own.
+        // An opaque origin ("null": data:, about:, a sandboxed frame) is no one's
+        // domain, not even its own.
         return origin !== "null" && origin === new URL(pageUrl).origin;
       } catch {
         return false;
