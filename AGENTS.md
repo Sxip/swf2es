@@ -46,9 +46,9 @@ pnpm tamarin:swf2es [--update-baseline | --relax] [prefix...]   # the same tests
                               # swf2es-baseline.json (compiles them itself, without avmshell)
 node oracle/flash.ts file.swf [frames] [capture...] [low|medium|high|best]
                               # what Flash traces and draws, with AIR's adl (not in CI); adl and
-                              # amxmlc are ADL and AMXMLC, else adl-container and amxmlc-container
-                              # (the private swf2es/flash-containers: clone it, put its bin/ on
-                              # PATH or name the clone in FLASH_CONTAINERS, accept the AIR SDK's
+                              # amxmlc are ADL and AMXMLC, else, on Linux, adl-container and
+                              # amxmlc-container (swf2es/flash-containers: clone it, put its bin/
+                              # on PATH or name the clone in FLASH_CONTAINERS, accept the AIR SDK's
                               # licence at the first run's prompt or with
                               # FLASH_CONTAINERS_ACCEPT_LICENSES=yes), else an AIR SDK's on PATH;
                               # a run's first line says which adl. The oracles below take it so too
