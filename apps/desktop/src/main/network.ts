@@ -13,8 +13,21 @@ import { lookup } from "node:dns/promises";
 import { type ClientRequest, request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { connect, isIP, type Socket } from "node:net";
-import { type AddressClass, addressClass, RANK } from "./addresses.ts";
-import { DECODED, Decompressor } from "./decompress.ts";
+import { type AddressClass, addressClass, RANK } from "@swf2es/player-hosts/addresses";
+import { DECODED, Decompressor } from "@swf2es/player-hosts/decompress";
+import { readSocketPolicy } from "@swf2es/player-hosts/node";
+import {
+  allowsAccess,
+  allowsHeaders,
+  forbiddenHeader,
+  namedPolicyFile,
+  type Requester,
+  type SocketPolicy,
+  sitePolicies,
+  socketPoliciesAllow,
+  type UrlPolicy,
+  urlPolicyOf,
+} from "@swf2es/player-hosts/policy";
 import { type CacheEntry, type CacheRequest, type HttpCache, servedHeaders } from "./http-cache.ts";
 import { ConnectionPool } from "./http-pool.ts";
 import {
@@ -45,23 +58,7 @@ import {
   Refused,
   type Session,
 } from "./network-types.ts";
-import {
-  allowsAccess,
-  allowsHeaders,
-  allowsSocket,
-  forbiddenHeader,
-  parsePolicy,
-  policyContentType,
-  type Requester,
-  type SocketPolicy,
-  socketMetaPolicy,
-  type UrlPolicy,
-  urlMetaPolicy,
-  usablePolicies,
-} from "./policy.ts";
 import { connectThrough, type ProxyConfig, type ProxyError } from "./proxy.ts";
-
-const textDecoder = new TextDecoder();
 
 /** What Flash Player 32 reported, sent as it sent it. */
 const FLASH_VERSION = "32,0,0,465";
@@ -244,27 +241,11 @@ export class Network {
       return;
     }
 
-    let url: URL;
-    try {
-      url = new URL(text);
-    } catch {
-      return;
-    }
-
-    if (url.protocol === "xmlsocket:") {
-      const port = Number(url.port);
-      if (url.hostname && Number.isInteger(port) && port > 0) {
-        // Lower case by hand: the URL standard keeps an unknown scheme's host as written.
-        session.socketPolicyFiles.push({ host: bare(url.hostname).toLowerCase(), port });
-      }
-    } else if (
-      (url.protocol === "http:" || url.protocol === "https:") &&
-      !url.username &&
-      !url.password &&
-      !session.urlPolicyFiles.some((u) => u.href === url.href)
-    ) {
-      url.hash = "";
-      session.urlPolicyFiles.push(url);
+    const named = namedPolicyFile(text);
+    if (named?.kind === "socket") {
+      session.socketPolicyFiles.push({ host: named.host, port: named.port });
+    } else if (named && !session.urlPolicyFiles.some((u) => u.href === named.url.href)) {
+      session.urlPolicyFiles.push(named.url);
     }
   }
 
@@ -378,28 +359,19 @@ export class Network {
         ),
         deadline,
       );
-    const master = await policy(this.socketPolicyPort, this.limits.masterSocketTimeout);
-    if (allowsSocket(master, [], origin.requester, port)) {
+    const named = session.socketPolicyFiles
+      .filter((f) => f.host === bare(host).toLowerCase())
+      .map((f) => f.port);
+    const allowed = await socketPoliciesAllow(
+      origin.requester,
+      port,
+      [...named, port],
+      this.socketPolicyPort,
+      (at, master) =>
+        policy(at, master ? this.limits.masterSocketTimeout : this.limits.policyTimeout),
+    );
+    if (allowed) {
       return { address: target.address, policyIgnored: false };
-    }
-
-    if (socketMetaPolicy(master) === "all") {
-      const ports = [
-        ...session.socketPolicyFiles
-          .filter((f) => f.host === bare(host).toLowerCase())
-          .map((f) => f.port),
-        port,
-      ];
-      for (const at of new Set(ports)) {
-        if (at === this.socketPolicyPort) {
-          continue;
-        }
-
-        const other = await policy(at, this.limits.policyTimeout);
-        if (other && allowsSocket(master, [other], origin.requester, port)) {
-          return { address: target.address, policyIgnored: false };
-        }
-      }
     }
 
     throw new Refused(`no socket policy on ${host} grants ${describe(origin.requester)}`);
@@ -750,26 +722,7 @@ export class Network {
       cached(session.policies, `${policyUrl.href}|${address}`, () =>
         this.urlPolicy(policyUrl, address, session.abort.signal, partitionOf(session)),
       );
-    const master = await get(new URL("/crossdomain.xml", url.origin));
-    const meta = urlMetaPolicy(master);
-    const others: UrlPolicy[] = [];
-    if (meta === "all" || meta === "by-content-type") {
-      for (const named of session.urlPolicyFiles) {
-        const directory = named.pathname.slice(0, named.pathname.lastIndexOf("/") + 1);
-        if (
-          named.origin === url.origin &&
-          named.pathname !== "/crossdomain.xml" &&
-          url.pathname.startsWith(directory)
-        ) {
-          const other = await get(named);
-          if (other) {
-            others.push(other);
-          }
-        }
-      }
-    }
-
-    return usablePolicies(master, others);
+    return sitePolicies(url, session.urlPolicyFiles, get);
   }
 
   /** A URL policy file, or null: missing, redirected, mistyped, refusing to be one, or none. */
@@ -800,26 +753,7 @@ export class Network {
       return null;
     }
 
-    // Redirects are not followed: the specification ignores one to another
-    // domain, and one within a site would move the file's scope.
-    if (response.status !== 200 || !response.bytes) {
-      return null;
-    }
-
-    const header = (name: string) =>
-      response.headers
-        .filter(([n]) => n.toLowerCase() === name)
-        .flatMap(([, v]) => v.split(","))
-        .map((v) => v.trim().toLowerCase())
-        .filter((v) => v !== "");
-    const contentType = (header("content-type")[0] ?? "").split(";")[0].trim();
-    const permitted = header("x-permitted-cross-domain-policies");
-    if (!policyContentType(contentType) || permitted.includes("none-this-response")) {
-      return null;
-    }
-
-    const policy = parsePolicy(textDecoder.decode(response.bytes));
-    return policy && { policy, url, contentType, permitted };
+    return urlPolicyOf(url, response.status, response.headers, response.bytes);
   }
 
   /**
@@ -834,8 +768,6 @@ export class Network {
     signal: AbortSignal,
   ): Promise<SocketPolicy | null> {
     return new Promise((answer, fail) => {
-      const chunks: Buffer[] = [];
-      let length = 0;
       let socket: Socket | null = null;
       let finished = false;
       const opening = new AbortController();
@@ -855,36 +787,16 @@ export class Network {
           answer(policy);
         }
       };
-      const read = () => {
-        const text = Buffer.concat(chunks).toString("utf8");
-        const policy = parsePolicy(text.split("\0")[0]);
-        finish(policy && { policy, port });
-      };
       const abort = () => finish(null);
       const timer = setTimeout(abort, timeout);
       signal.addEventListener("abort", abort, { once: true });
       const talk = (connected: Socket) => {
         socket = connected;
-        connected.on("data", (chunk: Buffer) => {
-          length += chunk.length;
-          if (length > this.limits.policy) {
-            finish(null);
-            return;
-          }
-
-          chunks.push(chunk);
-          if (chunk.includes(0)) {
-            read();
-          }
-        });
-        connected.on("end", read);
-        connected.on("error", () => finish(null));
+        void readSocketPolicy(connected, port, this.limits.policy).then((policy) => finish(policy));
       };
 
       if (!this.proxy) {
-        const direct = connect({ host: address, port });
-        talk(direct);
-        direct.on("connect", () => direct.write("<policy-file-request/>\0"));
+        talk(connect({ host: address, port }));
         return;
       }
 
@@ -896,7 +808,6 @@ export class Network {
           }
 
           talk(tunnel);
-          tunnel.write("<policy-file-request/>\0");
         },
         (error: ProxyError) =>
           // A server the proxy did not reach has no policy; a proxy that failed is said.

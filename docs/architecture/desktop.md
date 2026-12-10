@@ -129,9 +129,10 @@ controls") and its Cross Domain Policy File Specification (2.0):
 - A **local-with-networking** SWF has no domain: it loads content from
   anywhere, sends anywhere, and reads data only where a policy file
   grants every domain (`domain="*"`), as the Developer's Guide says.
-- **Policy files** (`src/main/policy.ts`) are read as the specification
-  defines them. The master policy file is `/crossdomain.xml`; others,
-  named with `Security.loadPolicyFile`, count only as the master's
+- **Policy files** (`@swf2es/player-hosts/policy`, shared with node's
+  hosts) are read as the specification defines them. The master policy
+  file is `/crossdomain.xml`; others, named with
+  `Security.loadPolicyFile`, count only as the master's
   meta-policy permits (site-control, or the
   `X-Permitted-Cross-Domain-Policies` header, the stricter of the two
   winning), and Flash Player 10's default is master-only: a site without
@@ -166,8 +167,9 @@ its origin alone to another, and none from an https SWF to what is not
 potentially trustworthy (http, but for this machine's loopback addresses
 and localhost names), a URL past 4096 characters going as its origin; a
 local SWF sends none. `x-flash-version` goes as Flash Player 32 sent it.
-Every address is placed (`src/main/addresses.ts`): on this machine
-(127/8, ::1), on a private network (10/8, 172.16/12, 192.168/16,
+Every address is placed (`@swf2es/player-hosts/addresses`, shared with
+node's hosts): on this machine (127/8, ::1), on a private network (10/8,
+172.16/12, 192.168/16,
 100.64/10, link-local 169.254/16, where clouds keep their metadata
 service, unique and link-local IPv6, the documentation blocks), or
 public; an IPv4 address inside an IPv6 one, mapped, translated
@@ -288,8 +290,9 @@ roots and the system's. A response is read up to 128 MB, and a movie's
 responses under way hold 256 MB at most all told (no compression is
 asked for, and a body a server compresses anyway, gzip, deflate or br,
 is decompressed as it comes, the limits counting what comes out, so a
-small bomb stops at them (`decompress.ts`); gzip's header is read by the main process and
-its stream inflated raw, so what follows the stream is ignored, as
+small bomb stops at them (`@swf2es/player-hosts/decompress`, shared with
+node's hosts); gzip's header is read by the main process and its stream
+inflated raw, so what follows the stream is ignored, as
 Chromium ignores it, deflate is zlib's or raw as its first two bytes
 tell, and a body coded twice is refused), past which the next is refused
 (each is copied once, into memory of its own, and counts until the main
@@ -970,8 +973,9 @@ deadlines, the address each name resolves to, rebinding included, and
 certificates, self-signed ones accepted, refused or unanswered, expired
 ones refused, `relay.test.ts` the events
 gathered for the page, the window's leading edge, the order kept, reads
-joined, a batch sent at 256 KB and dropped with the page, `addresses.test.ts` where each address is, in every form an IPv4
-address takes inside an IPv6 one, `policy.test.ts` the policy parser and
+joined, a batch sent at 256 KB and dropped with the page,
+`addresses.test.ts` (in tests/unit/player-hosts) where each address is, in
+every form an IPv4 address takes inside an IPv6 one, `policy.test.ts` the policy parser and
 what policies grant, by the specification's examples, and
 `proxy.test.ts` `--proxy`'s URL and the tunnels through a SOCKS5 and an
 HTTP proxy of its own (`proxy-server.ts`): by address and by name, IPv6,

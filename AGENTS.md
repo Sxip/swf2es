@@ -355,7 +355,7 @@ of its own.
 - **Package boundaries.** `native` and `context3d` depend on nothing, `format` on `native`,
   `render` on `context3d`, `codegen` and `runtime` on `format`, `cli` on `format`, `codegen`,
   `runtime` and `player` (its libraries alone), `player` on `format`, `codegen`, `runtime`,
-  `context3d`, `native` and `render`, `player-hosts` on `player`, `web` on
+  `context3d`, `native` and `render`, `player-hosts` on `codegen` and `player`, `web` on
   `codegen`, `format`, `player` and `player-hosts`, and `swf2es`, the browser build,
   on `codegen`, `player-hosts` and `web`, which it bundles. `codegen` never imports the
   runtime implementation. `native`, `format`, `codegen`, `runtime`, and `context3d`'s and
