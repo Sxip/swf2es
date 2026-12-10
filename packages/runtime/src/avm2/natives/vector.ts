@@ -94,6 +94,11 @@ for (const [kind, , , elementsOf, store] of VECTORS) {
   vectorNatives[`${c}#set:fixed`] = plain(function (this: AsObject, fixed: Value) {
     this.$fixed = !!fixed;
   });
+  // The compiler writes a push of one value and a pop in place on a Vector
+  // that is not a float's or a Vector.<*>, where it is not fixed and, for
+  // the pop, not empty, from `$fixed` and `$a`, and calls these for the
+  // rest (codegen's src/avm2/emit/objects/vectors.zig): the two must do
+  // the same.
   vectorNatives[`${c}#${AS3}::push`] = (rt) =>
     function (this: AsObject, ...args: Value[]) {
       if (this.$fixed) {

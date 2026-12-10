@@ -15,6 +15,7 @@ const values = @import("../values.zig");
 const objects = @import("../objects.zig");
 const properties = @import("properties.zig");
 const bytes = @import("bytes.zig");
+const vectors = @import("vectors.zig");
 const u = objects.u;
 const stringMethod = properties.stringMethod;
 const receiver = properties.receiver;
@@ -270,6 +271,13 @@ pub fn virtual(em: *MethodEmitter, disp: u32, src: i32, argc: u32, m: i32) Error
     const access = bytes.accessOf(em, disp, m, src + 1, argc);
     if (access >= 0 and !em.staticInit) {
         return bytes.inPlace(em, access, disp, src);
+    }
+
+    // A typed Vector's push of one value or its pop, in place; a static
+    // initializer calls, as above.
+    const vector = try vectors.accessOf(em, disp, m, src, argc);
+    if (vector != .none and !em.staticInit) {
+        return vectors.inPlace(em, vector, disp, src, m);
     }
 
     try em.member(src);
