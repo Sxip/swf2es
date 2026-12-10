@@ -103,7 +103,12 @@ float pbPow(float x, float y) {
 }
 `;
 
-/** Caps on GLSL emission; kernels past these skip GPU compilation cleanly. */
+/**
+ * Why kernels past these get no GLSL, and draw as a failed link does, though
+ * Flash runs them: ANGLE refuses ifs nested about 120 deep anyway, which the
+ * link check catches, but other GL drivers may not refuse as cleanly; and the
+ * size bounds how long a link may take. Real kernels stay far below both.
+ */
 const MAX_GLSL_IF_DEPTH = 64;
 const MAX_GLSL_SOURCE = 256 * 1024;
 
