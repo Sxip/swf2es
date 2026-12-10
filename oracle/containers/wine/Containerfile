@@ -80,7 +80,7 @@ RUN set -eux; \
     curl -fsSL -o /usr/local/bin/winetricks \
       "https://raw.githubusercontent.com/Winetricks/winetricks/$WINETRICKS_VERSION/src/winetricks"; \
     echo "$WINETRICKS_SHA256  /usr/local/bin/winetricks" | sha256sum -c -; \
-    chmod +x /usr/local/bin/winetricks; \
+    chmod +x /usr/local/bin/winetricks /usr/local/lib/swf2es-flash/with-xvfb; \
     ln -s /usr/local/lib/swf2es-flash/with-xvfb /usr/local/bin/with-xvfb; \
     export WINEDLLOVERRIDES="mscoree=;mshtml="; \
     with-xvfb wineboot --init; \

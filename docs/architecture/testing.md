@@ -86,8 +86,9 @@
   their references, drawn on a GPU: `SWF2ES_FLASH_GPU=/dev/dri/renderD<n>`
   gives the container an Intel or AMD GPU's render node to draw on. The
   context3d oracles that capture adl's window from the host's display
-  (composition, viewport and stage layout) take no container: `ADL`'s
-  adl, or an AIR SDK's on PATH.
+  (composition, viewport and stage layout) take no container for adl:
+  `ADL`'s, or an AIR SDK's on PATH; their amxmlc may still come from the
+  container.
   [Ruffle's test corpus](https://github.com/ruffle-rs/ruffle/tree/master/tests/tests/swfs)
   supplies thousands of SWFs with Flash Player's traces, and some with its
   frames (`tests/player/corpus/fetch-ruffle.ts` fetches it, uncommitted). Flash

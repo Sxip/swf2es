@@ -15,7 +15,14 @@
 // of the host's loopback, to watch; --dialogs shows the debug projector's
 // dialogs for uncaught errors, which are off so that they go to the log.
 import { fileURLToPath } from "node:url";
-import { type FlashImage, LAUNCH_FAILED, runInContainer } from "./containers.ts";
+import {
+  type FileProbe,
+  type FlashImage,
+  LAUNCH_FAILED,
+  mountDirOf,
+  reservedPath,
+  runInContainer,
+} from "./containers.ts";
 
 const PROJECTORS: Record<string, [FlashImage, string]> = {
   fp32: ["fp32", "release"],
@@ -40,8 +47,12 @@ const USAGE =
   "usage: node oracle/projector.ts <fp32|fp32-debug|fp11|fp11-debug> <file.swf | URL> " +
   "[--timeout <seconds>] [--capture <seconds>:<file.png>]... [--vnc <port>] [--dialogs] [-- args]";
 
-/** The run a command line asks for; a wrong one throws the usage. */
-export function parseProjectorArgs(argv: string[]): ProjectorRun {
+/**
+ * The run a command line asks for; a wrong one throws the usage. A capture
+ * whose directory the container keeps for itself (/tmp, say) throws: it
+ * would be written there, not on the host.
+ */
+export function parseProjectorArgs(argv: string[], probe?: FileProbe): ProjectorRun {
   const projector = PROJECTORS[argv[0] ?? ""];
   if (!projector) {
     throw new Error(USAGE);
@@ -71,6 +82,13 @@ export function parseProjectorArgs(argv: string[]): ProjectorRun {
         captures.push(capture);
         const file = capture.slice(capture.indexOf(":") + 1);
         if (file.startsWith("/")) {
+          const dir = mountDirOf(file, probe);
+          if (reservedPath(dir)) {
+            throw new Error(
+              `--capture ${file}: ${dir} is the container's own, not the host's: write it elsewhere`,
+            );
+          }
+
           paths.push(file);
         }
 

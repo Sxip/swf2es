@@ -70,7 +70,6 @@ test("a run mounts the current directory and each path's nearest directory, once
         "/etc/hosts",
         "/usr/share/x",
         "/dev/null",
-        "/tmp/x.png",
       ],
       probe,
     ),

@@ -5,7 +5,7 @@ The images the Flash oracles run, built here with podman or docker by
 
 | Image | Runtime | Run by |
 | --- | --- | --- |
-| `adl` | AIR's adl: the AIR SDK 51.5.1.1's Windows runtime (64-bit), and the SDK's amxmlc on OpenJDK 21 | `oracle/air-tools.ts` (`oracle/flash.ts`, `tests/context3d/oracle.ts`, `tests/conformance/air.ts`) |
+| `adl` | AIR's adl: the AIR SDK 51.5.1.1's Windows runtime (64-bit), and the SDK's amxmlc on OpenJDK 21 | `oracle/air-tools.ts`: `oracle/flash.ts`, `tests/context3d/oracle.ts` and `tests/conformance/air.ts`, and amxmlc alone for the context3d oracles that capture the host's display (composition, viewport, stage layout) |
 | `fp32` | Flash Player 32.0.0.465's Windows projectors, release and debug | `oracle/projector.ts` |
 | `fp11` | Flash Player 11.9.900.170's Windows projectors, release and debug | `oracle/projector.ts` |
 | `wine` | their base: Wine 11.0 (WineHQ) on `debian:trixie-slim`, a 64-bit prefix with the Microsoft core fonts and Windows XP's version, fonts, Xvfb, PipeWire with a null sink | |
@@ -76,7 +76,8 @@ only, as abstract sockets would be shared with the host's.
 Killing a run ends its container, even with SIGKILL to its process group
 (as `oracle/flash.ts` ends adl): the launcher holds a pipe on the
 container's standard input, and the container ends everything in it when
-that closes.
+that closes. `SWF2ES_FLASH_TIMEOUT=<seconds>` ends a run after that
+long, with status 124.
 
 adl's traces need `<traceToConsole>true</traceToConsole>` in the
 descriptor; they come on stderr, lines ending in `\r\r\n`, mostly as adl

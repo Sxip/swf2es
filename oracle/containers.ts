@@ -25,7 +25,10 @@
 // SWF2ES_FLASH_ACCEPT_LICENSES=yes accepts the runtimes' licences without
 // the terminal's prompt; SWF2ES_FLASH_GPU=/dev/dri/renderD<n> draws on that
 // GPU rather than the CPU; SWF2ES_FLASH_SCREEN sets the virtual display, as
-// Xvfb's -screen; SWF2ES_CONTAINER chooses the engine.
+// Xvfb's -screen; SWF2ES_FLASH_TIMEOUT ends the tool after that many
+// seconds, with status 124; SWF2ES_CONTAINER chooses the engine. The shell
+// wrappers' FLASH_CONTAINERS_IMAGE, _RUN_ARGS and _BUILD_ARGS have no
+// counterpart here.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -277,6 +280,16 @@ export interface Mounts {
   volumes: string[];
 }
 
+/** The directory a run mounts for `path`: the path's, or the nearest existing one above it. */
+export function mountDirOf(path: string, probe: FileProbe = disk): string {
+  let dir = path;
+  while (!probe.isDirectory(dir) && dir !== "/") {
+    dir = dirname(dir);
+  }
+
+  return dir;
+}
+
 /**
  * What a run mounts: the current directory, at its own path, and for each
  * absolute path in `paths` its directory, or the nearest existing one above
@@ -288,11 +301,7 @@ export function mountsFor(cwd: string, paths: string[], probe: FileProbe = disk)
   const volumes = [`${cwd}:${work}`];
   const mounted = work === cwd ? [cwd] : [];
   for (const path of paths) {
-    let dir = path;
-    while (!probe.isDirectory(dir) && dir !== "/") {
-      dir = dirname(dir);
-    }
-
+    const dir = mountDirOf(path, probe);
     if (reservedPath(dir)) {
       const special = ["/proc/", "/sys/", "/dev/"].some((tree) => path.startsWith(tree));
       if (probe.exists(path) && !probe.isDirectory(path) && !special) {
@@ -455,8 +464,11 @@ export async function runInContainer(
   const engine = containerEngine("The Flash runtimes' containers");
   const ref = ensureImage(image, { engine });
   const env: Record<string, string> = { ...options.env };
-  if (process.env.SWF2ES_FLASH_SCREEN) {
-    env.SWF2ES_FLASH_SCREEN = process.env.SWF2ES_FLASH_SCREEN;
+  for (const name of ["SWF2ES_FLASH_SCREEN", "SWF2ES_FLASH_TIMEOUT"]) {
+    const value = process.env[name];
+    if (value && env[name] === undefined) {
+      env[name] = value;
+    }
   }
 
   const spec: RunSpec = {
@@ -507,8 +519,11 @@ function usage(): never {
   process.exit(2);
 }
 
-function imageArg(name: string | undefined): FlashImage {
-  if (!name || !IMAGES.includes(name as FlashImage)) {
+/** The images a tool runs in: wine, their base, has no entrypoint. */
+const RUNNABLE: FlashImage[] = ["adl", "fp32", "fp11"];
+
+function imageArg(name: string | undefined, images = IMAGES): FlashImage {
+  if (!name || !images.includes(name as FlashImage)) {
     usage();
   }
 
@@ -535,7 +550,7 @@ async function main(argv: string[]): Promise<number> {
   requireLinux();
   switch (command) {
     case "--build": {
-      const images = rest.length ? rest.map(imageArg) : (["adl"] as FlashImage[]);
+      const images = rest.length ? rest.map((name) => imageArg(name)) : (["adl"] as FlashImage[]);
       for (const image of images) {
         console.error(ensureImage(image, { rebuild: true }));
       }
@@ -553,12 +568,12 @@ async function main(argv: string[]): Promise<number> {
         usage();
       }
 
-      return runInContainer(imageArg(image), tool, args);
+      return runInContainer(imageArg(image, RUNNABLE), tool, args);
     }
 
     case "shell": {
       const [image, ...args] = rest;
-      return runInContainer(imageArg(image), "shell", args, { shell: true });
+      return runInContainer(imageArg(image, RUNNABLE), "shell", args, { shell: true });
     }
 
     default:
