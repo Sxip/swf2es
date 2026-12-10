@@ -929,7 +929,8 @@ export class DisplayObject {
       return;
     }
 
-    if (!this.space && !this.decomposed) {
+    // Only a 2D matrix waits to be taken apart: flatten() leaves a 3D one decomposed.
+    if (!this.decomposed) {
       this.decompose();
     }
 
