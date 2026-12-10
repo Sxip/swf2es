@@ -1,9 +1,11 @@
 // Plays SWFs in swf2es's player in headless Chrome, over the DevTools
 // protocol, and gives back the frames asked for as PNGs. Chrome's software
 // WebGL (SwiftShader) draws them, so the result does not depend on the
-// machine's GPU. CHROME names the browser; by default google-chrome.
-import { type ChildProcess, spawn } from "node:child_process";
+// machine's GPU. The browser is Google Chrome, as Playwright's `chrome` channel
+// finds it; CHROME names another.
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { GeometryTally } from "./census.ts";
@@ -144,6 +146,68 @@ export class DevTools {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Playwright's browsers and channels, by name, each found where it is installed. */
+interface PlaywrightRegistry {
+  findExecutable(name: string): { executablePath(): string | undefined } | undefined;
+}
+
+/** The browser this process launches, once found. */
+let executable: string | undefined;
+
+/** Whether its version has been printed, which the run's log then shows once. */
+let announced = false;
+
+/**
+ * Google Chrome, found as Playwright's `chrome` channel finds it, or CHROME.
+ * The references and draw counts are Chrome's, and another Chromium may
+ * draw other pixels (one that adds noise to canvases against
+ * fingerprinting failed over a hundred cases), so none stands in for a
+ * missing Chrome, and one CHROME names that is not Chrome is warned about.
+ */
+function browser(): string {
+  if (executable) {
+    return executable;
+  }
+
+  const named = process.env.CHROME;
+  if (named) {
+    let version = "";
+    try {
+      version = execFileSync(named, ["--version"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 10_000,
+      }).trim();
+    } catch {
+      // The launch says what is wrong with it.
+    }
+
+    // Chrome on Windows prints no version.
+    if (version && !version.startsWith("Google Chrome")) {
+      console.error(
+        `warning: CHROME is ${version}, not Google Chrome, which the references and draw counts are from`,
+      );
+    }
+
+    executable = named;
+    return named;
+  }
+
+  // The registry Playwright's launch finds a channel's browser in. Not a documented API:
+  // playwright-core is pinned to one version, so a bump that moves it fails here.
+  const { registry } = createRequire(import.meta.url)("playwright-core/lib/coreBundle")
+    .registry as { registry: PlaywrightRegistry };
+  const path = registry.findExecutable("chrome")?.executablePath();
+  if (!path) {
+    throw new Error(
+      "no Google Chrome where Playwright's chrome channel looks: install it (`pnpm exec playwright-core install chrome` installs the current stable, with sudo on Linux), or name a browser in CHROME",
+    );
+  }
+
+  executable = path;
+  return path;
+}
+
 /** What `Runtime.evaluate` gives: the value, or what threw. */
 interface Evaluated<T> {
   value?: T;
@@ -167,12 +231,13 @@ export async function withPage<T>(
   options: RunOptions = {},
 ): Promise<T> {
   const { timeout, mounts, csp, page = "", isolated = true, args = [] } = options;
+  const path = browser();
   const { server, url } = await serve(mounts, csp, isolated);
   const profile = mkdtempSync(join(tmpdir(), "swf2es-chrome-"));
   let chrome: ChildProcess | null = null;
   try {
     chrome = spawn(
-      process.env.CHROME ?? "google-chrome",
+      path,
       [
         "--headless=new",
         "--no-sandbox",
@@ -241,6 +306,13 @@ export async function withPage<T>(
     const devtools = new DevTools(socket);
     await devtools.send("Page.enable");
     await devtools.send("Runtime.enable");
+    // Chrome is not pinned: each run's log says which drew, on stderr, apart from what a test prints.
+    if (!announced) {
+      announced = true;
+      const { product } = await devtools.send<{ product: string }>("Browser.getVersion");
+      console.error(`${product} (${path})`);
+    }
+
     // Navigating answers once the new document has replaced the old, and
     // brings a crashed page back in a new renderer.
     const fresh = async () => {

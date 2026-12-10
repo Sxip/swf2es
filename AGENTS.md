@@ -20,13 +20,18 @@ git submodule update --init   # oracle/avmplus (Tamarin tests), tests/programs/a
                               # vendor/minimp3, vendor/zlib, vendor/lzma-sdk, vendor/libtess2, vendor/jxrlib
                               # and vendor/wuffs (C compiled into packages/native's wasm)
 pnpm install
+pnpm exec playwright-core install chrome   # Google Chrome, the tests' browser, if it is not
+                 # installed (the current stable, with sudo on Linux); the tests find it where
+                 # Playwright's chrome channel does, and print its version once a run; firefox
+                 # and webkit install the same way, for a later runner across engines
 pnpm build       # the pinned Zig → codegen.wasm (Zig downloaded once), then tsc -b for all
                  # packages, then the browser build
 pnpm check       # Biome format + lint; `pnpm format` applies fixes
 pnpm typecheck   # tests/ and oracle/ (.ts run directly by node)
 pnpm test        # unit, conformance, library, program, fuzz, golden, player, web, site, packaging
-                 # and desktop tests (needs podman or docker, and Chrome; CHROME names another
-                 # browser; the desktop's are skipped without Electron's binary)
+                 # and desktop tests (needs podman or docker, and Google Chrome; CHROME names
+                 # another browser, warned about if it is not Chrome, as the references and draw
+                 # counts are Chrome's; the desktop's are skipped without Electron's binary)
 pnpm test:checked # the same with the player's shortcuts and the renderer's spans checked
                   # against full walks, and the compiler's tests on its 0xAA build
 pnpm dlx knip                 # unused files, exports and dependencies (knip.json); before

@@ -70,7 +70,21 @@
   times out a while after its last output. adl is not in CI (here it runs the Windows AIR
   runtime under Wine), so what the player's tests compare against is drawn
   once and committed (`tests/player/references`, `node tests/player/run.ts
-  --update`); CI needs only Chrome.
+  --update`); CI needs only Chrome. The tests' browser is Google Chrome,
+  found where Playwright's `chrome` channel finds it (`playwright-core`,
+  pinned exactly at the root, whose `pnpm exec playwright-core install
+  chrome` installs the current stable), and `tests/player/chrome.ts`
+  launches it through its own DevTools-protocol driver, not Playwright's.
+  The references and the draw counts are Chrome's: another Chromium draws
+  other pixels (one that adds noise to canvases against fingerprinting
+  failed over a hundred cases), so none stands in for a missing Chrome,
+  and one that `CHROME` names is warned about unless it says it is Google
+  Chrome. Chrome itself is not pinned, as Chrome for Testing would be,
+  which lacks nothing the tests use but is not what users run: an update,
+  or SwiftShader's in it, can move what the cases draw, so each run prints
+  the browser's version once, and CI's runners' Chrome shows in its logs.
+  Firefox and WebKit install the same way (`pnpm exec playwright-core
+  install firefox webkit`), for a later runner across engines.
   [Ruffle's test corpus](https://github.com/ruffle-rs/ruffle/tree/master/tests/tests/swfs)
   supplies thousands of SWFs with Flash Player's traces, and some with its
   frames (`tests/player/corpus/fetch-ruffle.ts` fetches it, uncommitted). Flash
