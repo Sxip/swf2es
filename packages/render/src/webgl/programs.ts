@@ -821,6 +821,7 @@ ${LAYER_COLOR}`;
  */
 export const compositeFragment = `#version 300 es
 precision highp float;
+precision highp int;
 ${COMPOSITE_UNIFORMS}uniform int uMode;
 
 ${BLEND_HELPERS}
@@ -838,6 +839,7 @@ ${BLEND_FRONT}}
  */
 export const plainCompositeFragment = `#version 300 es
 precision highp float;
+precision highp int;
 ${COMPOSITE_UNIFORMS}
 void main(void) {
 ${COMPOSITE_FRONT}
