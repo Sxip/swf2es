@@ -650,21 +650,19 @@ export const filterCases: PlayerCase[] = [
     maxOutliers: 0,
   },
   {
-    // A colour matrix's alpha offset and a convolution's bias, which adl fills over the object
-    // grown by the filters before them alone, then read by a blur, a shadow or a glow; on the stage
-    // and drawn into bitmaps (scripts/FilterChainEdges.as). Within 16 a channel but where a
-    // convolution's bias fills a pixel right and down of the object, which adl's bitmap of it in a
-    // draw has not, and, after a shadow, the object grown all round by the shadow's padding, where
-    // adl grows it to the shadow's side alone; past that 141, up to 128: a circle's anti-aliased
-    // edge, drawn otherwise than adl draws it, whose straight colour an alpha offset magnifies
-    // after a blur, and so on the stage, which filters its samples.
+    // A colour matrix's alpha offset and a convolution's bias, which adl fills over the object's
+    // bitmap grown by the filters before them alone, a Shape's a pixel wider right and down, then
+    // read by a blur, a shadow or a glow; on the stage and drawn into bitmaps
+    // (scripts/FilterChainEdges.as). Within 14 a channel but at 180 channels, up to 128, where an
+    // alpha offset magnifies the straight colour of a level's difference at a low alpha: after a
+    // blur or a glow, at a circle's anti-aliased edge, and on the stage, which filters its samples.
     name: "filter-chain-edges",
-    swf: (abc) => bare(abc, 1, "FilterChainEdges", 320, 460),
+    swf: (abc) => bare(abc, 1, "FilterChainEdges", 320, 610),
     script: "FilterChainEdges",
     frames: 1,
     capture: [1],
-    tolerance: 16,
-    maxOutliers: 141,
+    tolerance: 14,
+    maxOutliers: 180,
   },
   {
     // Filtered objects in filtered objects: the renderer draws the inner ones a level before
