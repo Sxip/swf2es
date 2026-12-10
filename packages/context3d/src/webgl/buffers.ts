@@ -88,12 +88,7 @@ function uploadBuffer(
         data[i] = values[i];
       }
 
-      const indices = state.indices;
-      if (indices) {
-        for (let i = 0; i < length; i++) {
-          indices[start + i] = data[i];
-        }
-      }
+      state.indices?.set(data.subarray(0, length), start);
 
       uploaded(state, start, amount);
       gl.bindVertexArray(ctx.vao);
