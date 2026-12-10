@@ -61,12 +61,18 @@ export interface NodePlayOptions
    * number holds it there.
    */
   fps?: number;
-  /** Frames played before it ends, as if it quit; on and on by default. */
+  /**
+   * Frames played before it ends, as if it quit; on and on by default. In
+   * real time it may play a few more: Player.advance plays every frame due
+   * in one call, as many as it takes to catch up (`frames` on the handle
+   * counts what played). Stepped by hand, it ends at exactly this many.
+   */
   frames?: number;
   /**
    * Whether frames play only as step() asks, for tests, rather than in
    * real time; getTimer() and the timers then follow the frames, so each
-   * run plays the same.
+   * run plays the same. Each step waits for the loads asked for before
+   * it: one whose server never answers holds it until stop().
    */
   manual?: boolean;
   /** Where trace() writes a line: stdout by default, null for nowhere (the "trace" event still comes). */
@@ -323,7 +329,7 @@ export class NodePlayer extends EventEmitter<NodePlayEvents> {
     let played = 0;
     for (let i = 0; i < frames && !this.ended && this.quitting === null; i++) {
       // What the last frame asked to load arrives first, as the frames wait on nothing else.
-      await this.scripting?.settled();
+      await (this.scripting ?? player.avm1)?.settled();
       if (this.ended || this.quitting !== null) {
         break;
       }

@@ -812,7 +812,9 @@ The handle has `player` and `scripting` once ready, `frames` played,
 - `manual: true` plays a frame only as `await play.step(n)` asks, each
   after the loads asked for before it have arrived, and with `getTimer()`
   and the timers following the frames, so that a test runs the same each
-  time.
+  time. A load whose server never answers holds the step until `stop()`.
+- `frames` ends it at exactly that many stepped by hand; in real time it
+  may play a few more, as each call plays every frame due to catch up.
 - `trace`, `onUncaught` and `onRefused` take a line, an error no script
   caught, and why a request or socket was refused: stdout, and stderr for
   the other two, by default; null for nowhere.

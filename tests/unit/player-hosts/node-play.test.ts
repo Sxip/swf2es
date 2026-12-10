@@ -2,9 +2,9 @@
 // ExternalInterface's absence and the process's memory; a socket to an
 // echo server, allowed by a socket policy, refused without one, and let
 // through by ignorePolicyFiles; a cross-domain load refused without a
-// crossdomain.xml and allowed by one; frames stepped by hand; and
-// fscommand("quit"), System.exit, stop() and the frames option ending it,
-// stop() with the policy files it waited on.
+// crossdomain.xml and allowed by one; frames stepped by hand, an AVM1
+// SWF's loads among them; fscommand("quit"), System.exit, stop() and the
+// frames option ending it, stop() with the policy files it waited on.
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -13,6 +13,7 @@ import { createServer, type Server } from "node:net";
 import { after, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { playInNode } from "@swf2es/player-hosts/node-play";
+import { flashAssembler, script } from "../../avm1-script.ts";
 import { compiler } from "../../player/scripts.ts";
 import * as w from "../../swf-writer.ts";
 
@@ -130,6 +131,31 @@ const frameSwf = swfOf(
   }
 }`,
 );
+
+/** An AVM1 SWF that loads the variables its flashvar `data` names, and traces them as they come. */
+const avm1Swf = w.swf({
+  version: 8,
+  width: 100,
+  height: 50,
+  frameRate: 24,
+  frameCount: 1,
+  tags: [
+    w.doAction([
+      ...script(
+        `var lv = new LoadVars();
+lv.onLoad = function(ok) { trace("loaded " + ok + " " + lv.answer); };
+lv.load(data);
+trace("asked");
+stop();`,
+        8,
+      )(flashAssembler())
+        .end()
+        .bytes(),
+    ]),
+    w.showFrame(),
+    w.end(),
+  ],
+});
 
 const servers: (Server | HttpServer)[] = [];
 after(() => {
@@ -371,6 +397,34 @@ test("the frames option ends a real-time player once they have played", async ()
   assert.deepEqual(lines.slice(0, 4), ["frame 1", "frame 2", "frame 3", "frame 4"]);
   // At 50 frames a second, not the SWF's 24.
   assert.ok(performance.now() - started < 5000);
+});
+
+test("frames stepped by hand end at exactly the frames option", async () => {
+  const player = playInNode(frameSwf, { manual: true, trace: null, frames: 2 });
+  await player.ready;
+  assert.equal(await player.step(5), 2);
+  assert.equal(await player.exited, 0);
+  assert.equal(player.frames, 2);
+});
+
+test("an AVM1 SWF stepped by hand has what it loaded before its next frame", async () => {
+  writeFileSync(`${out}vars.txt`, "answer=42");
+  const lines: string[] = [];
+  const player = playInNode(avm1Swf, {
+    url: pathToFileURL(`${out}avm1.swf`).href,
+    manual: true,
+    trace: (line) => lines.push(line),
+    parameters: { data: "vars.txt" },
+  });
+  await player.ready;
+  assert.equal(player.scripting, null);
+  assert.equal(player.network?.sandboxType, "localWithFile");
+  assert.deepEqual(lines, ["asked"]);
+
+  await player.step(1);
+  assert.deepEqual(lines, ["asked", "loaded true 42"]);
+  player.stop();
+  assert.equal(await player.exited, 0);
 });
 
 test("stop() ends the policy files it waits on, and tells no refusal after", async () => {
