@@ -11,7 +11,8 @@ import {
   FRESH,
   LAYER_COLOR,
   LAYER_UNIT,
-  MASKED,
+  maskedCompositeFragment,
+  plainCompositeFragment,
   SOLID_FRONT,
 } from "./programs.js";
 import { framebufferOf, LAYER_STEP, type Layer, type Open } from "./targets.js";
@@ -22,7 +23,7 @@ import { framebufferOf, LAYER_STEP, type Layer, type Open } from "./targets.js";
  * one, multiply's src × (1 − da) term is none, and premultiplied it is
  * s × d + d × (1 − sa), alpha as normal's: GL's blending (setModeBlend).
  * An alpha mask reads it too, as Flash's (d × m) >> 8 is no blending's
- * (MASKED). Any mode reads what is below in
+ * (maskedCompositeFragment). Any mode reads what is below in
  * a layer drawn for its blend mode alone where that reads otherwise than
  * it is stored (`below`, SceneList.below), which GL's blending cannot.
  */
@@ -62,6 +63,17 @@ export function setModeBlend(gl: WebGL2RenderingContext, state: GlState, mode: n
   }
 }
 
+/** A composite program and where it takes its uniforms (uMode: null in the masked one). */
+interface CompositeProgram {
+  program: WebGLProgram;
+  mode: WebGLUniformLocation | null;
+  row: WebGLUniformLocation | null;
+  offset: WebGLUniformLocation | null;
+  flip: WebGLUniformLocation | null;
+  backOffset: WebGLUniformLocation | null;
+  rect: WebGLUniformLocation | null;
+}
+
 /** Where a compositor finds the frame's blend shaders and the textures they read. */
 export interface CompositeHost extends KernelHost {
   filters(): Filters | null;
@@ -69,21 +81,19 @@ export interface CompositeHost extends KernelHost {
 
 /**
  * Layers composited onto what they are drawn over, in Flash's blend modes:
- * through GL's blending where it computes the blend, else by the composite
- * program from a copy of what is below, or by a blend shader's program
+ * through GL's blending where it computes the blend (plainCompositeFragment),
+ * else by the composite program from a copy of what is below, alpha masks by
+ * their own (maskedCompositeFragment), or by a blend shader's program
  * (KERNEL).
  */
 export class Compositor {
   private readonly gl: WebGL2RenderingContext;
   private readonly state: GlState;
-  /** The layers' composite program and where it takes its mode and row. */
-  private composite!: WebGLProgram;
-  private modeLocation: WebGLUniformLocation | null = null;
-  private compositeRowLocation: WebGLUniformLocation | null = null;
-  private offsetLocation: WebGLUniformLocation | null = null;
-  private flipLocation: WebGLUniformLocation | null = null;
-  private backOffsetLocation: WebGLUniformLocation | null = null;
-  private rectLocation: WebGLUniformLocation | null = null;
+  /** The composite program of the modes that read what is below, and alpha masks', linked at the first. */
+  private composite!: CompositeProgram;
+  /** The program of the layers whose blend GL's blending computes. */
+  private plain!: CompositeProgram;
+  private masked: CompositeProgram | null = null;
   /** A copy of what is below a layer whose mode reads it, the target's size. */
   private back: WebGLTexture | null = null;
   private backFramebuffer: WebGLFramebuffer | null = null;
@@ -112,22 +122,41 @@ export class Compositor {
 
   /** The composite program made, and no copy yet, as the context comes or comes back. */
   setUp(): void {
-    const gl = this.gl;
-    this.composite = linkProgram(gl, compositeVertex, compositeFragment);
-    this.state.useProgram(this.composite);
-    gl.uniform1i(gl.getUniformLocation(this.composite, "uLayer"), LAYER_UNIT);
-    gl.uniform1i(gl.getUniformLocation(this.composite, "uBack"), BACK_UNIT);
-    gl.uniform1i(gl.getUniformLocation(this.composite, "uRows"), 0);
-    this.modeLocation = gl.getUniformLocation(this.composite, "uMode");
-    this.compositeRowLocation = gl.getUniformLocation(this.composite, "uRow");
-    this.offsetLocation = gl.getUniformLocation(this.composite, "uOffset");
-    this.flipLocation = gl.getUniformLocation(this.composite, "uFlip");
-    this.backOffsetLocation = gl.getUniformLocation(this.composite, "uBackOffset");
-    this.rectLocation = gl.getUniformLocation(this.composite, "uRect");
+    this.composite = this.compositeProgram(compositeFragment);
+    this.plain = this.compositeProgram(plainCompositeFragment);
+    this.masked = null;
     this.back = null;
     this.backFramebuffer = null;
     this.backWidth = 0;
     this.backHeight = 0;
+  }
+
+  private compositeProgram(fragment: string): CompositeProgram {
+    const gl = this.gl;
+    const program = linkProgram(gl, compositeVertex, fragment);
+    this.state.useProgram(program);
+    gl.uniform1i(gl.getUniformLocation(program, "uLayer"), LAYER_UNIT);
+    gl.uniform1i(gl.getUniformLocation(program, "uBack"), BACK_UNIT);
+    gl.uniform1i(gl.getUniformLocation(program, "uRows"), 0);
+
+    return {
+      program,
+      mode: gl.getUniformLocation(program, "uMode"),
+      row: gl.getUniformLocation(program, "uRow"),
+      offset: gl.getUniformLocation(program, "uOffset"),
+      flip: gl.getUniformLocation(program, "uFlip"),
+      backOffset: gl.getUniformLocation(program, "uBackOffset"),
+      rect: gl.getUniformLocation(program, "uRect"),
+    };
+  }
+
+  /** The alpha masks' program, linked as the first is composited. */
+  private maskedProgram(): CompositeProgram {
+    if (!this.masked) {
+      this.masked = this.compositeProgram(maskedCompositeFragment);
+    }
+
+    return this.masked;
   }
 
   /**
@@ -162,6 +191,7 @@ export class Compositor {
     const ox = (under.ox ?? 0) - (open.ox ?? 0);
     const oy = (under.oy ?? 0) - (open.oy ?? 0);
     const offsetY = flip ? under.height - 1 - dy - oy : dy + oy;
+    let composite: CompositeProgram | null = null;
     if (kernel) {
       const filters = this.host.filters() as Filters;
       const entry = filters.chains[mode - KERNEL];
@@ -173,19 +203,23 @@ export class Compositor {
       gl.uniform1i(kernel.at("uWhole"), filters.values[filters.start[entry]]);
       this.kernels.setUniforms(kernel, filters, entry, this.host);
     } else {
-      state.useProgram(this.composite);
       // Its pixel alone where GL's blending computes the mode (MULTIPLY over an opaque target).
-      gl.uniform1i(
-        this.modeLocation,
-        (reads ? (mode === ALPHA_MASK ? MASKED : mode) : NORMAL) +
-          (under.fresh ? FRESH : 0) +
-          (open.solid ? SOLID_FRONT : 0) +
-          below * BELOW_STEP,
-      );
-      gl.uniform1i(this.compositeRowLocation, row);
-      gl.uniform2i(this.offsetLocation, dx + ox, offsetY);
-      gl.uniform1i(this.flipLocation, flip ? 1 : 0);
-      gl.uniform2i(this.backOffsetLocation, backX, backY);
+      const masked = reads && mode === ALPHA_MASK;
+      composite = !reads ? this.plain : masked ? this.maskedProgram() : this.composite;
+      state.useProgram(composite.program);
+      if (reads && !masked) {
+        gl.uniform1i(
+          composite.mode,
+          mode + (under.fresh ? FRESH : 0) + (open.solid ? SOLID_FRONT : 0) + below * BELOW_STEP,
+        );
+      }
+
+      gl.uniform1i(composite.row, row);
+      gl.uniform2i(composite.offset, dx + ox, offsetY);
+      gl.uniform1i(composite.flip, flip ? 1 : 0);
+      if (reads) {
+        gl.uniform2i(composite.backOffset, backX, backY);
+      }
     }
 
     setModeBlend(gl, state, reads ? -1 : mode);
@@ -193,7 +227,7 @@ export class Compositor {
     const tw = under.width;
     const th = under.height;
     gl.uniform4f(
-      kernel ? kernel.at("uRect") : this.rectLocation,
+      composite ? composite.rect : (kernel as KernelProgram).at("uRect"),
       (2 * x0) / tw - 1,
       (2 * y0) / th - 1,
       (2 * (x0 + width)) / tw - 1,
@@ -439,10 +473,14 @@ export class Compositor {
     );
   }
 
-  /** The program and the copy made on the context, deleted. */
+  /** The programs and the copy made on the context, deleted. */
   destroy(): void {
     const gl = this.gl;
-    gl.deleteProgram(this.composite);
+    gl.deleteProgram(this.composite.program);
+    gl.deleteProgram(this.plain.program);
+    if (this.masked) {
+      gl.deleteProgram(this.masked.program);
+    }
 
     if (this.back) {
       gl.deleteTexture(this.back);
