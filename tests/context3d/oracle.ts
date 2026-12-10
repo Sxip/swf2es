@@ -8,11 +8,12 @@ import { fixtureSource } from "./fixtures.ts";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const adl = readyAirTool("adl");
+const amxmlc = readyAirTool("amxmlc");
 console.error(`context3d oracle: ${describeAdl(adl)}`);
 // On the CPU some probes differ from the references, which a GPU drew.
-if (adl.container && !process.env.FLASH_CONTAINERS_GPU) {
+if (adl.image && !process.env.SWF2ES_FLASH_GPU) {
   console.error(
-    "context3d oracle: Stage3D on the CPU; FLASH_CONTAINERS_GPU=/dev/dri/renderD<n> draws on a GPU",
+    "context3d oracle: Stage3D on the CPU; SWF2ES_FLASH_GPU=/dev/dri/renderD<n> draws on a GPU",
   );
 }
 
@@ -117,8 +118,9 @@ writeFileSync(
 }`,
 );
 const compiled = spawnSync(
-  readyAirTool("amxmlc").command,
+  amxmlc.command,
   [
+    ...amxmlc.args,
     "-compiler.float=false",
     "-omit-trace-statements=false",
     // AtfLegacy is old content, which AIR serves as Flash Player 11.0 did.
@@ -149,7 +151,7 @@ writeFileSync(
   <diagnostics><traceToConsole>true</traceToConsole></diagnostics>
 </application>`,
 );
-const run = spawnSync(adl.command, ["app.xml", "."], {
+const run = spawnSync(adl.command, [...adl.args, "app.xml", "."], {
   cwd: out,
   encoding: "utf8",
   // AIR draws large back buffers on the CPU under Wine, slowly.
