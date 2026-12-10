@@ -398,7 +398,8 @@ The desktop app allows sound immediately.
 ```
 
 These attributes let a SWF request fullscreen from a click or key handler;
-Esc exits. AIR applications need the gesture but not these attributes.
+Esc exits. AIR applications loaded with `loadAir()` need the gesture but not
+these attributes; standalone SWFs promoted to AIR still honour them.
 The SWF receives `FullScreenEvent` on entry and exit.
 
 A page can also call `movie.requestFullscreen()` from a user gesture.
@@ -585,7 +586,8 @@ interface Configuration {
   sockets?: SocketHost;
   capture?: CaptureHost | null;
   allowCapture?: boolean;
-  webSockets?: WebSocketHost;
+  webSockets?: WebSocketHost | null;
+  autoAirWebSockets?: boolean;
   fileHost?: FileHost | null;
   fetch?: FetchHost;
   loadPolicyFile?: (url: string) => void;
@@ -1235,7 +1237,12 @@ A SWF played on its own that names a class only AIR has, such as
 `NativeApplication` or `File`, plays as an AIR application too: the
 browser's Flash Player would refuse it (VerifyError #1014). Its directory
 holds it alone, and its `app:` URLs load any other file from beside it on
-the server.
+the server. Storage for a fetched SWF is keyed by its origin and pathname
+under a `url:` prefix (ignoring query strings and fragments); bytes and
+`blob:` loads keep files and `EncryptedLocalStore` items in memory only.
+Fullscreen still honours `allowfullscreen` and `allowfullscreeninteractive`,
+and `air.net.WebSocket` is disabled unless the page sets
+`configure({ autoAirWebSockets: true })` or supplies `webSockets`.
 
 ### Run on the desktop
 
@@ -1337,7 +1344,9 @@ capability itself.
 
 ### AIR WebSockets
 
-An AIR application's `air.net.WebSocket` uses the page's own `WebSocket`.
+An AIR application opened with `loadAir()` uses the page's own `WebSocket`
+for `air.net.WebSocket`. Standalone SWFs promoted to AIR require
+`configure({ autoAirWebSockets: true })` or an explicit `webSockets` host.
 An embedder whose page may not connect, as the desktop app's, whose main
 process holds the connections, gives a `WebSocketHost` of its own as
 `configure({ webSockets })`: its `connect(url, protocols, events)` opens

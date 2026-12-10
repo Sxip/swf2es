@@ -21,6 +21,7 @@ import {
   nativeMemory,
   Player,
   Scripting,
+  type WebSocketHost,
   type WorkerHost,
 } from "@swf2es/player";
 import type { WebWorkerHost } from "@swf2es/player-hosts/workers";
@@ -121,6 +122,8 @@ export interface Session {
   /** The AIR application it plays (`loadAir`), its hosts made for this element; null for a SWF. */
   air: {
     app: AirApp;
+    /** Whether AIR mode came from auto-promoting a standalone SWF rather than loadAir(). */
+    auto: boolean;
     application: AirApplication;
     fileSystem: FileSystemHost;
     /** What it writes, and its EncryptedLocalStore, each read back from IndexedDB once `ready`. */
@@ -602,7 +605,7 @@ export class Swf2esPlayerElement extends ElementBase {
       audioBlocked: false,
     };
     if (source instanceof AirApp) {
-      this.#playAsAir(session, source, args, keep);
+      this.#playAsAir(session, source, args, keep, false, true);
     }
 
     this.#session = session;
@@ -613,9 +616,17 @@ export class Swf2esPlayerElement extends ElementBase {
 
   /**
    * `session` playing `app`, with `args` its launch's arguments and this
-   * element its window, its files kept in IndexedDB where `keep`.
+   * element its window, its files kept in IndexedDB where `keepFiles` and
+   * its EncryptedLocalStore items kept where `keepItems`.
    */
-  #playAsAir(session: Session, app: AirApp, args: readonly string[], keep: boolean): void {
+  #playAsAir(
+    session: Session,
+    app: AirApp,
+    args: readonly string[],
+    keepFiles: boolean,
+    auto: boolean,
+    keepItems = true,
+  ): void {
     const exit = (code: number) => {
       // After the script that called it, which a destroy would pull from under it.
       queueMicrotask(() => {
@@ -625,10 +636,11 @@ export class Swf2esPlayerElement extends ElementBase {
         }
       });
     };
-    const files = airFiles(app.descriptor.id, AIR_DIRECTORIES, keep);
-    const items = airItems(app.descriptor.id);
+    const files = airFiles(app.storageId, AIR_DIRECTORIES, keepFiles);
+    const items = airItems(app.storageId, keepItems);
     session.air = {
       app,
+      auto,
       application: app.application(elementWindow(this, app.descriptor.title), args, exit),
       fileSystem: app.fileSystem(files.files),
       files: files.files,
@@ -695,8 +707,16 @@ export class Swf2esPlayerElement extends ElementBase {
       // A SWF that names what only AIR has plays as an AIR application, as
       // adl would run it, rather than fail as Flash Player's plugin does.
       if (!session.air && !configuration().air && isAs3(swf) && namesAir(swf)) {
-        const app = airAppForSwf(bytes, url);
-        this.#playAsAir(session, app, [], true);
+        const isHttp = (value: string | null): value is string =>
+          value !== null && (value.startsWith("http:") || value.startsWith("https:"));
+        const fetchedHttp = isHttp(fetched) ? fetched : null;
+        const explicitHttp =
+          fetchedHttp === null ? relativeBase(base, null, pageUrl, "movie") : null;
+        // Pass "" when no http/https URL or base was given so airAppForSwf uses its defaults.
+        const appUrl = fetchedHttp ?? (isHttp(explicitHttp) ? explicitHttp : "");
+        const persistent = fetchedHttp !== null;
+        const app = airAppForSwf(bytes, appUrl);
+        this.#playAsAir(session, app, [], persistent, true, persistent);
         url = `app:/${encodeURIComponent(app.descriptor.content)}`;
       }
 
@@ -962,7 +982,7 @@ export class Swf2esPlayerElement extends ElementBase {
       fileSystem: session.air?.fileSystem ?? configuration().air?.fileSystem,
       encryptedStore: session.air?.items ?? configuration().air?.encryptedStore,
       socket: offline ? undefined : socketHost(),
-      webSocket: offline ? null : configuration().webSockets,
+      webSocket: this.#webSocket(session, offline),
       capture: captureHost(attribute(this, "allowcapture")?.toLowerCase() !== "false"),
       navigate: internal ? null : undefined,
       fileHost: configuration().fileHost,
@@ -989,6 +1009,24 @@ export class Swf2esPlayerElement extends ElementBase {
     }
 
     return scripting;
+  }
+
+  /** The WebSocketHost for `session`: null when offline or auto-promoted AIR without opt-in. */
+  #webSocket(session: Session, offline: boolean): WebSocketHost | null | undefined {
+    if (offline) {
+      return null;
+    }
+
+    const configured = configuration().webSockets;
+    if (configured !== undefined) {
+      return configured;
+    }
+
+    if (session.air?.auto && !configuration().autoAirWebSockets) {
+      return null;
+    }
+
+    return undefined;
   }
 
   /**
@@ -1090,7 +1128,7 @@ export class Swf2esPlayerElement extends ElementBase {
     leave(exit);
     return {
       allowed: (interactive) =>
-        session.air !== null ||
+        (session.air !== null && !session.air.auto) ||
         attribute(this, interactive ? "allowfullscreeninteractive" : "allowfullscreen")
           ?.trim()
           .toLowerCase() === "true",

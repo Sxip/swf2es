@@ -85,11 +85,19 @@ export class AirApp {
    * what the application does not hold, as its folder on a server is.
    */
   readonly base: string | null;
+  /** Key under which this application's files and encrypted store live in IndexedDB. */
+  readonly storageId: string;
 
-  constructor(xml: string, files: Map<string, Entry>, base: string | null = null) {
+  constructor(
+    xml: string,
+    files: Map<string, Entry>,
+    base: string | null = null,
+    storageId?: string,
+  ) {
     this.xml = xml;
     this.base = base;
     this.descriptor = readAirDescriptor(xml);
+    this.storageId = storageId ?? this.descriptor.id;
     this.#files = files;
     this.#directories = new Set([""]);
     for (const path of files.keys()) {
@@ -374,12 +382,16 @@ export function namesAir(swf: Swf): boolean {
 /**
  * The AIR application of `bytes`, a SWF played alone from `url`, as adl
  * runs one from a descriptor that names only it: its id and title from
- * its file's name, its directory holding it alone, and the directory it
- * came from, if from a server, where its app: URLs load what else it has.
+ * its file's name, its storage keyed by its origin and pathname under a
+ * `url:` prefix when fetched so unrelated SWFs sharing a filename or
+ * descriptor id do not share storage, its directory holding it alone, and
+ * the directory it came from, if from a server, where its app: URLs load
+ * what else it has.
  */
 export function airAppForSwf(bytes: Uint8Array, url: string): AirApp {
   let name = "Main.swf";
   let base: string | null = null;
+  let storageId: string | undefined;
   try {
     const at = new URL(url);
     const last = decodeURIComponent(at.pathname.slice(at.pathname.lastIndexOf("/") + 1));
@@ -389,6 +401,7 @@ export function airAppForSwf(bytes: Uint8Array, url: string): AirApp {
 
     if (at.protocol === "http:" || at.protocol === "https:") {
       base = new URL(".", at).href;
+      storageId = `url:${at.origin}${at.pathname}`;
     }
   } catch {
     // A page's own bytes, of no URL: the defaults.
@@ -411,7 +424,7 @@ export function airAppForSwf(bytes: Uint8Array, url: string): AirApp {
   const files = new Map<string, Entry>([
     [name, { size: bytes.length, modified: Date.now(), bytes: () => bytes }],
   ]);
-  return new AirApp(xml, files, base);
+  return new AirApp(xml, files, base, storageId);
 }
 
 /** The shallowest `*-app.xml` or `application.xml` among `files`, outside META-INF; null for none. */

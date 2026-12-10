@@ -5,7 +5,9 @@
 // checks in Chrome.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { airAppForSwf } from "../../../packages/web/dist/air.js";
 import { AirFiles } from "../../../packages/web/dist/air-files.js";
+import { airItems } from "../../../packages/web/dist/air-items.js";
 
 test("an application's files: written, made, removed and moved", () => {
   const files = new AirFiles("test", ["app-storage", "user/Documents"], null);
@@ -51,4 +53,30 @@ test("an application's files: written, made, removed and moved", () => {
   assert.deepEqual(files.list("user/Documents"), []);
   assert.equal(files.remove("user/Documents/x"), false);
   assert.equal(files.remove(""), false);
+});
+
+test("airAppForSwf keys fetched SWFs by url:<origin><pathname> and uses defaults for non-URLs", () => {
+  const bytes = new Uint8Array([0]);
+  const a = airAppForSwf(bytes, "https://one.test/games/Main.swf?v=1#top");
+  const b = airAppForSwf(bytes, "https://one.test/games/Main.swf?v=2#other");
+  const c = airAppForSwf(bytes, "https://one.test/other/Main.swf");
+  const d = airAppForSwf(bytes, "https://two.test/games/Main.swf");
+  assert.equal(a.descriptor.id, "swf2es.Main");
+  assert.equal(a.storageId, "url:https://one.test/games/Main.swf");
+  assert.equal(a.storageId, b.storageId);
+  assert.notEqual(a.storageId, c.storageId);
+  assert.notEqual(a.storageId, d.storageId);
+
+  const bare = airAppForSwf(bytes, "");
+  assert.equal(bare.descriptor.id, "swf2es.Main");
+  assert.equal(bare.descriptor.content, "Main.swf");
+  assert.equal(bare.descriptor.title, "Main");
+  assert.equal(bare.base, null);
+
+  const first = airItems("swf2es.Main", false);
+  const second = airItems("swf2es.Main", false);
+  first.items.setItem("token", Uint8Array.of(1, 2, 3));
+  assert.equal(second.items.getItem("token"), null);
+  first.release();
+  second.release();
 });

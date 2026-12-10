@@ -613,6 +613,130 @@ async function airAloneRun() {
   return { traces: traces.filter((t) => t.startsWith("alone: ")), errors, exit };
 }
 
+/**
+ * Auto-promoted AIR bytes loads: two without base (memory-only storage and
+ * default identity), one with autoAirWebSockets opted in, and air-alone.swf
+ * loaded as bytes with an explicit base.
+ */
+async function autoAirDefaultsRun() {
+  const { web } = await loading;
+  const autoBytes = new Uint8Array(
+    await (await pageFetch("/web-test/auto-air-test.swf")).arrayBuffer(),
+  );
+  const runAuto = async (allowWs: boolean) => {
+    const beforeWs = web.configuration().autoAirWebSockets;
+    web.configure({ autoAirWebSockets: allowWs });
+    const traces: string[] = [];
+    const errors: string[] = [];
+    const { log, error } = console;
+    console.log = (...args: unknown[]) => traces.push(args.join(" "));
+    console.error = (...args: unknown[]) => errors.push(args.join(" "));
+    const beforeSockets = counts.socketsMade;
+    const p = await newPlayer();
+    document.body.append(p);
+    try {
+      await p.load(autoBytes);
+      await frames(3);
+    } finally {
+      console.log = log;
+      console.error = error;
+      p.destroy();
+      p.remove();
+      web.configure({ autoAirWebSockets: beforeWs });
+    }
+
+    return {
+      traces: traces.filter((t) => t.startsWith("autoair: ")),
+      errors,
+      sockets: counts.socketsMade - beforeSockets,
+    };
+  };
+
+  const first = await runAuto(false);
+  const second = await runAuto(false);
+  const withWs = await runAuto(true);
+
+  const aloneBytes = new Uint8Array(
+    await (await pageFetch("/web-test/air-alone.swf")).arrayBuffer(),
+  );
+  const traces: string[] = [];
+  const errors: string[] = [];
+  const { log, error } = console;
+  console.log = (...args: unknown[]) => traces.push(args.join(" "));
+  console.error = (...args: unknown[]) => errors.push(args.join(" "));
+  let exit: number | null = null;
+  const p = await newPlayer();
+  p.setAttribute("base", "/web-test/air-alone.swf");
+  p.addEventListener("airexit", (e) => {
+    exit = (e as CustomEvent<{ code: number }>).detail.code;
+  });
+  document.body.append(p);
+  try {
+    await p.load(aloneBytes);
+    const start = performance.now();
+    while (exit === null && errors.length === 0 && performance.now() - start < 20_000) {
+      await new Promise((done) => setTimeout(done, 50));
+    }
+  } finally {
+    console.log = log;
+    console.error = error;
+    p.destroy();
+    p.remove();
+  }
+
+  return {
+    first,
+    second,
+    withWs,
+    withBase: { traces: traces.filter((t) => t.startsWith("alone: ")), errors, exit },
+  };
+}
+
+let autoAirFsPlayer: Player | null = null;
+let autoAirFsTraces: string[] = [];
+let autoAirFsRestoreLog: typeof console.log | null = null;
+
+async function autoAirFullscreenStart() {
+  autoAirFsTraces = [];
+  autoAirFsRestoreLog = console.log;
+  console.log = (...args: unknown[]) => autoAirFsTraces.push(args.join(" "));
+  const p = await newPlayer();
+  p.setAttribute("allowfullscreen", "false");
+  p.style.cssText = "position: fixed; left: 0; top: 0; z-index: 1000";
+  document.body.append(p);
+  autoAirFsPlayer = p;
+  await p.load("/web-test/auto-air-test.swf");
+  await frames(2);
+  const box = p.getBoundingClientRect();
+  return [box.x, box.y];
+}
+
+function autoAirFullscreenEnd() {
+  return {
+    traces: autoAirFsTraces.filter((t) => t.startsWith("autoair: ")),
+    fullscreen: document.fullscreenElement !== null,
+  };
+}
+
+async function autoAirFullscreenCleanup() {
+  if (autoAirFsRestoreLog) {
+    console.log = autoAirFsRestoreLog;
+    autoAirFsRestoreLog = null;
+  }
+
+  if (autoAirFsPlayer) {
+    autoAirFsPlayer.destroy();
+    autoAirFsPlayer.remove();
+    autoAirFsPlayer = null;
+  }
+
+  if (document.fullscreenElement) {
+    await document.exitFullscreen();
+  }
+
+  return true;
+}
+
 /** The shapes element playing `src` if given, then its quality attribute set while it plays: where it is drawn. */
 async function requality(quality: string, src?: string) {
   const shapes = element("shapes");
@@ -1522,6 +1646,10 @@ Object.assign(globalThis, {
   embedderFetch,
   airRun,
   airAloneRun,
+  autoAirDefaultsRun,
+  autoAirFullscreenStart,
+  autoAirFullscreenEnd,
+  autoAirFullscreenCleanup,
   watched,
   churn,
   compileChurn,
