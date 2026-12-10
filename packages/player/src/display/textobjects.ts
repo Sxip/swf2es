@@ -283,13 +283,6 @@ export class TextObject extends DisplayObject {
       this.laidAntiAlias !== this.antiAliasType
     ) {
       const text = this.model.text;
-      this.laidRevision = this.model.revision;
-      this.laidWidth = this.width;
-      this.laidWordWrap = this.wordWrap;
-      this.laidEmbedFonts = this.embedFonts;
-      this.laidPassword = this.displayAsPassword;
-      this.laidType = this.type;
-      this.laidAntiAlias = this.antiAliasType;
       this.laid = layoutText({
         // A password's characters are laid out, and drawn, as asterisks; its lines stay.
         text: this.displayAsPassword ? text.replace(/[^\r]/g, "*") : text,
@@ -303,6 +296,14 @@ export class TextObject extends DisplayObject {
         input: this.type === "input",
         antiAliasType: this.antiAliasType,
       });
+      // Marked current only once laid out: a layout that throws is tried again when next asked for.
+      this.laidRevision = this.model.revision;
+      this.laidWidth = this.width;
+      this.laidWordWrap = this.wordWrap;
+      this.laidEmbedFonts = this.embedFonts;
+      this.laidPassword = this.displayAsPassword;
+      this.laidType = this.type;
+      this.laidAntiAlias = this.antiAliasType;
     }
 
     this.keepScroll();
