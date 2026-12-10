@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { avm2 } from "@swf2es/runtime";
 import { FloatVector } from "../../../packages/runtime/dist/avm2/natives/float-vector.js";
+import { vectorNatives } from "../../../packages/runtime/dist/avm2/natives/vector.js";
 
 test("float vector buffers round values, retain capacity, and clear regrown elements", () => {
   const a = new FloatVector(4);
@@ -74,4 +76,39 @@ test("float vector mutations agree with a rounded array through repeated growth 
     assert.equal(a.length, expected.length, `length at ${i}`);
     assert.deepEqual(Array.from(a.data.subarray(0, a.length)), expected, `elements at ${i}`);
   }
+});
+
+test("FloatVector.resizeSplice and Vector._spliceHelper handle large inserts safely", () => {
+  const fv = new FloatVector();
+  for (const n of [1, 2, 3, 4]) {
+    fv.push(n);
+  }
+  fv.resizeSplice(1, 2, 150_000);
+  assert.equal(fv.length, 150_002);
+  assert.equal(fv.data[0], 1);
+  assert.equal(fv.data[1], 0);
+  assert.equal(fv.data[150_000], 0);
+  assert.equal(fv.data[150_001], 4);
+
+  // Exercise Vector$int::_spliceHelper directly with 150,000 inserted elements.
+  const rt = new avm2.Runtime(() => ({}), {});
+  const spliceHelper =
+    vectorNatives["__AS3__.vec::Vector$int#__AS3__.vec:Vector$int::_spliceHelper"](rt);
+  const vec = {
+    $a: [10, 20, 30, 40],
+    $traits: {
+      cls: { $fill: 0, $convert: (_r: avm2.Runtime, _c: unknown, v: unknown) => Number(v) | 0 },
+    },
+  };
+  const incoming = { $a: Array.from({ length: 150_000 }, (_, i) => i + 1) };
+  spliceHelper.call(vec as unknown as avm2.AsObject, 1, 150_000, 2, incoming, 0);
+  assert.equal(vec.$a.length, 150_002);
+  assert.equal(vec.$a[0], 10);
+  assert.equal(vec.$a[1], 1);
+  assert.equal(vec.$a[150_000], 150_000);
+  assert.equal(vec.$a[150_001], 40);
+
+  // Shrinking via _spliceHelper also preserves surrounding elements.
+  spliceHelper.call(vec as unknown as avm2.AsObject, 1, 1, 150_000, { $a: [99] }, 0);
+  assert.deepEqual(vec.$a, [10, 99, 40]);
 });

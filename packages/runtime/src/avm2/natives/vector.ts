@@ -205,9 +205,35 @@ for (const [kind, , , elementsOf, store] of VECTORS) {
       const cls = this.$traits.cls;
       const at = rt.toUint(insert);
       const count = rt.toUint(insertCount);
+      const del = rt.toUint(deleteCount);
       const from = rt.toUint(offset);
       const items: Value[] = args?.$a ?? [];
-      this.$a.splice(at, rt.toUint(deleteCount), ...new Array(count).fill(cls.$fill));
+      const a = this.$a;
+      if (a instanceof FloatVector) {
+        a.resizeSplice(at, del, count);
+      } else {
+        const fill = cls.$fill;
+        const start = Math.min(at, a.length);
+        const removed = Math.min(del, a.length - start);
+        const delta = count - removed;
+        if (delta > 0) {
+          const oldLength = a.length;
+          for (let k = 0; k < delta; k++) {
+            a.push(fill);
+          }
+
+          for (let k = oldLength - 1; k >= start + removed; k--) {
+            a[k + delta] = a[k];
+          }
+        } else if (delta < 0) {
+          a.splice(start, -delta);
+        }
+
+        for (let k = 0; k < count; k++) {
+          a[start + k] = fill;
+        }
+      }
+
       for (let k = 0; k < count; k++) {
         const value =
           items instanceof FloatVector
