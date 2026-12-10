@@ -556,6 +556,10 @@ export class Swf2esPlayerElement extends ElementBase {
    * or the SWF's bytes. Resolves once it plays, and rejects with what kept
    * it from playing, as `ready` does; a load asked for before it played
    * settles it in its place.
+   *
+   * Bytes loads without an explicit `base` and `blob:` URLs are treated as
+   * opaque by `allowscriptaccess="sameDomain"`; only `always` (or an explicit
+   * same-origin `base` for bytes) allows `ExternalInterface` and `fscommand`.
    */
   load(source: SwfSource): Promise<void> {
     return this.#load(source);
@@ -645,6 +649,9 @@ export class Swf2esPlayerElement extends ElementBase {
       let url: string;
       // From the URL it came from, where it came from one.
       let fetched: string | null = null;
+      // Bytes loads without an explicit `base` keep `pageUrl` for SharedObject,
+      // loaderInfo and LocalConnection, while #access treats that URL as opaque.
+      let opaqueUrl: string | null = null;
       if (session.air) {
         // The content SWF, by the app: URL adl names it with.
         const content = session.air.app.descriptor.content;
@@ -658,7 +665,11 @@ export class Swf2esPlayerElement extends ElementBase {
       } else {
         // A copy: the page may reuse its buffer; its URL is `base`'s, else the page's.
         bytes = new Uint8Array(source instanceof Uint8Array ? source : new Uint8Array(source));
-        url = relativeBase(base, null, pageUrl, "movie") ?? pageUrl;
+        const explicitBase = relativeBase(base, null, pageUrl, "movie");
+        url = explicitBase ?? pageUrl;
+        if (explicitBase === null) {
+          opaqueUrl = url;
+        }
       }
 
       if (!current()) {
@@ -739,6 +750,7 @@ export class Swf2esPlayerElement extends ElementBase {
           url,
           baseUrl,
           pageUrl,
+          opaqueUrl,
           host,
           swf.header.version,
         );
@@ -777,7 +789,7 @@ export class Swf2esPlayerElement extends ElementBase {
         // fscommand, getURL and ExternalInterface reach the page as an AS3
         // SWF's do: "quit" goes to the page, as a plug-in's did, and stops
         // nothing.
-        const { internal, offline, allows, objectID } = this.#access(pageUrl);
+        const { internal, offline, allows, objectID } = this.#access(pageUrl, opaqueUrl);
         avm1 = new Avm1(codegen, {
           url,
           parameters: parseFlashVars(attribute(this, "flashvars")),
@@ -932,10 +944,11 @@ export class Swf2esPlayerElement extends ElementBase {
     url: string,
     base: string | null,
     pageUrl: string,
+    opaqueUrl: string | null,
     workerHost: WorkerHost | null,
     swfVersion: number,
   ): Scripting {
-    const { internal, offline, allows, objectID } = this.#access(pageUrl);
+    const { internal, offline, allows, objectID } = this.#access(pageUrl, opaqueUrl);
     const scripting = new Scripting(codegen, {
       url,
       base: base ?? undefined,
@@ -1129,7 +1142,10 @@ export class Swf2esPlayerElement extends ElementBase {
   }
 
   /** What the element's attributes let a SWF reach of its page and the network. */
-  #access(pageUrl: string): {
+  #access(
+    pageUrl: string,
+    opaqueUrl: string | null,
+  ): {
     internal: boolean;
     offline: boolean;
     allows: (swfUrl: string) => boolean;
@@ -1144,7 +1160,13 @@ export class Swf2esPlayerElement extends ElementBase {
       internal,
       offline: networking === "none",
       // Asked of the calling SWF, as Flash asked: a child from another origin is not the main SWF.
-      allows: (swfUrl) => !internal && scriptAccess(access, swfUrl, pageUrl),
+      allows: (swfUrl) =>
+        !internal &&
+        scriptAccess(
+          access,
+          opaqueUrl !== null && swfUrl === opaqueUrl ? "about:blank" : swfUrl,
+          pageUrl,
+        ),
       objectID: idOf(this) || attribute(this, "name") || null,
     };
   }

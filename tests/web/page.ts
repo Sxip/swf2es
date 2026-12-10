@@ -823,6 +823,80 @@ async function avm1External() {
 }
 
 /**
+ * Bytes and blob: loads under allowscriptaccess default, always and explicit base,
+ * plus SharedObject.getLocal(name, "/") on a bytes load without base.
+ */
+async function bytesAndBlobAccess() {
+  const bytes = new Uint8Array(
+    await (await pageFetch("/web-test/avm1-external.swf")).arrayBuffer(),
+  );
+  const runCase = async (
+    source: Uint8Array | string,
+    attrs: Record<string, string>,
+  ): Promise<boolean> => {
+    const p = await newPlayer();
+    for (const [k, v] of Object.entries(attrs)) {
+      p.setAttribute(k, v);
+    }
+
+    document.body.append(p);
+    await p.load(source);
+    await frames(2);
+    const hasCallback = "triple" in p;
+    p.destroy();
+    p.remove();
+    return hasCallback;
+  };
+
+  const blob = URL.createObjectURL(new Blob([bytes], { type: "application/x-shockwave-flash" }));
+  let bytesDefault: boolean;
+  let bytesAlways: boolean;
+  let bytesWithBase: boolean;
+  let blobDefault: boolean;
+  let blobAlways: boolean;
+  try {
+    bytesDefault = await runCase(bytes, {});
+    bytesAlways = await runCase(bytes, { allowscriptaccess: "always" });
+    bytesWithBase = await runCase(bytes, { base: "/web-test/" });
+    blobDefault = await runCase(blob, {});
+    blobAlways = await runCase(blob, { allowscriptaccess: "always" });
+  } finally {
+    URL.revokeObjectURL(blob);
+  }
+
+  // SharedObject.getLocal(name, "/") on a bytes load without base still succeeds.
+  const soBytes = new Uint8Array(
+    await (await pageFetch("/web-test/bytes-shared-object.swf")).arrayBuffer(),
+  );
+  const traces: string[] = [];
+  const errors: string[] = [];
+  const { log, error } = console;
+  console.log = (...args: unknown[]) => traces.push(args.join(" "));
+  console.error = (...args: unknown[]) => errors.push(args.join(" "));
+  const p = await newPlayer();
+  document.body.append(p);
+  try {
+    await p.load(soBytes);
+    await frames(2);
+  } finally {
+    console.log = log;
+    console.error = error;
+    p.destroy();
+    p.remove();
+  }
+
+  return {
+    bytesDefault,
+    bytesAlways,
+    bytesWithBase,
+    blobDefault,
+    blobAlways,
+    soTraces: traces.filter((t) => t.startsWith("bytes-so:")),
+    soErrors: errors,
+  };
+}
+
+/**
  * An AS3 host and the AS2 movie its Loader holds, each calling the page by
  * ExternalInterface and fscommand: what the page was given, by loadedCall,
  * its `<id>_DoFSCommand` and the element's fscommand events, and what each
@@ -1453,6 +1527,7 @@ Object.assign(globalThis, {
   compileChurn,
   avm1Churn,
   avm1External,
+  bytesAndBlobAccess,
   loadedExternal,
   relativeLoads,
   survivors,

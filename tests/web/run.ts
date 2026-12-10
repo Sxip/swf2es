@@ -95,10 +95,28 @@ const abcs = compileScripts(
       source: readFileSync(`${here}scripts/RelativeUrlsTest.as`, "utf8"),
     },
     { name: "ProgressTest", source: readFileSync(`${here}scripts/ProgressTest.as`, "utf8") },
+    {
+      name: "BytesSharedObject",
+      source: `package {
+  import flash.display.Sprite;
+  import flash.net.SharedObject;
+  public class BytesSharedObject extends Sprite {
+    public function BytesSharedObject() {
+      var so:SharedObject = SharedObject.getLocal("bytesProbe", "/");
+      so.data.ok = true;
+      trace("bytes-so: " + so.data.ok);
+    }
+  }
+}`,
+    },
   ],
   out,
 );
 mkdirSync(site, { recursive: true });
+writeFileSync(
+  `${site}bytes-shared-object.swf`,
+  bare(abcs.get("BytesSharedObject") as Uint8Array, 1, "BytesSharedObject", 20, 20),
+);
 writeFileSync(
   `${site}native-bitmap-as3.swf`,
   bare(abcs.get("NativeBitmapTest") as Uint8Array, 1, "NativeBitmapTest", 16, 16),
@@ -1725,6 +1743,28 @@ check("an AVM1 SWF's ExternalInterface calls the page and takes its calls", asyn
   assert.deepEqual(ei.triple, { n: 15, s: "a<b" });
   assert.equal(ei.never, false);
 });
+
+check(
+  "bytes and blob: loads are denied ExternalInterface under default sameDomain while keeping SharedObject root paths",
+  async (evaluate) => {
+    const r = await call<{
+      bytesDefault: boolean;
+      bytesAlways: boolean;
+      bytesWithBase: boolean;
+      blobDefault: boolean;
+      blobAlways: boolean;
+      soTraces: string[];
+      soErrors: string[];
+    }>(evaluate, "bytesAndBlobAccess()");
+    assert.equal(r.bytesDefault, false);
+    assert.equal(r.bytesAlways, true);
+    assert.equal(r.bytesWithBase, true);
+    assert.equal(r.blobDefault, false);
+    assert.equal(r.blobAlways, true);
+    assert.deepEqual(r.soErrors, []);
+    assert.deepEqual(r.soTraces, ["bytes-so: true"]);
+  },
+);
 
 check(
   "an AVM1 movie an AS3 host loads reaches the page by ExternalInterface and fscommand, as the host does",

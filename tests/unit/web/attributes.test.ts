@@ -37,6 +37,12 @@ test("allowScriptAccess: always, never, and by default the page's own origin", (
   assert.equal(scriptAccess(null, "http://site.test/a.swf", page), false);
   // Opaque origins are "null" both, and are no one's domain.
   assert.equal(scriptAccess(null, "blob:null/1", "blob:null/2"), false);
+  // blob: URLs created on the page are still opaque under sameDomain; only always allows them.
+  assert.equal(scriptAccess(null, "blob:https://site.test/abc", page), false);
+  assert.equal(scriptAccess("sameDomain", "blob:https://site.test/abc", page), false);
+  assert.equal(scriptAccess("always", "blob:https://site.test/abc", page), true);
+  assert.equal(scriptAccess(null, "about:blank", page), false);
+  assert.equal(scriptAccess("always", "about:blank", page), true);
 });
 
 test("relativeurls is page or movie, the page's choice otherwise, else page", () => {

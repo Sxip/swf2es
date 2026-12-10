@@ -360,6 +360,10 @@ for eligibility, replay and lifetime limits.
 
 `load(url | bytes)` starts or replaces a movie. `ready` waits for the
 current load, and `destroy()` releases its graphics, audio and sockets.
+Bytes passed to `load()` without an explicit `base`, and `blob:` URLs, are
+treated as opaque under `allowscriptaccess="sameDomain"`, so
+`ExternalInterface` is denied. Set `allowscriptaccess="always"` (or a
+same-origin `base` for bytes) if trusted content needs page access.
 
 ```js
 const movie = document.querySelector("swf2es-player");

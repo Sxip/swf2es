@@ -420,7 +420,8 @@ until its stack ran out.
 
 `allowscriptaccess` is `always`, `never`, or by
 default `sameDomain`, the calling SWF's origin the page's, an opaque
-origin no one's; a SWF it denies finds ExternalInterface unavailable and
+origin (including `blob:`, `data:` and `load(bytes)` without an explicit
+`base`) no one's; a SWF it denies finds ExternalInterface unavailable and
 its fscommand dropped, `available` false and a call throwing #2067, as
 Ruffle has it, where Flash's plug-in threw a SecurityError.
 `allownetworking` is `all`, `internal`, which takes ExternalInterface,
