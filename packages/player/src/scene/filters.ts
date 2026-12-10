@@ -407,8 +407,8 @@ function paddingOf(kind: number, f: FilterRecord, units: number, extra: number):
  * in the target's units and within its padding: a blur's, glow's, bevel's
  * and gradient filter's by its rect, as applyFilter's in a draw and as its
  * bitmap on the stage (filterGrowth's `onScreen`), a convolution's by its
- * taps' reach, an inner one's and a colour matrix by nothing, the rest by
- * their padding.
+ * taps' reach, a ShaderFilter's by its extensions, each its side, an inner
+ * one's and a colour matrix by nothing, the rest by their padding.
  */
 function growthOf(p: Planned, units: number, drawing: boolean): number[] {
   switch (p.kind) {
@@ -432,6 +432,10 @@ function growthOf(p: Planned, units: number, drawing: boolean): number[] {
       return [0, 1, 0, 1].map((axis) => Math.min(p.padding, Math.ceil(reach[axis] * units) || 0));
     }
 
+    case SHADER:
+      return p.record.extensions.map((e) =>
+        Math.max(0, Math.min(p.padding, Math.ceil(e * units) || 0)),
+      );
     default:
       return [p.padding, p.padding, p.padding, p.padding];
   }

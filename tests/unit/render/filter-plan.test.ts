@@ -99,7 +99,7 @@ test("filters in a chain read each other's output, and one whose texture is gone
   const plan = planned(
     (f) => {
       f.add(COLOR_MATRIX, matrix);
-      f.add(DISPLACEMENT, new Array(22).fill(0), 7);
+      f.add(DISPLACEMENT, new Array(25).fill(0), 7);
       f.add(BLUR, [4, 1, 1, 1]);
     },
     () => false,
