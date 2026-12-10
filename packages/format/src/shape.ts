@@ -523,11 +523,31 @@ export function scanShape(
   }
 
   let bitmaps: number[] | null = null;
+  let seen: Set<number> | null = null;
   const onBitmap = (bitmapId: number): void => {
     if (!bitmaps) {
       bitmaps = [bitmapId];
-    } else if (!bitmaps.includes(bitmapId)) {
-      bitmaps.push(bitmapId);
+      return;
+    }
+
+    // A hostile shape may name tens of thousands of bitmaps, where includes()
+    // alone would take seconds at load; past a handful, a Set keeps it linear.
+    if (seen) {
+      if (!seen.has(bitmapId)) {
+        seen.add(bitmapId);
+        bitmaps.push(bitmapId);
+      }
+
+      return;
+    }
+
+    if (bitmaps.includes(bitmapId)) {
+      return;
+    }
+
+    bitmaps.push(bitmapId);
+    if (bitmaps.length === 8) {
+      seen = new Set(bitmaps);
     }
   };
 
