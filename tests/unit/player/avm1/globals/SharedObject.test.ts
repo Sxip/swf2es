@@ -350,6 +350,8 @@ test("loaded AVM1 child SWF keys SharedObject by its own URL and only migrates s
 
   assert.deepEqual(crossLines, ["cross own=undefined outside=null"]);
   assert.ok(stored.has("other.test/sub/child.swf/save"));
+  // With no loader's save to fall back to, it is never marked migrated.
+  assert.ok(!stored.has("other.test/sub/child.swf/save#migrated"));
 
   // A same-origin child SWF reads the legacy main-keyed default save when its own key is empty,
   // writes back to its own key, and still shares "/" without migrating "/" from the own-path key.

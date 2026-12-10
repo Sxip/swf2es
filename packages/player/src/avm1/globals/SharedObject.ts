@@ -104,7 +104,10 @@ function deserialize(bytes: Uint8Array, realm: avm1.Realm, version: number): Obj
 }
 
 const FIXED = avm1.DONT_ENUM | avm1.DONT_DELETE;
-/** Marker suffix recording that a same-origin child default save migrated off its loader's key. */
+/**
+ * Marker suffix recording that a same-origin child's default save no longer falls back to its
+ * loader's key: a zero-length value, so a storage host must keep an empty value as present.
+ */
 const MIGRATED_KEY = "#migrated";
 const MIGRATED = new Uint8Array(0);
 
@@ -121,10 +124,7 @@ export function sharedObjectClass(host: SharedObjectHost): {
     () => undefined,
   );
   /** The objects getLocal made, by key, and what each was last read or written as. */
-  const open = new Map<
-    string,
-    { o: Obj; name: string; saved: Uint8Array; childDefault: boolean }
-  >();
+  const open = new Map<string, { o: Obj; name: string; saved: Uint8Array; migrates: boolean }>();
   const entryOf = (self: Obj) => {
     for (const entry of open.values()) {
       if (entry.o === self) {
@@ -188,7 +188,18 @@ export function sharedObjectClass(host: SharedObjectHost): {
       }
 
       const o = new avm1.Avm1Object(avm1.get(constr, "prototype", v));
-      const childDefault = !explicitPath && currentUrl !== host.url;
+      // Only a same-origin child's default save can fall back to its loader's key, so only
+      // its writes and clears mark it migrated; a cross-origin child never had one.
+      let mainUrl: URL | null = null;
+      if (!explicitPath && currentUrl !== host.url) {
+        try {
+          const main = new URL(host.url, "file:///");
+          mainUrl = sameOrigin(main, url) ? main : null;
+        } catch {
+          // A malformed main URL has no save to fall back to.
+        }
+      }
+
       let stored = readStorage(host.storage, key);
       // Desktop localWithNetwork SWFs previously wrote under their host (e.g.
       // file/<token>/x.swf/name); move only default own-path saves, never "/"
@@ -214,36 +225,29 @@ export function sharedObjectClass(host: SharedObjectHost): {
       // or clears its own key, never "/" or directories.
       if (
         stored === null &&
-        childDefault &&
+        mainUrl !== null &&
         readStorage(host.storage, key + MIGRATED_KEY) === null
       ) {
-        try {
-          const mainUrl = new URL(host.url, "file:///");
-          if (sameOrigin(mainUrl, url)) {
-            const mainOwn = mainUrl.pathname.endsWith("/")
-              ? `${mainUrl.pathname}[swf]`
-              : mainUrl.pathname;
-            const mainSuffix = `${mainOwn.startsWith("/") ? "" : "/"}${mainOwn}/${name}${secure ? "#secure" : ""}`;
-            const candidates = localNet
-              ? [`${domain}${mainSuffix}`, `${mainUrl.host}${mainSuffix}`]
-              : [`${mainUrl.host}${mainSuffix}`];
-            for (const legacyKey of candidates) {
-              if (legacyKey !== key && !legacyKey.split("/").some((part) => part.startsWith("."))) {
-                stored = readStorage(host.storage, legacyKey);
-                if (stored !== null) {
-                  break;
-                }
-              }
+        const mainOwn = mainUrl.pathname.endsWith("/")
+          ? `${mainUrl.pathname}[swf]`
+          : mainUrl.pathname;
+        const mainSuffix = `${mainOwn.startsWith("/") ? "" : "/"}${mainOwn}/${name}${secure ? "#secure" : ""}`;
+        const candidates = localNet
+          ? [`${domain}${mainSuffix}`, `${mainUrl.host}${mainSuffix}`]
+          : [`${mainUrl.host}${mainSuffix}`];
+        for (const legacyKey of candidates) {
+          if (legacyKey !== key && !legacyKey.split("/").some((part) => part.startsWith("."))) {
+            stored = readStorage(host.storage, legacyKey);
+            if (stored !== null) {
+              break;
             }
           }
-        } catch {
-          // Ignore malformed main URL.
         }
       }
 
       const data = (stored && deserialize(stored, realm, v)) ?? realm.newObject(v);
       o.define("data", data, avm1.DONT_DELETE);
-      open.set(key, { o, name, saved: serialize(host, name, data, v), childDefault });
+      open.set(key, { o, name, saved: serialize(host, name, data, v), migrates: mainUrl !== null });
       return o;
     }),
     0,
@@ -281,7 +285,7 @@ export function sharedObjectClass(host: SharedObjectHost): {
         }
 
         dropAmf3(host.storage, key);
-        if (e.childDefault) {
+        if (e.migrates) {
           markMigrated(host.storage, key);
         }
       }
@@ -322,7 +326,7 @@ export function sharedObjectClass(host: SharedObjectHost): {
         }
 
         dropAmf3(host.storage, key);
-        if (e.childDefault) {
+        if (e.migrates) {
           markMigrated(host.storage, key);
         }
 
@@ -347,7 +351,7 @@ export function sharedObjectClass(host: SharedObjectHost): {
           if (file.length && !sameBytes(file, entry.saved)) {
             host.storage.set(key, file);
             dropAmf3(host.storage, key);
-            if (entry.childDefault) {
+            if (entry.migrates) {
               markMigrated(host.storage, key);
             }
 
