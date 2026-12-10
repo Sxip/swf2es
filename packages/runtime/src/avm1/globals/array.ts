@@ -191,10 +191,17 @@ export function arrayClass(realm: Realm): { constr: Avm1Function; proto: Avm1Obj
     proto.define(name, realm.method(native), DONT_ENUM | DONT_DELETE);
   };
 
+  const tick = () => {
+    if (--realm.budget < 0) {
+      realm.timeout();
+    }
+  };
+
   const join = (self: Avm1Object, separator: string, version: number): string => {
     const n = lengthOf(self, version);
     let text = "";
     for (let i = 0; i < n; i++) {
+      tick();
       if (i > 0) {
         text += separator;
       }
@@ -259,6 +266,7 @@ export function arrayClass(realm: Realm): { constr: Avm1Function; proto: Avm1Obj
       ) {
         const n = lengthOf(o, version);
         for (let i = 0; i < n; i++) {
+          tick();
           values.push(element(o, i));
         }
       } else {
@@ -280,6 +288,7 @@ export function arrayClass(realm: Realm): { constr: Avm1Function; proto: Avm1Obj
 
     const first = element(self, 0);
     for (let i = 1; i < length; i++) {
+      tick();
       replaceElement(self, i - 1, element(self, i), version);
     }
 
@@ -305,10 +314,12 @@ export function arrayClass(realm: Realm): { constr: Avm1Function; proto: Avm1Obj
       }
 
       for (let i = length - 1; i >= 0; i--) {
+        tick();
         replaceElement(self, i + count, element(self, i), version);
       }
 
       for (let i = 0; i < count; i++) {
+        tick();
         replaceElement(self, i, undefined, version);
       }
     }
@@ -318,6 +329,7 @@ export function arrayClass(realm: Realm): { constr: Avm1Function; proto: Avm1Obj
     }
 
     for (let i = 0; i < count; i++) {
+      tick();
       replaceElement(self, i, args[i], version);
     }
 
@@ -330,6 +342,7 @@ export function arrayClass(realm: Realm): { constr: Avm1Function; proto: Avm1Obj
       args.length > 1 && args[1] !== undefined ? absolute(toInt(args[1], version), length) : length;
     const values: Value[] = [];
     for (let i = start; i < end; i++) {
+      tick();
       values.push(element(self, i));
     }
 
@@ -361,23 +374,27 @@ export function arrayClass(realm: Realm): { constr: Avm1Function; proto: Avm1Obj
 
     const removed: Value[] = [];
     for (let i = 0; i < count; i++) {
+      tick();
       removed.push(element(self, start + i));
     }
 
     const values: Value[] = [];
     for (let i = 0; i < start; i++) {
+      tick();
       values.push(element(self, i));
     }
 
     for (let i = 2; i < args.length; i++) {
+      tick();
       values.push(args[i]);
     }
 
     for (let i = start + count; i < length; i++) {
+      tick();
       values.push(element(self, i));
     }
 
-    rebuild(self, values, version);
+    rebuild(realm, self, values, version);
     return realm.newArray(removed, version);
   });
   define("toString", (self, _, version) => join(self, ",", version));
@@ -409,6 +426,7 @@ export function arrayClass(realm: Realm): { constr: Avm1Function; proto: Avm1Obj
   define("reverse", (self, _, version) => {
     const length = lengthOf(self, version);
     for (let lower = 0; lower < length >> 1; lower++) {
+      tick();
       const upper = length - lower - 1;
       const low = element(self, lower);
       const high = element(self, upper);
@@ -542,13 +560,17 @@ function compareValues(x: Item, y: Item, options: number, version: number): numb
  * Flash's quicksort, as Ruffle has it: the leftmost element the pivot,
  * which the comparator's calls, a function's that a SWF traces, show.
  */
-function quicksort(items: Item[], compare: Compare): void {
+function quicksort(realm: Realm, items: Item[], compare: Compare): void {
   if (items.length < 2) {
     return;
   }
 
   const stack = [0, items.length - 1];
   while (stack.length > 0) {
+    if (--realm.budget < 0) {
+      realm.timeout();
+    }
+
     const high = stack.pop() as number;
     const low = stack.pop() as number;
     if (low >= high) {
@@ -560,10 +582,18 @@ function quicksort(items: Item[], compare: Compare): void {
     let right = high;
     for (;;) {
       while (left < right && compare(pivot, items[left]) > 0) {
+        if (--realm.budget < 0) {
+          realm.timeout();
+        }
+
         left++;
       }
 
       while (right > low && compare(pivot, items[right]) <= 0) {
+        if (--realm.budget < 0) {
+          realm.timeout();
+        }
+
         right--;
       }
 
@@ -603,10 +633,14 @@ function sortItems(
   const length = lengthOf(self, version);
   const items: Item[] = [];
   for (let i = 0; i < length; i++) {
+    if (--realm.budget < 0) {
+      realm.timeout();
+    }
+
     items.push(item(i, element(self, i), version));
   }
 
-  quicksort(items, compare);
+  quicksort(realm, items, compare);
   if (!sortOn && options & DESCENDING) {
     items.reverse();
   }
@@ -614,6 +648,10 @@ function sortItems(
   if (options & UNIQUE_SORT) {
     const unique: Compare = sortOn ? compare : (x, y) => compareValues(x, y, options, version);
     for (let i = 1; i < items.length; i++) {
+      if (--realm.budget < 0) {
+        realm.timeout();
+      }
+
       if (unique(items[i - 1], items[i]) === 0) {
         return 0;
       }
@@ -628,6 +666,10 @@ function sortItems(
   }
 
   for (let i = 0; i < items.length; i++) {
+    if (--realm.budget < 0) {
+      realm.timeout();
+    }
+
     if (items[i].index !== i) {
       replaceElement(self, i, items[i].value, version);
     }
@@ -640,7 +682,7 @@ function sortItems(
  * The elements made `values`, as adl's splice makes them: `length` set to
  * 0, then each element set in turn, a non-array's `length` after each.
  */
-function rebuild(self: Avm1Object, values: Value[], version: number): void {
+function rebuild(realm: Realm, self: Avm1Object, values: Value[], version: number): void {
   const elems = self.elems;
   const p = self.props.get("length");
   if (
@@ -654,6 +696,10 @@ function rebuild(self: Avm1Object, values: Value[], version: number): void {
     // The same steps, the elements' properties kept and renewed in order.
     const kept = elems.splice(0, elems.length);
     for (let i = 0; i < values.length; i++) {
+      if (--realm.budget < 0) {
+        realm.timeout();
+      }
+
       if (i < kept.length) {
         self.renew(kept[i], values[i]);
         elems.push(kept[i]);
@@ -668,6 +714,10 @@ function rebuild(self: Avm1Object, values: Value[], version: number): void {
 
   setLength(self, 0, version);
   for (let i = 0; i < values.length; i++) {
+    if (--realm.budget < 0) {
+      realm.timeout();
+    }
+
     setElement(self, i, values[i], version);
     if (!self.array) {
       setLength(self, i + 1, version);
