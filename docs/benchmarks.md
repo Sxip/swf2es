@@ -44,7 +44,8 @@ desktop's adl on Xwayland, which may move the display benchmarks;
   million calls each (`random/Random.as`); `tests/bench/random.ts` times
   Flash's generator against JavaScript's in node;
 - `primitives`, `typed`, `untyped`, `native-collections`, `display`,
-  `display-frames`, `as3pb` and `lz4`: see "AVM2 against Flash" below;
+  `display-readd`, `display-frames`, `as3pb` and `lz4`: see "AVM2 against
+  Flash" below;
 - `avm1-*`: see "AVM1 against Flash".
 
 `avm1` and `avm2` name the groups. `--ruffle DIR` (or `SWF2ES_RUFFLE`) names
@@ -403,8 +404,8 @@ interleaved runs of `--only swf2es`, in ms:
 `node tests/bench/players.ts avm2` times every AS3 benchmark in swf2es
 (headless Chrome), Flash (adl `-nodebug`) and, given `--ruffle DIR`,
 Ruffle's web build: the five above (enumeration, dictionary, vector,
-pixels, random) and eight more; random is timed but not in the tables
-here. Each but lz4 is compiled by ASC 2.0 against playerglobal into a
+pixels, random) and nine more; random and display-readd are timed but
+not in the tables here. Each but lz4 is compiled by ASC 2.0 against playerglobal into a
 SWF of version 18 (Flash Player 11.5's, for JSON; the four older ones
 ran as SWF 10 in the earlier dated rows, and Flash's enumeration total
 moved 3,759 to 3,756 with it), and times its sections by the Date. Every section also traces a checksum
@@ -444,6 +445,11 @@ display-frames.
   removed by name; and 300 kept Sprites moved by `addChildAt`,
   `swapChildrenAt` and `setChildIndex`. 200 rounds each after 20 to warm
   up, as avm1/Bench.as runs its own.
+- **display-readd** (`display/Readd.as`): 300 kept Sprites added to a
+  layer and removed (readd), beside 300 Sprites made, added and removed
+  (fresh), four pairs in one frame, 600 rounds each after 60: each readd
+  should take as long as the first, however many fresh Sprites the frame
+  has left off the list before it.
 - **display-frames** (`display/EnterFrame.as`): 10,000 Sprites, each a
   square drawn once, each with an ENTER_FRAME listener of its own: 30
   frames that move them in their own fields (script), then 30 that also
