@@ -52,6 +52,8 @@ export class Lifecycle {
    */
   private readonly orphans: Orphan[] = [];
   private droppedOrphans = 0;
+  /** Whether afterScripts is walking the orphans by index, which a sweep would shift. */
+  private walkingOrphans = false;
   private readonly madeThisFrame: DisplayObject[] = [];
   private detachedQualities?: WeakMap<DisplayObject, string>;
 
@@ -233,8 +235,14 @@ export class Lifecycle {
         advances: display.advanceDue,
         live: true,
       };
-      // Swept once as many are dropped as live, so that the list stays within twice them.
-      if (this.droppedOrphans > 64 && this.droppedOrphans * 2 > this.orphans.length) {
+      // Swept once as many are dropped as live, so that the list stays within twice them; not
+      // while afterScripts walks it, which sweeps at its end: one orphaned from inside that walk,
+      // as a script run there could, would shift the entries under its index.
+      if (
+        !this.walkingOrphans &&
+        this.droppedOrphans > 64 &&
+        this.droppedOrphans * 2 > this.orphans.length
+      ) {
         this.sweepOrphans();
       }
 
@@ -410,32 +418,38 @@ export class Lifecycle {
     // What the timeline took off this frame has had its frame; it stops here. So
     // does one that has played ORPHAN_FRAMES off the list, but for one that
     // listens for a frame's events, which a strong listener holds it by in Flash too.
+    // One orphaned meanwhile is pushed onto the end and visited too, as Map.forEach would.
     const orphans = this.orphans;
-    for (let i = 0; i < orphans.length; i++) {
-      const orphan = orphans[i];
-      if (!orphan.live) {
-        continue;
-      }
+    this.walkingOrphans = true;
+    try {
+      for (let i = 0; i < orphans.length; i++) {
+        const orphan = orphans[i];
+        if (!orphan.live) {
+          continue;
+        }
 
-      if (!orphan.keep) {
+        if (!orphan.keep) {
+          this.dropOrphan(orphan);
+          continue;
+        }
+
+        if (this.s.frames - orphan.since < ORPHAN_FRAMES) {
+          continue;
+        }
+
+        const display = orphan.ref.deref();
+        if (display && this.hearsFrames(display)) {
+          orphan.since = this.s.frames;
+          continue;
+        }
+
         this.dropOrphan(orphan);
-        continue;
+        if (display) {
+          stopTimelineSoundsUnder(this.s, display);
+        }
       }
-
-      if (this.s.frames - orphan.since < ORPHAN_FRAMES) {
-        continue;
-      }
-
-      const display = orphan.ref.deref();
-      if (display && this.hearsFrames(display)) {
-        orphan.since = this.s.frames;
-        continue;
-      }
-
-      this.dropOrphan(orphan);
-      if (display) {
-        stopTimelineSoundsUnder(this.s, display);
-      }
+    } finally {
+      this.walkingOrphans = false;
     }
 
     if (this.droppedOrphans > 0) {

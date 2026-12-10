@@ -8,7 +8,12 @@ import { fileURLToPath } from "node:url";
 import { createCodegen } from "@swf2es/codegen";
 import { avm2 } from "@swf2es/runtime";
 import { containerEngine } from "../../../../oracle/oracle.ts";
-import { Container, type MovieClip } from "../../../../packages/player/dist/display/display.js";
+import {
+  advancing,
+  Container,
+  type MovieClip,
+} from "../../../../packages/player/dist/display/display.js";
+import type { AdvanceWatch } from "../../../../packages/player/dist/display/displayobject.js";
 import { Player } from "../../../../packages/player/dist/player.js";
 import { Lifecycle } from "../../../../packages/player/dist/scripting/lifecycle.js";
 import { Scripting } from "../../../../packages/player/dist/scripting.js";
@@ -138,4 +143,49 @@ test("one taken off and put back again and again is one orphan, aged from its la
   scripting.frames = 130;
   lifecycle.afterScripts();
   assert.deepEqual(roots(), [kept[0]]);
+});
+
+test("one orphaned while the frame's orphans are walked neither skips nor repeats one", () => {
+  // As a script run from that walk could, were one to run there: the list is not swept under it.
+  const scripting = { frames: 0, air: false, stage: new Container(), broadcastSets: [] };
+  const lifecycle = new Lifecycle(scripting as unknown as Scripting);
+  const made = () => {
+    const d = new Container();
+    d.object = { $display: d } as unknown as avm2.AsObject;
+    return d;
+  };
+  // The timeline's, each dropped by the walk.
+  const taken = Array.from({ length: 300 }, made);
+  for (const d of taken) {
+    lifecycle.orphan(d, false);
+  }
+
+  const dropped = new Map<Container, number>();
+  const orphanedMeanwhile: Container[] = [];
+  advancing.watch = {
+    orphaned() {},
+    unorphaned(d: Container) {
+      dropped.set(d, (dropped.get(d) ?? 0) + 1);
+      // Every 50th: by the 200th, as many are dropped as live, which would have it swept.
+      if (dropped.size % 50 === 0) {
+        const o = made();
+        orphanedMeanwhile.push(o);
+        lifecycle.orphan(o);
+      }
+    },
+  } as unknown as AdvanceWatch;
+  try {
+    lifecycle.afterScripts();
+  } finally {
+    advancing.watch = null;
+  }
+
+  assert.equal(dropped.size, 300);
+  assert.ok(
+    taken.every((d) => dropped.get(d) === 1),
+    "each of the timeline's dropped once",
+  );
+  const found: unknown[] = [];
+  lifecycle.eachOrphanRoot((d) => found.push(d));
+  assert.deepEqual(found, [...orphanedMeanwhile].reverse());
 });
