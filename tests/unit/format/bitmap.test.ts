@@ -194,3 +194,59 @@ test("DefineBitsJPEG3's alpha is a JPEG's alone; JPEG4's is none", () => {
   assert.deepEqual(j4.type === "image" && [j4.alpha, j4.opaque], [null, true]);
   assert.equal(gif.type === "image" && gif.format, "gif");
 });
+
+test("lossless bitmaps enforce pixel cap and still decode streams with trailing data", () => {
+  // Oversized dimensions (16000 x 16000 = 256M pixels > 64M cap) are rejected before allocation.
+  const huge = {
+    id: 1,
+    type: "lossless" as const,
+    format: 5 as const,
+    width: 16000,
+    height: 16000,
+    colors: 0,
+    transparent: true,
+    data: zlibCompress(new Uint8Array(64)),
+  };
+  assert.equal(decodeLossless(huge), null);
+
+  // A 50x50 RGB15 (format 4) stream that inflates to 10,000 bytes (double the 5,000 needed)
+  // still decodes cleanly by stopping at maxBytes and ignoring the rest.
+  const stride = (50 * 2 + 3) & ~3;
+  const padded = new Uint8Array(10_000);
+  // Set pixel (0, 0) to 15-bit red (31 << 10 = 0x7c00).
+  padded[0] = 0x7c;
+  padded[1] = 0x00;
+  // Set pixel (49, 49) to 15-bit blue (31 = 0x001f).
+  const last = 49 * stride + 49 * 2;
+  padded[last] = 0x00;
+  padded[last + 1] = 0x1f;
+  const trailing = {
+    id: 2,
+    type: "lossless" as const,
+    format: 4 as const,
+    width: 50,
+    height: 50,
+    colors: 0,
+    transparent: false,
+    data: zlibCompress(padded),
+  };
+  const decoded = decodeLossless(trailing);
+  assert.ok(decoded !== null);
+  assert.equal(decoded.width, 50);
+  assert.equal(decoded.height, 50);
+  assert.equal(decoded.pixels[0], 0xffff0000);
+  assert.equal(decoded.pixels[50 * 50 - 1], 0xff0000ff);
+
+  // Truncated lossless payload returns null without allocating full output.
+  const short = {
+    id: 3,
+    type: "lossless" as const,
+    format: 5 as const,
+    width: 100,
+    height: 100,
+    colors: 0,
+    transparent: false,
+    data: zlibCompress(new Uint8Array(16)),
+  };
+  assert.equal(decodeLossless(short), null);
+});
