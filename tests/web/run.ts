@@ -95,6 +95,7 @@ const abcs = compileScripts(
       source: readFileSync(`${here}scripts/RelativeUrlsTest.as`, "utf8"),
     },
     { name: "ProgressTest", source: readFileSync(`${here}scripts/ProgressTest.as`, "utf8") },
+    { name: "BytesSelfLoad", source: readFileSync(`${here}scripts/BytesSelfLoad.as`, "utf8") },
     {
       name: "BytesSharedObject",
       source: `package {
@@ -173,6 +174,10 @@ mkdirSync(site, { recursive: true });
 writeFileSync(
   `${site}bytes-shared-object.swf`,
   bare(abcs.get("BytesSharedObject") as Uint8Array, 1, "BytesSharedObject", 20, 20),
+);
+writeFileSync(
+  `${site}bytes-self-load.swf`,
+  bare(abcs.get("BytesSelfLoad") as Uint8Array, 1, "BytesSelfLoad", 20, 20),
 );
 writeFileSync(
   `${site}auto-air-test.swf`,
@@ -1834,6 +1839,9 @@ check(
       blobAlways: boolean;
       soTraces: string[];
       soErrors: string[];
+      selfDefault: { traces: string[]; errors: string[] };
+      selfAlways: { traces: string[]; errors: string[] };
+      selfWithBase: { traces: string[]; errors: string[] };
     }>(evaluate, "bytesAndBlobAccess()");
     assert.equal(r.bytesDefault, false);
     assert.equal(r.bytesAlways, true);
@@ -1842,6 +1850,19 @@ check(
     assert.equal(r.blobAlways, true);
     assert.deepEqual(r.soErrors, []);
     assert.deepEqual(r.soTraces, ["bytes-so: true"]);
+    // A loadBytes child is its loader's (bytesOwner): opaque with it, allowed with it.
+    assert.deepEqual(r.selfDefault, {
+      traces: ["bytes-self: root false", "bytes-self: child false"],
+      errors: [],
+    });
+    assert.deepEqual(r.selfAlways, {
+      traces: ["bytes-self: root true", "bytes-self: child true"],
+      errors: [],
+    });
+    assert.deepEqual(r.selfWithBase, {
+      traces: ["bytes-self: root true", "bytes-self: child true"],
+      errors: [],
+    });
   },
 );
 
