@@ -14,6 +14,7 @@ import { createServer as createHttpServer, type Server as HttpServer } from "nod
 import { connect, createServer, type Server } from "node:net";
 import { after, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { brotliCompressSync, deflateRawSync, deflateSync, gzipSync } from "node:zlib";
 import {
   NodeNetwork,
   nodeMemory,
@@ -419,6 +420,75 @@ test("Security.loadPolicyFile's files are asked as the master policy allows", as
   assert.match(refusal(await sockets.allowSocket("127.0.0.1", target)), /no socket policy/);
   sockets.loadPolicyFile(`xmlsocket://127.0.0.1:${policy}`);
   assert.deepEqual(await sockets.allowSocket("127.0.0.1", target), { address: "127.0.0.1" });
+});
+
+test("a body a server compressed comes decoded, as a browser takes it", async () => {
+  const plain = "decoded text";
+  const bodies: Record<string, [number, string | null, Buffer]> = {
+    "/gzip": [200, "gzip", gzipSync(plain)],
+    "/x-gzip": [200, "x-gzip", gzipSync(plain)],
+    "/deflate": [200, "deflate", deflateSync(plain)],
+    // Old IIS sent deflate without zlib's wrapper.
+    "/raw-deflate": [200, "deflate", deflateRawSync(plain)],
+    "/br": [200, "br", brotliCompressSync(plain)],
+    "/identity": [200, null, Buffer.from(plain)],
+    "/empty-gzip": [200, "gzip", Buffer.alloc(0)],
+    "/no-content": [204, "gzip", Buffer.alloc(0)],
+    "/broken": [200, "gzip", Buffer.from("not gzip at all")],
+  };
+  const port = await listen(
+    createHttpServer((request, response) => {
+      if (request.url === "/stall") {
+        response.writeHead(200);
+        response.write("part");
+        return;
+      }
+
+      if (request.url === "/reset") {
+        response.writeHead(200, { "Content-Length": "100" });
+        response.write("x");
+        setTimeout(() => request.socket.destroy(), 20);
+        return;
+      }
+
+      const [status, coding, body] = bodies[request.url ?? ""];
+      response.writeHead(status, {
+        ...(coding ? { "Content-Encoding": coding } : {}),
+        ...(status === 204 ? {} : { "Content-Length": String(body.length) }),
+      });
+      response.end(request.method === "HEAD" ? undefined : body);
+    }),
+  );
+  const network = new NodeNetwork();
+  const exchange = (path: string, method = "GET", abort?: AbortSignal) =>
+    network.exchange(new URL(`http://site.test:${port}${path}`), "127.0.0.1", {
+      method,
+      headers: [],
+      body: null,
+      read: () => true,
+      signal: abort,
+    });
+
+  for (const path of ["/gzip", "/x-gzip", "/deflate", "/raw-deflate", "/br", "/identity"]) {
+    const response = await exchange(path);
+    assert.equal(text(response.bytes), plain, path);
+    const names = response.headers.map(([name]) => name);
+    assert.ok(!names.includes("content-encoding"), path);
+  }
+
+  // No body to decode: none is tried.
+  assert.equal((await exchange("/empty-gzip")).bytes?.length, 0);
+  assert.equal((await exchange("/no-content")).status, 204);
+  assert.equal((await exchange("/gzip", "HEAD")).bytes?.length, 0);
+
+  await assert.rejects(exchange("/broken"), /does not decompress/);
+  await assert.rejects(exchange("/reset"));
+  await assert.rejects(exchange("/stall", "GET", AbortSignal.timeout(100)));
+
+  // close() mid-body ends it too.
+  const stalled = exchange("/stall");
+  setTimeout(() => network.close(), 50);
+  await assert.rejects(stalled);
 });
 
 test("a URL policy file is read up to 1 MB as it comes, and refused past it", async () => {

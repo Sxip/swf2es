@@ -17,8 +17,8 @@ import { connect, isIP } from "node:net";
 import { basename, dirname, join, sep } from "node:path";
 import type { Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import { type AddressClass, addressClass, badPort, RANK } from "./addresses.js";
+import { DECODED, Decompressor } from "./decompress.js";
 import {
   allowsAccess,
   allowsHeaders,
@@ -85,7 +85,10 @@ export interface NodeExchange {
   read: (status: number) => boolean;
   /** The most bytes of a body read: past it the exchange fails. */
   max?: number;
-  /** Told of the head of a response whose body is read, with the length its headers tell (0 for a decoded one). */
+  /**
+   * Told of the head of a response whose body is read, with the length its headers tell (0 for a
+   * decoded one).
+   */
   head?: (status: number, headers: [string, string][], total: number) => void;
   /** Told of each piece of a body as it comes. */
   data?: (chunk: Uint8Array) => void;
@@ -165,7 +168,9 @@ async function real(path: string): Promise<string | null> {
   }
 }
 
-/** The SWF's real path: its directory's, links followed, where it is no file, as one given as bytes. */
+/**
+ * The SWF's real path: its directory's, links followed, where it is no file, as one given as bytes.
+ */
 async function realSwf(path: string): Promise<string> {
   return (await real(path)) ?? join((await real(dirname(path))) ?? dirname(path), basename(path));
 }
@@ -240,7 +245,9 @@ export class NodeNetwork {
     this.agents.clear();
   }
 
-  /** A policy file Security.loadPolicyFile named, resolved: asked for only when a request needs it. */
+  /**
+   * A policy file Security.loadPolicyFile named, resolved: asked for only when a request needs it.
+   */
   loadPolicyFile(text: string): void {
     const named = namedPolicyFile(text);
     if (named && this.named.length < MAX_NAMED) {
@@ -522,7 +529,10 @@ export class NodeNetwork {
     return { address, place, rank: RANK[place] };
   }
 
-  /** A URL policy file fetched from `address`, asked for once; null where there is none, or it failed. */
+  /**
+   * A URL policy file fetched from `address`, asked for once; null where there is none, or it
+   * failed.
+   */
   private urlPolicy(url: URL, address: string): Promise<UrlPolicy | null> {
     const key = `${url.href}|${address}`;
     let policy = this.urlPolicies.get(key);
@@ -577,9 +587,12 @@ export class NodeNetwork {
   /**
    * One HTTP exchange with `url`'s server at `address`, the address the
    * request was judged at: the name goes in the Host header and TLS's SNI,
-   * and is what the certificate is checked against. Redirects are the
-   * caller's; a compressed body comes decoded. Aborted by `init.signal` or
-   * by close().
+   * and is what the certificate is checked against. A building block below
+   * the judging: it judges nothing itself, so call it only with an address
+   * allowRequest granted (or loadSwf's). Redirects are the caller's; a body
+   * a server compressed comes decoded, as a browser takes it, without its
+   * Content-Encoding and Content-Length. Aborted by `init.signal` or by
+   * close().
    */
   exchange(url: URL, address: string, init: NodeExchange): Promise<NodeResponse> {
     const signal = init.signal
@@ -638,51 +651,91 @@ export class NodeNetwork {
           return;
         }
 
-        const encoding = String(response.headers["content-encoding"] ?? "")
+        // No body to decode in these, whatever their headers say.
+        const coding = String(response.headers["content-encoding"] ?? "")
           .trim()
           .toLowerCase();
-        const decoder =
-          encoding === "gzip" || encoding === "x-gzip"
-            ? createGunzip()
-            : encoding === "deflate"
-              ? createInflate()
-              : encoding === "br"
-                ? createBrotliDecompress()
-                : null;
-        const body = decoder ? response.pipe(decoder) : response;
-        const told = decoder ? 0 : Number(response.headers["content-length"] ?? 0) || 0;
-        init.head?.(status, pairs, told);
+        const coded =
+          DECODED.has(coding) && init.method !== "HEAD" && status !== 204 && status !== 304;
+        const headers = coded
+          ? pairs.filter(([name]) => name !== "content-encoding" && name !== "content-length")
+          : pairs;
+        const told = coded ? 0 : Number(response.headers["content-length"] ?? 0) || 0;
+        init.head?.(status, headers, told);
+
         const chunks: Buffer[] = [];
         let length = 0;
-        body.on("data", (chunk: Buffer) => {
+        let settled = false;
+        let decompressor: Decompressor | null = null;
+        const fail = (error: Error) => {
+          if (!settled) {
+            settled = true;
+            decompressor?.destroy();
+            response.destroy();
+            reject(error);
+          }
+        };
+        const take = (chunk: Buffer) => {
+          if (settled) {
+            return;
+          }
+
           length += chunk.length;
           if (init.max !== undefined && length > init.max) {
-            response.destroy();
-            decoder?.destroy();
-            reject(new Error("too long a response"));
+            fail(new Error("too long a response"));
             return;
           }
 
           chunks.push(chunk);
           init.data?.(chunk);
-        });
-        body.on("end", () => {
+        };
+        const finish = () => {
+          if (settled) {
+            return;
+          }
+
+          settled = true;
           const bytes = Buffer.concat(chunks);
           resolve({
             status,
-            headers: pairs,
+            headers,
             bytes: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength),
           });
+        };
+
+        if (coded) {
+          const inflate = new Decompressor(coding, take, finish, () =>
+            fail(new Error("its response does not decompress")),
+          );
+          decompressor = inflate;
+          inflate.onDrain = () => response.resume();
+          response.on("data", (chunk: Buffer) => {
+            if (!inflate.write(chunk)) {
+              response.pause();
+            }
+          });
+          response.on("end", () => inflate.end());
+        } else {
+          response.on("data", take);
+          response.on("end", finish);
+        }
+
+        response.on("error", fail);
+        // A connection that closes before the body's end, without an error of its own.
+        response.on("close", () => {
+          if (!response.complete) {
+            fail(new Error("its response ended early"));
+          }
         });
-        body.on("error", reject);
-        response.on("error", reject);
       });
       request.end(init.body ?? undefined);
     });
   }
 }
 
-/** Where a redirect goes, if `response` is one; a redirect elsewhere than http or https is refused. */
+/**
+ * Where a redirect goes, if `response` is one; a redirect elsewhere than http or https is refused.
+ */
 export function redirectOf(url: URL, response: NodeResponse): URL | null {
   if (!REDIRECTS.has(response.status)) {
     return null;

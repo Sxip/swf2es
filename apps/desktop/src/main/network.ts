@@ -14,6 +14,7 @@ import { type ClientRequest, request as httpRequest, type IncomingMessage } from
 import { request as httpsRequest } from "node:https";
 import { connect, isIP, type Socket } from "node:net";
 import { type AddressClass, addressClass, RANK } from "@swf2es/player-hosts/addresses";
+import { DECODED, Decompressor } from "@swf2es/player-hosts/decompress";
 import { readSocketPolicy } from "@swf2es/player-hosts/node";
 import {
   allowsAccess,
@@ -27,7 +28,6 @@ import {
   type UrlPolicy,
   urlPolicyOf,
 } from "@swf2es/player-hosts/policy";
-import { DECODED, Decompressor } from "./decompress.ts";
 import { type CacheEntry, type CacheRequest, type HttpCache, servedHeaders } from "./http-cache.ts";
 import { ConnectionPool } from "./http-pool.ts";
 import {

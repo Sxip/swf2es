@@ -28,7 +28,7 @@ import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { brotliCompressSync, deflateRawSync, deflateSync, gzipSync } from "node:zlib";
 import { addressClass } from "@swf2es/player-hosts/addresses";
-import { GZIP_HEADER_MAX, GzipHeader } from "../../apps/desktop/src/main/decompress.ts";
+import { GZIP_HEADER_MAX, GzipHeader } from "@swf2es/player-hosts/decompress";
 import { Network } from "../../apps/desktop/src/main/network.ts";
 import {
   policyIgnored,

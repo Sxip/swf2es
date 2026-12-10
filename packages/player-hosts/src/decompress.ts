@@ -1,6 +1,8 @@
 // A response body a server sent compressed, unasked, decompressed as it
-// streams in, as Chromium decompresses it (network.ts). Without Electron,
-// so that node tests it (tests/desktop/network.test.ts).
+// streams in, as Chromium decompresses it: for the desktop app's network
+// (apps/desktop) and node's (node-network.ts), so that both take what a
+// browser takes, raw deflate and an empty body included
+// (tests/desktop/network.test.ts, tests/unit/player-hosts).
 import type { Transform } from "node:stream";
 import { createBrotliDecompress, createInflate, createInflateRaw } from "node:zlib";
 

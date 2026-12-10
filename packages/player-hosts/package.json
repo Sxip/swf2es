@@ -48,6 +48,10 @@
       "types": "./dist/addresses.d.ts",
       "default": "./dist/addresses.js"
     },
+    "./decompress": {
+      "types": "./dist/decompress.d.ts",
+      "default": "./dist/decompress.js"
+    },
     "./policy": {
       "types": "./dist/policy.d.ts",
       "default": "./dist/policy.js"
