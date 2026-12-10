@@ -23,8 +23,13 @@ test("filters pad by their reach at the units a stage pixel, each inset by those
     plan.passes.map((p) => p.kind),
     [BLUR, GLOW, CONVOLUTION],
   );
-  // How far in the object's pixels start for the convolution: its padding alone.
-  assert.equal(plan.passes[2].values[11], 3);
+  // The convolution's box: the object grown by the blur's rect (9 by 4 stage pixels) and the
+  // shadow's, cast down and right, 10 on the stage and 9 in a draw, at 2 units a pixel.
+  assert.deepEqual(Array.from(plan.passes[2].values.slice(11, 15)), [27, 37, 7, 17]);
+  const drawn = planFilters([blur, shadow, convolution], 2, Number.POSITIVE_INFINITY, null, {
+    drawing: true,
+  });
+  assert.deepEqual(Array.from(drawn?.passes[2].values.slice(11, 15) ?? []), [27, 37, 9, 19]);
 });
 
 test("blurs drawn outside the object pad as far as adl's bitmap of them on the stage reaches", () => {
@@ -59,8 +64,8 @@ test("blurs drawn outside the object pad as far as adl's bitmap of them on the s
 test("a colour matrix maps the object grown by the filters before it, as far in from the layer's sides", () => {
   const matrix = { ...filterDefaults("colorMatrix") };
   const blur = { ...filterDefaults("blur"), blurX: 8, blurY: 8, quality: 2 };
-  const box = (filters: Filter[], units = 1) => {
-    const plan = planFilters(filters, units);
+  const box = (filters: Filter[], units = 1, planFor = {}) => {
+    const plan = planFilters(filters, units, Number.POSITIVE_INFINITY, null, planFor);
     assert.ok(plan);
     const pass = plan.passes.find((p) => p.kind === COLOR_MATRIX);
     assert.ok(pass);
@@ -72,12 +77,35 @@ test("a colour matrix maps the object grown by the filters before it, as far in 
   assert.deepEqual(box([blur, matrix]), [9, 0, 0, 0, 0]);
   assert.deepEqual(box([blur, matrix], 2), [18, 0, 0, 0, 0]);
   assert.deepEqual(box([blur, matrix, blur]), [18, 9, 9, 9, 9]);
-  // An inner glow grows nothing; a shadow to its side alone, right and down at 45°.
+  // An inner glow grows nothing; a shadow mostly to its side, right and down at 45°, by its
+  // bitmap's rect on the stage and by applyFilter's in a draw.
   const inner = { ...filterDefaults("glow"), blurX: 4, blurY: 4, inner: true };
   assert.deepEqual(box([inner, matrix]), [2, 2, 2, 2, 2]);
-  assert.deepEqual(
-    box([{ ...filterDefaults("dropShadow"), distance: 4 }, matrix]),
-    [6, 6, 6, 2, 2],
+  const shadow = { ...filterDefaults("dropShadow"), distance: 4 };
+  assert.deepEqual(box([shadow, matrix]), [6, 5, 5, 1, 1]);
+  assert.deepEqual(box([shadow, matrix], 1, { drawing: true }), [6, 6, 6, 2, 2]);
+  // A glow's bitmap reaches a pixel further on the stage.
+  const glow = { ...filterDefaults("glow"), blurX: 4, blurY: 4 };
+  assert.deepEqual(box([glow, matrix]), [3, 0, 0, 0, 0]);
+  assert.deepEqual(box([glow, matrix], 1, { drawing: true }), [3, 1, 1, 1, 1]);
+  // A convolution grows it by its taps' reach, not its padding's pixel more.
+  const convolution = { ...filterDefaults("convolution"), matrixX: 3, matrixY: 3 };
+  assert.deepEqual(box([convolution, matrix]), [2, 1, 1, 1, 1]);
+  // A Shape's bitmap has a pixel more right and down, which a matrix alone pads for.
+  assert.deepEqual(box([matrix], 1, { shape: true }), [1, 1, 1, 0, 0]);
+  assert.deepEqual(box([blur, matrix], 1, { shape: true }), [10, 1, 1, 0, 0]);
+});
+
+test("a plan says whether a draw's would box its filters otherwise than the stage's", () => {
+  const matrix = filterDefaults("colorMatrix");
+  const glow = { ...filterDefaults("glow"), blurX: 4, blurY: 4 };
+  const differs = (filters: Filter[]) => planFilters(filters, 1)?.differsInDraws;
+  assert.equal(differs([glow, matrix]), true);
+  assert.equal(differs([matrix, glow]), false);
+  assert.equal(differs([glow]), false);
+  assert.equal(
+    planFilters([glow], 1, Number.POSITIVE_INFINITY, null, { drawing: true })?.drawing,
+    true,
   );
 });
 

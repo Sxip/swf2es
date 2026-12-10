@@ -4,7 +4,7 @@
 
 import { paintBounds } from "../display/bounds.js";
 import { Container } from "../display/container.js";
-import { type DisplayObject, pickWork } from "../display/display.js";
+import { type DisplayObject, pickWork, ShapeObject } from "../display/display.js";
 import { transformRect } from "../display/geometry.js";
 import { drawnAsStage } from "../display/perspective.js";
 import { VideoObject } from "../display/videoobject.js";
@@ -121,7 +121,9 @@ function filtersReach(d: DisplayObject): number {
     }
   }
 
-  return d.filters.length > 0 ? within + filtersPadding(d.filters, 1) : within;
+  return d.filters.length > 0
+    ? within + filtersPadding(d.filters, 1, d instanceof ShapeObject)
+    : within;
 }
 
 /** Whether `c` leaves every colour as it is, as a layer's own colour transform often does. */

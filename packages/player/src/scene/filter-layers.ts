@@ -27,6 +27,7 @@ import {
   paddingCap,
   sameFilterRecords,
 } from "../display/filters.js";
+import { ShapeObject } from "../display/shapeobject.js";
 import { type FilterPlan, planFilters } from "./filters.js";
 import { GRADIENT_IDLE_FRAMES, type Paints } from "./paints.js";
 import { kernelGlslOf, kernelParameters } from "./pixel-bender-glsl.js";
@@ -327,14 +328,19 @@ export class FilterLayers {
     const units = unitsOf(filterUnits, scale);
     const kept = this.filterPlans.get(o);
     // A draw for BitmapData plans at its own units, leaving the stage's plans be: the stage's
-    // only where it is of these filters at these units, as a draw of what the stage shows as it
-    // is finds it. Filters set since the stage's last frame are not the ones it planned.
+    // only where it is of these filters at these units and boxes them as a draw does, as a draw
+    // of what the stage shows as it is finds it. Filters set since the stage's last frame are not
+    // the ones it planned.
     if (drawing) {
       return kept &&
         kept.units === units &&
+        !kept.plan?.differsInDraws &&
         (kept.records === records || sameFilterRecords(records, kept.records))
         ? kept.plan
-        : planFilters(records, units, Number.POSITIVE_INFINITY, kept?.plan ?? null);
+        : planFilters(records, units, Number.POSITIVE_INFINITY, kept?.plan ?? null, {
+            drawing: true,
+            shape: o instanceof ShapeObject,
+          });
     }
 
     if (kept && kept.units === units) {
@@ -349,7 +355,9 @@ export class FilterLayers {
       }
     }
 
-    const plan = planFilters(records, units, Number.POSITIVE_INFINITY, kept?.plan ?? null);
+    const plan = planFilters(records, units, Number.POSITIVE_INFINITY, kept?.plan ?? null, {
+      shape: o instanceof ShapeObject,
+    });
     this.filterPlans.set(o, { records, units, plan, cap: Number.POSITIVE_INFINITY, capped: null });
     return plan;
   }
@@ -399,7 +407,8 @@ export class FilterLayers {
 
     // A draw for BitmapData's own plan, at its own units, which the stage's kept plan is not at.
     if (drawing) {
-      return planFilters(o.filters, unitsOf(filterUnits, scale), cap, plan) ?? plan;
+      const planFor = { drawing: true, shape: o instanceof ShapeObject };
+      return planFilters(o.filters, unitsOf(filterUnits, scale), cap, plan, planFor) ?? plan;
     }
 
     const kept = this.filterPlans.get(o);
@@ -409,7 +418,10 @@ export class FilterLayers {
 
     if (kept.cap !== cap || !kept.capped) {
       kept.cap = cap;
-      kept.capped = planFilters(kept.records, kept.units, cap, kept.capped ?? plan) ?? plan;
+      kept.capped =
+        planFilters(kept.records, kept.units, cap, kept.capped ?? plan, {
+          shape: o instanceof ShapeObject,
+        }) ?? plan;
     }
 
     return kept.capped;
