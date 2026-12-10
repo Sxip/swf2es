@@ -494,46 +494,36 @@ export class FilterLayers {
     let made = this.kernels.get(use);
     if (!made) {
       const glsl = kernelGlslOf(use.kernel);
-      if (!glsl) {
-        made = {
-          values: Float32Array.from([0, 0, 0, 0, 0, 0, 0, 0, 0]),
-          ints: new Int32Array(0),
-          kernel: null,
-          images: [],
-          filters: null,
-          generation: -1,
-          whole: false,
-          chain: -1,
-        };
-        this.kernels.set(use, made);
-      } else {
-        const { floats, ints } = kernelParameters(glsl, use.values);
-        const bound = kind === BLEND ? use.kernel.inputs.slice(0, 2).map((i) => i.index) : [];
-        // As a ShaderFilter's values (@swf2es/render's SHADER), whether it blends whole first.
-        const values = [0, 0, 0, 0, 0, 0, 0, glsl.textures.length];
-        const images: { image: ShaderImage; at: number }[] = [];
-        for (const t of glsl.textures) {
-          const image = bound.includes(t) ? undefined : use.images.get(t);
-          if (image) {
-            images.push({ image, at: values.length + 1 });
-          }
-
-          values.push(t, image ? 0 : t === bound[0] ? -1 : -2, image?.floats ? 1 : 0);
+      // Past the GLSL caps there is no kernel: no textures nor parameters, and nothing drawn.
+      const { floats, ints } = glsl
+        ? kernelParameters(glsl, use.values)
+        : { floats: new Float32Array(0), ints: new Int32Array(0) };
+      const textures = glsl?.textures ?? [];
+      const bound = kind === BLEND ? use.kernel.inputs.slice(0, 2).map((i) => i.index) : [];
+      // As a ShaderFilter's values (@swf2es/render's SHADER), whether it blends whole first.
+      const values = [0, 0, 0, 0, 0, 0, 0, textures.length];
+      const images: { image: ShaderImage; at: number }[] = [];
+      for (const t of textures) {
+        const image = bound.includes(t) ? undefined : use.images.get(t);
+        if (image) {
+          images.push({ image, at: values.length + 1 });
         }
 
-        values.push(floats.length, ...floats);
-        made = {
-          values: Float32Array.from(values),
-          ints,
-          kernel: glsl.source,
-          images,
-          filters: null,
-          generation: -1,
-          whole: false,
-          chain: -1,
-        };
-        this.kernels.set(use, made);
+        values.push(t, image ? 0 : t === bound[0] ? -1 : -2, image?.floats ? 1 : 0);
       }
+
+      values.push(floats.length, ...floats);
+      made = {
+        values: Float32Array.from(values),
+        ints,
+        kernel: glsl?.source ?? null,
+        images,
+        filters: null,
+        generation: -1,
+        whole: false,
+        chain: -1,
+      };
+      this.kernels.set(use, made);
     }
 
     // Once a frame: a fill drawn in many parts, or by many instances, names one chain.
