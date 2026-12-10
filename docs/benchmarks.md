@@ -24,8 +24,8 @@ and in Flash, as AIR's `adl -nodebug` runs it (the debugger slows its JIT
 by about 1.7× on object creation). The players take turns in an order
 that changes each run, every section traces its time by the SWF's own
 clock, and every other line must be as Flash traces it. adl is the one
-`oracle/flash.ts` takes: by default flash-containers' `adl-container`,
-on Xvfb in a container, where the dated figures below came from a
+`oracle/flash.ts` takes: by default the one in swf2es's container
+(`oracle/containers.ts`), on Xvfb, where the dated figures below came from a
 desktop's adl on Xwayland, which may move the display benchmarks;
 `ADL=/path/to/sdk/bin/adl` times a desktop's.
 
