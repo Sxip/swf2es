@@ -190,7 +190,8 @@ pnpm --filter @swf2es/desktop fetch-electron   # Electron's binary, once; pnpm i
 pnpm --filter @swf2es/desktop start [--trace] [file.swf]   # the desktop app (apps/desktop), which
                               # npm has as @swf2es/desktop (npx @swf2es/desktop file.swf);
                               # --trace prints the SWF's trace() to the terminal,
-                              # --ignore-certificate-errors[=host,...] leaves HTTPS unverified
+                              # --ignore-certificate-errors[=host,...] leaves HTTPS unverified,
+                              # --allow-socket=host:port[,...] opens those sockets unasked
 pnpm --filter @swf2es/site build   # the site (apps/site: Astro + Starlight; home, player at
                               # play/, the guide from docs/guide.md at docs/, licences) into
                               # apps/site/dist/site/, as GitHub Pages serves it (after pnpm

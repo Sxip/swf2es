@@ -352,14 +352,16 @@ async function remote(through: TestProxy | null = null, credentials = ""): Promi
   });
   const url = new URL(`${home.origin}/remote.swf?${query}`).href;
   const again = `${url}&again=1`;
-  // The user's word given for both sockets, from both URLs: the socket policy decides.
+  // Both sockets allowed, the command line's SWF by --allow-socket and the dialog's by the
+  // user's word in the settings: the socket policy decides.
   const endpoints = [`127.0.0.1:${good.port}`, `127.0.0.1:${bad.port}`];
-  const settings = { ...both, sockets: { [url]: endpoints, [again]: endpoints } };
+  const settings = { ...both, sockets: { [again]: endpoints } };
 
   try {
     const args = [
       ...(through ? [`--proxy=${through.url(credentials)}`] : []),
       "--log-sockets",
+      `--allow-socket=${endpoints.join(",")}`,
       url,
     ];
     await withApp(settings, args, async ({ stdout, stderr, until, evaluate, page, userData }) => {
@@ -389,6 +391,12 @@ async function remote(through: TestProxy | null = null, credentials = ""): Promi
       assert.match(
         stderr(),
         new RegExp(`no socket to 127\\.0\\.0\\.1:${bad.port}: no socket policy`),
+      );
+      assert.ok(
+        stderr().includes(
+          `swf2es: --allow-socket: the SWF the command line opens connects to ${endpoints.join(", ")} without asking`,
+        ),
+        stderr(),
       );
       // --log-network: the SWF's own load, a request it made, and its sockets, as the
       // page's DevTools show none of them.
@@ -490,9 +498,10 @@ async function remote(through: TestProxy | null = null, credentials = ""): Promi
       assert.ok(existsSync(join(userData, "HTTP Cache", "index.sqlite")));
       assert.ok(!/ExperimentalWarning|no HTTP cache/.test(stderr()), stderr());
 
-      // Both URLs are in the recent list.
-      const recent = JSON.parse(readFileSync(join(userData, "settings.json"), "utf8")).recent;
-      assert.deepEqual(recent.slice(0, 2), [again, url]);
+      // Both URLs are in the recent list; --allow-socket's grant is not kept.
+      const saved = JSON.parse(readFileSync(join(userData, "settings.json"), "utf8"));
+      assert.deepEqual(saved.recent.slice(0, 2), [again, url]);
+      assert.deepEqual(saved.sockets, { [again]: endpoints });
     });
   } finally {
     for (const server of [home.server, allowed.server, denied.server, good.server, bad.server]) {
