@@ -83,11 +83,9 @@ test("row-band texture updates upload only touched rows and fall back to whole u
   });
 
   // Partial row band [5, 8) uploads only 3 rows starting at row 5.
-  textures.set(handle.id, width, height, page);
+  textures.setRows(handle.id, page, 5, 8);
   const data = textures.get(handle.id);
   assert.ok(data);
-  data.rowsFrom = 5;
-  data.rowsTo = 8;
   flush();
   assert.deepEqual(calls.pop(), {
     method: "texSubImage2D",
@@ -110,11 +108,33 @@ test("row-band texture updates upload only touched rows and fall back to whole u
     firstByte: 1,
   });
 
+  // Bands set before an upload widen to take each other in.
+  textures.setRows(handle.id, page, 9, 12);
+  textures.setRows(handle.id, page, 2, 4);
+  flush();
+  assert.deepEqual(calls.pop(), {
+    method: "texSubImage2D",
+    y: 2,
+    height: 10,
+    bytes: 160,
+    firstByte: 3,
+  });
+
+  // A whole upload still waiting stays whole when a band is set after it.
+  textures.set(handle.id, width, height, page);
+  textures.setRows(handle.id, page, 5, 8);
+  flush();
+  assert.deepEqual(calls.pop(), {
+    method: "texSubImage2D",
+    y: 0,
+    height: 16,
+    bytes: 256,
+    firstByte: 1,
+  });
+
   // After context loss (setUp), even a band-tagged update uploads the whole texture via texImage2D.
   gpu.setUp();
-  textures.set(handle.id, width, height, page);
-  data.rowsFrom = 2;
-  data.rowsTo = 4;
+  textures.setRows(handle.id, page, 2, 4);
   flush();
   assert.deepEqual(calls.pop(), {
     method: "texImage2D",
