@@ -49,6 +49,13 @@ function charge(realm: Realm, cost: number): void {
   }
 }
 
+/** A loop's step `i` charged: BUDGET_STEP units once every BUDGET_STEP steps. */
+function step(realm: Realm, i: number): void {
+  if ((i & BUDGET_MASK) === BUDGET_MASK) {
+    charge(realm, BUDGET_STEP);
+  }
+}
+
 /** Element `i`'s stored value, undefined where there is none. */
 function element(a: Avm1Object, i: number): Value {
   const elems = a.elems;
@@ -206,9 +213,7 @@ export function arrayClass(realm: Realm): { constr: Avm1Function; proto: Avm1Obj
     const n = lengthOf(self, version);
     let text = "";
     for (let i = 0; i < n; i++) {
-      if ((i & BUDGET_MASK) === BUDGET_MASK) {
-        charge(realm, BUDGET_STEP);
-      }
+      step(realm, i);
 
       if (i > 0) {
         text += separator;
@@ -274,9 +279,7 @@ export function arrayClass(realm: Realm): { constr: Avm1Function; proto: Avm1Obj
       ) {
         const n = lengthOf(o, version);
         for (let i = 0; i < n; i++) {
-          if ((i & BUDGET_MASK) === BUDGET_MASK) {
-            charge(realm, BUDGET_STEP);
-          }
+          step(realm, i);
 
           values.push(element(o, i));
         }
@@ -299,9 +302,7 @@ export function arrayClass(realm: Realm): { constr: Avm1Function; proto: Avm1Obj
 
     const first = element(self, 0);
     for (let i = 1; i < length; i++) {
-      if ((i & BUDGET_MASK) === BUDGET_MASK) {
-        charge(realm, BUDGET_STEP);
-      }
+      step(realm, i);
 
       replaceElement(self, i - 1, element(self, i), version);
     }
@@ -328,17 +329,13 @@ export function arrayClass(realm: Realm): { constr: Avm1Function; proto: Avm1Obj
       }
 
       for (let i = length - 1; i >= 0; i--) {
-        if ((i & BUDGET_MASK) === BUDGET_MASK) {
-          charge(realm, BUDGET_STEP);
-        }
+        step(realm, i);
 
         replaceElement(self, i + count, element(self, i), version);
       }
 
       for (let i = 0; i < count; i++) {
-        if ((i & BUDGET_MASK) === BUDGET_MASK) {
-          charge(realm, BUDGET_STEP);
-        }
+        step(realm, i);
 
         replaceElement(self, i, undefined, version);
       }
@@ -349,9 +346,7 @@ export function arrayClass(realm: Realm): { constr: Avm1Function; proto: Avm1Obj
     }
 
     for (let i = 0; i < count; i++) {
-      if ((i & BUDGET_MASK) === BUDGET_MASK) {
-        charge(realm, BUDGET_STEP);
-      }
+      step(realm, i);
 
       replaceElement(self, i, args[i], version);
     }
@@ -365,9 +360,7 @@ export function arrayClass(realm: Realm): { constr: Avm1Function; proto: Avm1Obj
       args.length > 1 && args[1] !== undefined ? absolute(toInt(args[1], version), length) : length;
     const values: Value[] = [];
     for (let i = start; i < end; i++) {
-      if ((i & BUDGET_MASK) === BUDGET_MASK) {
-        charge(realm, BUDGET_STEP);
-      }
+      step(realm, i);
 
       values.push(element(self, i));
     }
@@ -400,34 +393,26 @@ export function arrayClass(realm: Realm): { constr: Avm1Function; proto: Avm1Obj
 
     const removed: Value[] = [];
     for (let i = 0; i < count; i++) {
-      if ((i & BUDGET_MASK) === BUDGET_MASK) {
-        charge(realm, BUDGET_STEP);
-      }
+      step(realm, i);
 
       removed.push(element(self, start + i));
     }
 
     const values: Value[] = [];
     for (let i = 0; i < start; i++) {
-      if ((i & BUDGET_MASK) === BUDGET_MASK) {
-        charge(realm, BUDGET_STEP);
-      }
+      step(realm, i);
 
       values.push(element(self, i));
     }
 
     for (let i = 2; i < args.length; i++) {
-      if ((i & BUDGET_MASK) === BUDGET_MASK) {
-        charge(realm, BUDGET_STEP);
-      }
+      step(realm, i);
 
       values.push(args[i]);
     }
 
     for (let i = start + count; i < length; i++) {
-      if ((i & BUDGET_MASK) === BUDGET_MASK) {
-        charge(realm, BUDGET_STEP);
-      }
+      step(realm, i);
 
       values.push(element(self, i));
     }
@@ -464,9 +449,7 @@ export function arrayClass(realm: Realm): { constr: Avm1Function; proto: Avm1Obj
   define("reverse", (self, _, version) => {
     const length = lengthOf(self, version);
     for (let lower = 0; lower < length >> 1; lower++) {
-      if ((lower & BUDGET_MASK) === BUDGET_MASK) {
-        charge(realm, BUDGET_STEP);
-      }
+      step(realm, lower);
 
       const upper = length - lower - 1;
       const low = element(self, lower);
@@ -663,9 +646,7 @@ function sortItems(
   const length = lengthOf(self, version);
   const items: Item[] = [];
   for (let i = 0; i < length; i++) {
-    if ((i & BUDGET_MASK) === BUDGET_MASK) {
-      charge(realm, BUDGET_STEP);
-    }
+    step(realm, i);
 
     items.push(item(i, element(self, i), version));
   }
@@ -678,9 +659,7 @@ function sortItems(
   if (options & UNIQUE_SORT) {
     const unique: Compare = sortOn ? compare : (x, y) => compareValues(x, y, options, version);
     for (let i = 1; i < items.length; i++) {
-      if ((i & BUDGET_MASK) === BUDGET_MASK) {
-        charge(realm, BUDGET_STEP);
-      }
+      step(realm, i);
 
       if (unique(items[i - 1], items[i]) === 0) {
         return 0;
@@ -696,9 +675,7 @@ function sortItems(
   }
 
   for (let i = 0; i < items.length; i++) {
-    if ((i & BUDGET_MASK) === BUDGET_MASK) {
-      charge(realm, BUDGET_STEP);
-    }
+    step(realm, i);
 
     if (items[i].index !== i) {
       replaceElement(self, i, items[i].value, version);
@@ -726,9 +703,7 @@ function rebuild(realm: Realm, self: Avm1Object, values: Value[], version: numbe
     // The same steps, the elements' properties kept and renewed in order.
     const kept = elems.splice(0, elems.length);
     for (let i = 0; i < values.length; i++) {
-      if ((i & BUDGET_MASK) === BUDGET_MASK) {
-        charge(realm, BUDGET_STEP);
-      }
+      step(realm, i);
 
       if (i < kept.length) {
         self.renew(kept[i], values[i]);
@@ -744,9 +719,7 @@ function rebuild(realm: Realm, self: Avm1Object, values: Value[], version: numbe
 
   setLength(self, 0, version);
   for (let i = 0; i < values.length; i++) {
-    if ((i & BUDGET_MASK) === BUDGET_MASK) {
-      charge(realm, BUDGET_STEP);
-    }
+    step(realm, i);
 
     setElement(self, i, values[i], version);
     if (!self.array) {
