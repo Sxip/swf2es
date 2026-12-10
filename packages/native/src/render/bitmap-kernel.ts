@@ -1,4 +1,4 @@
-import { renderInstance, renderModule } from "./module.js";
+import { measureInstance, renderInstance, renderModule } from "./module.js";
 import {
   type CopyOp,
   copyRows,
@@ -342,6 +342,7 @@ export class BitmapKernel {
   }
 
   dispose(): void {
+    measureInstance(this.instance);
     this.instance = null;
   }
 
@@ -857,6 +858,7 @@ export class BitmapKernel {
       this.dispose();
       return again ? this.call(body, false) : null;
     } finally {
+      measureInstance(this.instance);
       if (this.capacity > this.keep) {
         this.dispose();
       }

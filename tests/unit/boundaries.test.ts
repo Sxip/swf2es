@@ -16,7 +16,7 @@ const allowed: Record<string, string[]> = {
   runtime: ["format"],
   render: ["context3d"],
   player: ["codegen", "context3d", "format", "native", "render", "runtime"],
-  "player-hosts": ["player"],
+  "player-hosts": ["codegen", "player"],
   web: ["codegen", "format", "player", "player-hosts"],
   cli: ["codegen", "format", "player", "runtime"],
   // The browser build: it bundles them, so at build time alone.
@@ -25,7 +25,7 @@ const allowed: Record<string, string[]> = {
 
 // vendor/ holds C libraries alone, compiled into native's binaries rather than linked by pnpm:
 // no package is a third-party one swf2es forks.
-const nativeVendor = ["jxrlib", "libtess2", "lzma-sdk", "minimp3", "zlib"];
+const nativeVendor = ["jxrlib", "libtess2", "lzma-sdk", "minimp3", "wuffs", "zlib"];
 
 // These run in browsers, workers and node alike, so they must not see DOM or
 // node types; without them the build rejects `node:` imports and DOM globals.

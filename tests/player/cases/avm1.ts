@@ -4456,9 +4456,9 @@ trace("avm1 hairline after _width " + c._xscale + " " + c._yscale + " " + c._wid
     traced: true,
     frames: 2,
     capture: [2],
-    // As the AS3 filters case: the page blurs at four samples a pixel, adl whole pixels.
+    // As the AS3 filters case: within 1 a channel.
     tolerance: 8,
-    maxOutliers: 40,
+    maxOutliers: 0,
   },
   {
     name: "avm1-clip-properties",

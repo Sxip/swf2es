@@ -1,5 +1,8 @@
-// flash.system.System: statics about the player's memory, of which there
-// is nothing here to tell or do, and setClipboard.
+// flash.system.System: statics about the player's memory, which the host
+// tells where it can (Scripting's memory: the browser's or node's heap, in
+// place of Flash's own allocator's pages), and 0 where it cannot; gc asks
+// the host for a collection, where it can make one; exit asks it to end
+// the player, as the standalone player quit; and setClipboard.
 import { avm2 } from "@swf2es/runtime";
 import { TEXT } from "../../../scripting/clipboard.js";
 import type { Scripting } from "../../../scripting.js";
@@ -34,20 +37,21 @@ export function systemNatives(s: Scripting): avm2.Natives {
       clipboard.set(TEXT, s.rt.toString(text));
     }
 
+    /** A uint: past 4 GB it wraps, as Flash's did; totalMemoryNumber does not. */
     static get totalMemory(): number {
-      return 0;
+      return (s.memory?.().total ?? 0) >>> 0;
     }
 
     static get totalMemoryNumber(): number {
-      return 0;
+      return s.memory?.().total ?? 0;
     }
 
     static get freeMemory(): number {
-      return 0;
+      return s.memory?.().free ?? 0;
     }
 
     static get privateMemory(): number {
-      return 0;
+      return s.memory?.().private ?? 0;
     }
 
     static get processCPUUsage(): number {
@@ -74,12 +78,13 @@ export function systemNatives(s: Scripting): avm2.Natives {
       // Nothing to resume.
     }
 
-    static exit(_code: Value): void {
-      // A browser's page does not exit.
+    /** A page's plug-in ignored it; a host that can end the player is told (Scripting's exit). */
+    static exit(code: Value): void {
+      s.exit?.(s.rt.toUint(code));
     }
 
     static gc(): void {
-      // JavaScript's collector decides.
+      s.collectGarbage?.();
     }
 
     static pauseForGCIfCollectionImminent(_imminence: Value): void {

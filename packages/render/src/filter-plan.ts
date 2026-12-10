@@ -258,12 +258,13 @@ export interface KernelObject {
  * too; `object` where the layer's object lies in it.
  *
  * A layer of `pixel` texels a side to a pixel its filters run at (a draw
- * into a bitmap, at its samples: Target.filterPixel), a power of two and
- * its sides multiples of it, is halved to those pixels first, as the
- * draw's output is halved; the chain runs over them, at `resolution` of
- * them a unit; and its output is drawn back over the layer's frame, each
- * texel its pixel's, which the draw's own halving then gives back as it
- * is. Flash filters what it draws into a bitmap at the bitmap's pixels.
+ * into a bitmap at its samples, or a stage whose host averages each
+ * screen pixel's samples: Target.filterPixel), a power of two and its
+ * sides multiples of it, is halved to those pixels first, as the samples
+ * are averaged; the chain runs over them, at `resolution` of them a unit;
+ * and its output is drawn back over the layer's frame, each texel its
+ * pixel's, which the averaging then gives back as it is. Flash filters a
+ * bitmap's or the screen's pixels, a pixel covered in part once.
  */
 export function planChain(
   plan: FilterPlan,
@@ -308,6 +309,7 @@ export function planChain(
             filters.kind[i],
             filters.values,
             filters.start[i],
+            filters.start[i + 1],
             filters.texture[i],
             plan.result,
             w,
@@ -326,12 +328,13 @@ export function planChain(
 /** A layer's object in the pixels its filters run at (planChain's `pixel`). */
 const coarseObject: KernelObject = { x: 0, y: 0, width: 0, height: 0 };
 
-/** One filter, its values from `v[at]`, over slot `input`: the slot it drew into, or `input`. */
+/** One filter, its values from `v[at]` to `v[end]`, over slot `input`: the slot it drew into, or `input`. */
 function planFilter(
   plan: FilterPlan,
   kind: number,
   v: Float32Array,
   at: number,
+  end: number,
   texture: number,
   input: number,
   width: number,
@@ -348,7 +351,7 @@ function planFilter(
     case GRADIENT:
       return hasTexture(texture) ? gradient(plan, v, at, texture, input, width, height) : input;
     case COLOR_MATRIX:
-      return colorMatrix(plan, v, at, input, width, height);
+      return colorMatrix(plan, v, at, end, input, width, height);
     case CONVOLUTION:
       return convolution(plan, v, at, input, width, height);
     case DISPLACEMENT:
@@ -486,30 +489,40 @@ function gradient(
   plan.uniform("uType", 1, v[at + 7]);
   plan.uniform("uKnockout", 1, v[at + 8]);
   plan.uniform("uBevel", 1, v[at + 9]);
-  const inset = v[at + 10];
   plan.uniform(
     "uRegion",
     4,
-    inset - v[at + 11] * units,
-    inset - v[at + 12] * units,
-    width / plan.resolution - inset + units + v[at + 13] * units,
-    height / plan.resolution - inset + units + v[at + 14] * units,
+    v[at + 10] - v[at + 14] * units,
+    v[at + 11] - v[at + 15] * units,
+    width / plan.resolution - v[at + 12] + units + v[at + 16] * units,
+    height / plan.resolution - v[at + 13] + units + v[at + 17] * units,
   );
   return out;
 }
 
+/** A colour matrix over its box (filters.ts), the whole layer where its record has none. */
 function colorMatrix(
   plan: FilterPlan,
   v: Float32Array,
   at: number,
+  end: number,
   input: number,
   width: number,
   height: number,
 ): number {
+  const boxed = end - at >= 24;
   const out = plan.slot(width, height);
   plan.pass(MATRIX_PASS, input, width, height, out, width, height);
   plan.uniformFrom("uMatrix", MATRIX4, v, at, 16);
   plan.uniformFrom("uOffset", FLOATS, v, at + 16, 4);
+  plan.uniform(
+    "uBox",
+    4,
+    boxed ? v[at + 20] : 0,
+    boxed ? v[at + 21] : 0,
+    width / plan.resolution - (boxed ? v[at + 22] : 0),
+    height / plan.resolution - (boxed ? v[at + 23] : 0),
+  );
   return out;
 }
 
@@ -527,7 +540,7 @@ function convolution(
   const columns = v[at];
   const rows = v[at + 1];
   weights.fill(0);
-  weights.set(v.subarray(at + 12, at + 12 + Math.min(columns * rows, weights.length)));
+  weights.set(v.subarray(at + 15, at + 15 + Math.min(columns * rows, weights.length)));
   const out = plan.slot(width, height);
   plan.pass(CONVOLUTION_PASS, input, width, height, out, width, height);
   plan.uniformFrom("uWeights", FLOAT_LINE, weights, 0, weights.length);
@@ -538,14 +551,13 @@ function convolution(
   plan.uniform("uBias", 1, v[at + 8]);
   plan.uniform("uClamp", 1, v[at + 9]);
   plan.uniform("uPreserve", 1, v[at + 10]);
-  const inset = v[at + 11];
   plan.uniform(
     "uBox",
     4,
-    inset,
-    inset,
-    width / plan.resolution - inset + 1,
-    height / plan.resolution - inset + 1,
+    v[at + 11],
+    v[at + 12],
+    width / plan.resolution - v[at + 13],
+    height / plan.resolution - v[at + 14],
   );
   return out;
 }
@@ -569,16 +581,22 @@ function displacement(
   plan.uniform("uMode", 1, v[at + 10]);
   plan.uniformFrom("uColor", FLOATS, v, at + 11, 4);
   plan.uniformFrom("uGrow", FLOATS, v, at + 15, 2);
-  const inset = v[at + 17];
   plan.uniform(
     "uBox",
     4,
-    inset,
-    inset,
-    width / plan.resolution - inset + 1,
-    height / plan.resolution - inset + 1,
+    v[at + 17],
+    v[at + 18],
+    width / plan.resolution - v[at + 19] + 1,
+    height / plan.resolution - v[at + 20] + 1,
   );
-  plan.uniform("uMapAt", 4, inset + v[at + 18], inset + v[at + 19], v[at + 20], v[at + 21]);
+  plan.uniform(
+    "uMapAt",
+    4,
+    v[at + 17] + v[at + 21],
+    v[at + 18] + v[at + 22],
+    v[at + 23],
+    v[at + 24],
+  );
   return out;
 }
 
@@ -631,14 +649,18 @@ function shader(
     return input;
   }
 
-  // The bitmap this filter reads: the object's, grown by the filters before it.
+  // The bitmap this filter reads: the object's, grown by the filters before it, each side as far
+  // as its box (filters.ts, SHADER) says, or all as far as its inset where its record has none.
   const res = plan.resolution;
   const texels = units * res;
-  const before = (padding - inset) * res;
-  const x = (object ? object.x : padding * res) - before;
-  const y = (object ? object.y : padding * res) - before;
-  const bitmapWidth = (object ? object.width : width - padding * res * 2) + before * 2;
-  const bitmapHeight = (object ? object.height : height - padding * res * 2) + before * 2;
+  const floatsAt = at + 8 + count * 3;
+  const boxAt = floatsAt + 1 + v[floatsAt];
+  const boxed = filters.start[i + 1] - boxAt >= 4;
+  const side = (k: number) => (padding - (boxed ? v[boxAt + k] : inset)) * res;
+  const x = (object ? object.x : padding * res) - side(0);
+  const y = (object ? object.y : padding * res) - side(1);
+  const bitmapWidth = (object ? object.width : width - padding * res * 2) + side(0) + side(2);
+  const bitmapHeight = (object ? object.height : height - padding * res * 2) + side(1) + side(3);
   const shrink =
     texels > 1 &&
     texels <= 16 &&
@@ -681,9 +703,8 @@ function shader(
     }
   }
 
-  const floats = at + 8 + count * 3;
-  if (v[floats] > 0) {
-    plan.uniformFrom("pbFloats", VEC4S, v, floats + 1, v[floats]);
+  if (v[floatsAt] > 0) {
+    plan.uniformFrom("pbFloats", VEC4S, v, floatsAt + 1, v[floatsAt]);
   }
 
   const intsAt = filters.intStart[i];

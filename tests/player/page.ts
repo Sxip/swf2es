@@ -138,6 +138,30 @@ function unheardEvent(rt: Scripting["rt"], error: unknown): boolean {
   }
 }
 
+/** Whether a SWF's System.gc asked for a collection since the last frame. */
+let collectionAsked = false;
+
+/** A task of its own, after the job that asked for it. */
+const task = () => new Promise((done) => setTimeout(done, 0));
+
+/**
+ * V8's full collection, before the next frame, three times, each in a task
+ * of its own: V8 keeps what a job reached through a WeakRef alive until the
+ * job ends, so a collection within the frame would take nothing it
+ * touched; and after a SWF that allocated much in the same document, one
+ * collection, or now and then two, left the weak-listeners case's panels
+ * (15 of 30 runs failed with one, 3 of 40 with two, none of 140 with
+ * three). In adl, too, a weak listener collected at System.gc is heard no
+ * more from the next frame on.
+ */
+async function collect(): Promise<void> {
+  const gc = (globalThis as { gc?: () => void }).gc;
+  for (let i = 0; i < 3; i++) {
+    await task();
+    gc?.();
+  }
+}
+
 /**
  * The scripting for `bytes`, through the served codegen and libraries; null
  * for a SWF with no scripts. `url` is the SWF's, for what it loads. The
@@ -216,6 +240,9 @@ async function scriptingFor(
     sandboxType: fileUrl && !air ? localSandbox(bytes) : undefined,
     // A navigateToURL to "_self" would take the page itself away.
     navigate: null,
+    collectGarbage: () => {
+      collectionAsked = true;
+    },
     // An ErrorEvent no listener heard (#2044) ends no run: Flash tells its debugger of it and
     // plays on, tracing nothing, and a test without a socket or a Context3D has many.
     onUncaught: (error) => {
@@ -606,6 +633,7 @@ async function runSwf(
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
   const images: Record<number, string> = {};
   const trace: string[] = [];
+  collectionAsked = false;
   let gl = "none";
   let scripting: Scripting | null = null;
   const uncaught: unknown[] = [];
@@ -658,6 +686,11 @@ async function runSwf(
       if (frame > 1) {
         // What a frame asked to load is linked between frames, as in a browser's.
         await scripting?.settled();
+        if (collectionAsked) {
+          collectionAsked = false;
+          await collect();
+        }
+
         player.tick();
         stopOnUncaught();
       }
