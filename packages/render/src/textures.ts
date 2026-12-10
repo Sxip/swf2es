@@ -22,6 +22,9 @@ export interface TextureData {
   line?: number;
   /** Whether its pixels are a ramp's record, which the backend builds the line from (addRamp). */
   ramp?: boolean;
+  /** Optional row band [rowsFrom, rowsTo) that changed since the last upload; absent means whole texture. */
+  rowsFrom?: number;
+  rowsTo?: number;
 }
 
 /**
@@ -209,6 +212,8 @@ export class Textures extends Registry {
       data.source = source;
       data.pixels = null;
       data.fill = null;
+      data.rowsFrom = undefined;
+      data.rowsTo = undefined;
       this.keep(id, null);
       this.pending.push(id);
     }
@@ -278,6 +283,8 @@ export class Textures extends Registry {
       data.pixels = pixels;
       data.source = null;
       data.fill = null;
+      data.rowsFrom = undefined;
+      data.rowsTo = undefined;
       this.keep(id, pixels);
       this.changing[id] = changing;
       this.pending.push(id);
