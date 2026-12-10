@@ -837,6 +837,28 @@ export const filterCases: PlayerCase[] = [
       "it, though its bitmap is as wide as adl's",
   },
   {
+    // Masks by alpha of every alpha over squares of four alphas, and nested
+    // (scripts/AlphaMaskArithmetic.as): (c × m) >> 8 to the byte, as adl masks.
+    name: "alpha-mask-arithmetic",
+    swf: (abc) => bare(abc, 1, "AlphaMaskArithmetic", 512, 20),
+    script: "AlphaMaskArithmetic",
+    frames: 1,
+    capture: [1],
+    tolerance: 0,
+    maxOutliers: 0,
+  },
+  {
+    // As alpha-mask-arithmetic on a colour's three channels, each of them masked so
+    // (scripts/AlphaMaskColor.as).
+    name: "alpha-mask-color",
+    swf: (abc) => bare(abc, 1, "AlphaMaskColor", 512, 20),
+    script: "AlphaMaskColor",
+    frames: 1,
+    capture: [1],
+    tolerance: 0,
+    maxOutliers: 0,
+  },
+  {
     // A script's masks on filtered objects, by shape and by alpha, which adl applies before the
     // filters, and the kept output following a mask moved, redrawn and taken off
     // (scripts/FilterMasks.as).
@@ -845,14 +867,11 @@ export const filterCases: PlayerCase[] = [
     script: "FilterMasks",
     frames: 4,
     capture: [2, 4],
-    // The glows' rounding, within 4 a channel, but for 208 channels (the budget is that count, no
+    // The glows' rounding, within 4 a channel, but for 88 channels (the budget is that count, no
     // margin): the turned mask's edges, anti-aliased by adl and multisampled here, up to 31 a
-    // channel along them; and the three alpha masks, up to 5 darker inside the glowing square.
-    // adl's masked alpha is a level or two under swf2es': a mask's alpha of k / 255 is k - 1 or
-    // k - 2 in adl, and it masks a premultiplied channel c as (c * (m + 1)) >> 8, which the glow's
-    // strength of 2 magnifies. A follow-up matching adl's alpha masks will lower the budget.
+    // channel along them.
     tolerance: 4,
-    maxOutliers: 208,
+    maxOutliers: 88,
   },
   {
     name: "filter-clip-depth",
