@@ -578,3 +578,72 @@ test("destroy leaves a save it could not read, and one the SWF did not change, a
   assert.equal(stored.get("example.test/main.swf/broken"), broken);
   assert.equal(stored.get("example.test/main.swf/kept#amf3"), kept);
 });
+
+test("AS3 localWithNetwork saves live under #localWithNet, skip http URLs, and migrate only own-path keys", {
+  skip,
+}, async () => {
+  const abcs = compileScripts(
+    [
+      script(
+        "LocalFileSeed",
+        `var own:SharedObject = SharedObject.getLocal("save");
+        own.data.secret = "own";
+        own.flush();
+        var root:SharedObject = SharedObject.getLocal("shared", "/");
+        root.data.secret = "root";
+        root.flush();
+        var dir:SharedObject = SharedObject.getLocal("dirsave", "/tok");
+        dir.data.secret = "dir";
+        dir.flush();`,
+        "LocalFileSeed",
+      ),
+      script(
+        "LocalNetRead",
+        `var own:SharedObject = SharedObject.getLocal("save");
+        var root:SharedObject = SharedObject.getLocal("shared", "/");
+        var dir:SharedObject = SharedObject.getLocal("dirsave", "/tok");
+        trace(own.data.secret + " " + root.data.secret + " " + dir.data.secret);
+        own.data.updated = true;
+        own.flush();
+        root.data.net = 1;
+        root.flush();`,
+        "LocalNetRead",
+      ),
+      script(
+        "HttpLocalNet",
+        `var so:SharedObject = SharedObject.getLocal("httpSave");
+        so.data.v = 1;
+        so.flush();`,
+        "HttpLocalNet",
+      ),
+    ],
+    out,
+  );
+  const { stored, storage } = mapStorage();
+  const libs = libraryAbcs(`${out}libraries/`);
+
+  const runSandbox = async (name: string, url: string, sandboxType: string) => {
+    const lines: string[] = [];
+    const scripting = new Scripting(await createCodegen(wasm), {
+      print: (line) => lines.push(line),
+      storage,
+      url,
+      sandboxType,
+    });
+    await scripting.loadLibraries(libs);
+    await new Player(bare(abcs.get(name) as Uint8Array, 1, name), scripting).start();
+    return lines;
+  };
+
+  await runSandbox("LocalFileSeed", "file://file/tok/game.swf", "localWithFile");
+  assert.ok(stored.has("file/tok/game.swf/save#amf3"));
+  assert.ok(stored.has("file//shared#amf3"));
+
+  const netLines = await runSandbox("LocalNetRead", "file://file/tok/game.swf", "localWithNetwork");
+  assert.deepEqual(netLines, ["own undefined undefined"]);
+  assert.ok(stored.has("#localWithNet/tok/game.swf/save#amf3"));
+  assert.ok(stored.has("#localWithNet//shared#amf3"));
+
+  await runSandbox("HttpLocalNet", "https://example.test/app/game.swf", "localWithNetwork");
+  assert.ok(stored.has("example.test/app/game.swf/httpSave#amf3"));
+});

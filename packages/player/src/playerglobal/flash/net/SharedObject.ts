@@ -23,6 +23,7 @@
 // key cannot misfire.
 import { avm2 } from "@swf2es/runtime";
 import { AMF3_KEY } from "../../../hosts.js";
+import { loadedSandbox } from "../../../scripting/loads.js";
 import type { Scripting } from "../../../scripting.js";
 import * as amf0 from "./amf0.js";
 
@@ -203,7 +204,8 @@ export function sharedObjectNatives(s: Scripting): avm2.Natives {
       }
 
       // The SWF whose code asks, which a loaded one's is, not the main SWF.
-      const url = new URL(s.code.codeUrl(), "file:///");
+      const caller = s.code.codeUrl();
+      const url = new URL(caller, "file:///");
       // A secure one only for a SWF that came over HTTPS; adl, whose SWFs
       // never do, refuses it so.
       if (secure && url.protocol !== "https:") {
@@ -215,8 +217,9 @@ export function sharedObjectNatives(s: Scripting): avm2.Natives {
       // directory's as well. A path it names must lead to the SWF: "/" or
       // one of the directories above it, as adl refuses any other.
       const own = url.pathname.endsWith("/") ? `${url.pathname}[swf]` : url.pathname;
+      const explicitPath = localPath !== null && localPath !== undefined;
       let path = own;
-      if (localPath !== null && localPath !== undefined) {
+      if (explicitPath) {
         path = s.rt.toString(localPath);
         const directory = path.endsWith("/") ? path : `${path}/`;
         if (path !== own && !own.startsWith(directory)) {
@@ -224,8 +227,12 @@ export function sharedObjectNatives(s: Scripting): avm2.Natives {
         }
       }
 
+      // Flash puts localWithNetwork saves under #localWithNet, apart from localWithFile.
+      const localNet =
+        loadedSandbox(s, caller) === "localWithNetwork" && !/^https?:$/i.test(url.protocol);
+      const domain = localNet ? "#localWithNet" : url.host;
       // Secure ones apart: a SWF that comes over HTTP never sees them.
-      const key = `${url.host}${path.startsWith("/") ? "" : "/"}${path}/${text}${secure ? "#secure" : ""}`;
+      const key = `${domain}${path.startsWith("/") ? "" : "/"}${path}/${text}${secure ? "#secure" : ""}`;
       const known = open.get(key);
       if (known) {
         return known;
@@ -236,8 +243,15 @@ export function sharedObjectNatives(s: Scripting): avm2.Natives {
       o.$name = text;
       o.$encoding = defaultEncoding;
       o.$client = o;
-      const amf3 = s.storage.get(key + AMF3_KEY);
-      const stored = amf3 ?? s.storage.get(key);
+      let amf3 = s.storage.get(key + AMF3_KEY);
+      let stored = amf3 ?? s.storage.get(key);
+      // Desktop localWithNetwork SWFs previously wrote under their host (e.g. file/<token>/x.swf/name);
+      // migrate only default own-path saves, never "/" or directory keys.
+      if (stored === null && !explicitPath && localNet) {
+        const legacyKey = `${url.host}${own.startsWith("/") ? "" : "/"}${own}/${text}${secure ? "#secure" : ""}`;
+        amf3 = s.storage.get(legacyKey + AMF3_KEY);
+        stored = amf3 ?? s.storage.get(legacyKey);
+      }
       o.$data = (stored && deserialize(stored, amf3 === null)) ?? s.rt.newObject([]);
       o.$saved = saved(o);
       open.set(key, o);

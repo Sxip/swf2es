@@ -389,3 +389,69 @@ test("loaded AVM1 child SWF keys SharedObject by its own URL and only migrates s
   assert.deepEqual(sameLines, ["same own=yes root=undefined"]);
   assert.ok(stored.has("host.test/app/game.swf/save"));
 });
+
+test("AVM1 localWithNetwork saves live under #localWithNet, skip http URLs, and migrate only own-path keys", async () => {
+  const { stored, storage } = memory();
+  // Seed legacy saves under the host bucket (as localWithFile or older desktop builds wrote).
+  const seedPlayer = new Player(
+    swfOf(`
+      var own = SharedObject.getLocal("save");
+      own.data.secret = "own";
+      own.flush();
+      var root = SharedObject.getLocal("shared", "/");
+      root.data.secret = "root";
+      root.flush();
+      var dir = SharedObject.getLocal("dirsave", "/tok");
+      dir.data.secret = "dir";
+      dir.flush();
+    `),
+    null,
+    new Avm1(codegen, {
+      url: "file://file/tok/game.swf",
+      sandboxType: "localWithFile",
+      storage,
+    }),
+  );
+  await seedPlayer.start();
+  assert.ok(stored.has("file/tok/game.swf/save"));
+  assert.ok(stored.has("file//shared"));
+
+  // A localWithNetwork SWF migrates its own-path save, writes under #localWithNet, and never sees "/" or directory saves.
+  const netLines: string[] = [];
+  const netPlayer = new Player(
+    swfOf(`
+      var own = SharedObject.getLocal("save");
+      var root = SharedObject.getLocal("shared", "/");
+      var dir = SharedObject.getLocal("dirsave", "/tok");
+      trace(own.data.secret + " " + root.data.secret + " " + dir.data.secret);
+      own.data.updated = true;
+      own.flush();
+      root.data.net = 1;
+      root.flush();
+    `),
+    null,
+    new Avm1(codegen, {
+      print: (l) => netLines.push(l),
+      url: "file://file/tok/game.swf",
+      sandboxType: "localWithNetwork",
+      storage,
+    }),
+  );
+  await netPlayer.start();
+  assert.deepEqual(netLines, ["own undefined undefined"]);
+  assert.ok(stored.has("#localWithNet/tok/game.swf/save"));
+  assert.ok(stored.has("#localWithNet//shared"));
+
+  // An HTTP main SWF configured as localWithNetwork keys under its host, matching AS3.
+  const httpPlayer = new Player(
+    swfOf(`var so = SharedObject.getLocal("httpSave"); so.data.v = 1; so.flush();`),
+    null,
+    new Avm1(codegen, {
+      url: "https://example.test/app/game.swf",
+      sandboxType: "localWithNetwork",
+      storage,
+    }),
+  );
+  await httpPlayer.start();
+  assert.ok(stored.has("example.test/app/game.swf/httpSave"));
+});

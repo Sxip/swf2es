@@ -25,6 +25,8 @@ export interface SharedObjectHost {
   readonly url: string;
   /** The SWF whose code is running, whose URL keys its objects. */
   currentSwf(): { readonly url: string };
+  /** The sandbox the host placed the main SWF in, to separate localWithNetwork saves. */
+  readonly sandboxType: string;
   readonly storage: SharedObjectStorage;
   /** The name Object.registerClass gave `constr`, which AMF0 writes an object of as typed; null for none. */
   registeredName(constr: Value): string | null;
@@ -166,7 +168,10 @@ export function sharedObjectClass(host: SharedObjectHost): {
         }
       }
 
-      const key = `${url.host}${path.startsWith("/") ? "" : "/"}${path}/${name}${secure ? "#secure" : ""}`;
+      // Flash puts localWithNetwork saves under #localWithNet, apart from localWithFile.
+      const localNet = host.sandboxType === "localWithNetwork" && !/^https?:$/i.test(url.protocol);
+      const domain = localNet ? "#localWithNet" : url.host;
+      const key = `${domain}${path.startsWith("/") ? "" : "/"}${path}/${name}${secure ? "#secure" : ""}`;
       if (key.split("/").some((part) => part.startsWith("."))) {
         return null;
       }
@@ -178,6 +183,15 @@ export function sharedObjectClass(host: SharedObjectHost): {
 
       const o = new avm1.Avm1Object(avm1.get(constr, "prototype", v));
       let stored = readStorage(host.storage, key);
+      // Desktop localWithNetwork SWFs previously wrote under their host (e.g. file/<token>/x.swf/name);
+      // migrate only default own-path saves, never "/" or directory keys.
+      if (stored === null && !explicitPath && localNet) {
+        const legacyKey = `${url.host}${own.startsWith("/") ? "" : "/"}${own}/${name}${secure ? "#secure" : ""}`;
+        if (legacyKey !== key && !legacyKey.split("/").some((part) => part.startsWith("."))) {
+          stored = readStorage(host.storage, legacyKey);
+        }
+      }
+
       // Same-origin child SWFs loaded via loadMovie previously wrote default saves under
       // the main SWF's path; read that own-path save as a fallback, never "/" or directories.
       if (stored === null && !explicitPath && currentUrl !== host.url) {
@@ -187,9 +201,17 @@ export function sharedObjectClass(host: SharedObjectHost): {
             const mainOwn = mainUrl.pathname.endsWith("/")
               ? `${mainUrl.pathname}[swf]`
               : mainUrl.pathname;
-            const legacyKey = `${mainUrl.host}${mainOwn.startsWith("/") ? "" : "/"}${mainOwn}/${name}${secure ? "#secure" : ""}`;
-            if (legacyKey !== key && !legacyKey.split("/").some((part) => part.startsWith("."))) {
-              stored = readStorage(host.storage, legacyKey);
+            const mainSuffix = `${mainOwn.startsWith("/") ? "" : "/"}${mainOwn}/${name}${secure ? "#secure" : ""}`;
+            const candidates = localNet
+              ? [`${domain}${mainSuffix}`, `${mainUrl.host}${mainSuffix}`]
+              : [`${mainUrl.host}${mainSuffix}`];
+            for (const legacyKey of candidates) {
+              if (legacyKey !== key && !legacyKey.split("/").some((part) => part.startsWith("."))) {
+                stored = readStorage(host.storage, legacyKey);
+                if (stored !== null) {
+                  break;
+                }
+              }
             }
           }
         } catch {
