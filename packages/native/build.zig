@@ -135,6 +135,8 @@ fn audio(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.
     const module = b.addExecutable(.{ .name = "audio", .root_module = root });
     module.entry = .disabled;
     module.stack_size = 64 * 1024;
+    // ADPCM expands 4-8x and whole event sounds decode in one call; 1 GiB matches image.
+    module.max_memory = 1024 * 1024 * 1024;
     b.installArtifact(module);
 }
 
