@@ -204,12 +204,9 @@ export function sharedObjectNatives(s: Scripting): avm2.Natives {
       }
 
       // The SWF whose code asks, or the SWF that scheduled the running timer (matching adl).
-      // Fall back to the main SWF only when no other SWF has ever been loaded (e.g. a deep
-      // stack under a frozen Error on an SES page); fail closed with #2134 otherwise.
-      const caller =
-        s.code.runningUrl() ??
-        s.timers.activeUrl ??
-        (s.code.everUrls().length === 1 ? s.url : null);
+      // While only the main SWF has loaded code, skip the stack capture; once another SWF has
+      // loaded code, fail closed with #2134 when no SWF frame or timer URL identifies the caller.
+      const caller = s.code.hasMultipleUrls() ? (s.code.runningUrl() ?? s.timers.activeUrl) : s.url;
       if (caller === null) {
         throw s.rt.error("Error", 2134);
       }

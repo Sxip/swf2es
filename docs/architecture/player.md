@@ -678,7 +678,9 @@ where it has one. Without a script, as in a Worker, which has no
 document, or under such a policy, JavaScriptCore's frames tell no SWF's
 code from the host's, and every SWF's code is the main SWF's to
 `Runtime.codeDomain`: its domain for `currentDomain`, a load's default
-domain and the rest. The scripts load asynchronously, so a SWF's modules
+domain and the rest. `SharedObject.getLocal` fails closed with Error
+#2134 instead once a second SWF has loaded code, rather than keying
+another SWF's save under the main SWF's URL. The scripts load asynchronously, so a SWF's modules
 are all evaluated before any loads into the runtime; where none waits,
 the link goes on in the same turn. Measured in WebKitGTK's MiniBrowser, loading
 and unloading children as `tests/player/leak.ts` does, the heap after a

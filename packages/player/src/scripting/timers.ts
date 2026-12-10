@@ -369,7 +369,9 @@ export class Timers {
       seq: 0,
       order: this.starts++,
       stopped: false,
-      callerUrl: this.s.code.runningUrl() ?? this.activeUrl,
+      callerUrl: this.s.code.hasMultipleUrls()
+        ? (this.s.code.runningUrl() ?? this.activeUrl)
+        : this.s.url,
     };
     this.running.set(object, record);
     this.timers.push(record);

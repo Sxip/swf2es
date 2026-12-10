@@ -1072,6 +1072,19 @@ export class Code {
     return [...new Set([this.s.url, ...this.loadedUrls])];
   }
 
+  /** Whether more than one SWF URL has ever had code loaded, the main SWF's included. */
+  hasMultipleUrls(): boolean {
+    if (this.loadedUrls.size === 0) {
+      return false;
+    }
+
+    if (this.loadedUrls.size > 1) {
+      return true;
+    }
+
+    return !this.loadedUrls.has(this.s.url);
+  }
+
   /**
    * Whom a security check asks about, `own` being the player's frames
    * above the caller's, the native's included (callerUrl): the calling SWF's URL, or, where the
