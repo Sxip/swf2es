@@ -91,9 +91,17 @@ test("a colour matrix maps the object grown by the filters before it, as far in 
   // A convolution grows it by its taps' reach, not its padding's pixel more.
   const convolution = { ...filterDefaults("convolution"), matrixX: 3, matrixY: 3 };
   assert.deepEqual(box([convolution, matrix]), [2, 1, 1, 1, 1]);
-  // A Shape's bitmap has a pixel more right and down, which a matrix alone pads for.
-  assert.deepEqual(box([matrix], 1, { shape: true }), [1, 1, 1, 0, 0]);
-  assert.deepEqual(box([blur, matrix], 1, { shape: true }), [10, 1, 1, 0, 0]);
+  // A Shape's bitmap has a pixel more right and down, which a matrix alone pads for: what
+  // bitmapEdges gives one at whole pixels, past the solid layer's rectangle and the other one's.
+  const shape = 1 | (1 << 2) | (1 << 4) | (1 << 6);
+  assert.deepEqual(box([matrix], 1, { edges: shape }), [1, 1, 1, 0, 0]);
+  assert.deepEqual(box([blur, matrix], 1, { edges: shape }), [10, 1, 1, 0, 0]);
+  assert.deepEqual(box([matrix], 2, { edges: shape }), [2, 2, 2, 0, 0]);
+  // One at (0.5, 0.5) in a container: past the solid layer's width rounded up, as far as the pixel
+  // its right edge lies on, which the other layer's rectangle reaches already.
+  const half = 1 | (1 << 2);
+  assert.deepEqual(box([matrix], 1, { edges: half }), [1, 1, 1, 0, 0]);
+  assert.deepEqual(box([shadow, matrix], 1, { edges: half }), [7, 6, 6, 2, 2]);
 });
 
 test("a plan says whether a draw's would box its filters otherwise than the stage's", () => {

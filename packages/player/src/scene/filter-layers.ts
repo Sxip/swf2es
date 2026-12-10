@@ -19,6 +19,7 @@ import {
 } from "@swf2es/render";
 import { rgbaInto } from "../bitmap/bitmap.js";
 import type { ShaderImage, ShaderUse } from "../bitmap/pixel-bender.js";
+import { bitmapEdges } from "../display/bounds.js";
 import { Container } from "../display/container.js";
 import { type DisplayObject, pickWork, TRANSFORM } from "../display/displayobject.js";
 import {
@@ -27,8 +28,7 @@ import {
   paddingCap,
   sameFilterRecords,
 } from "../display/filters.js";
-import { ShapeObject } from "../display/shapeobject.js";
-import { type FilterPlan, planFilters } from "./filters.js";
+import { type FilterPlan, planFilters, readsBitmapEdges } from "./filters.js";
 import { GRADIENT_IDLE_FRAMES, type Paints } from "./paints.js";
 import { kernelGlslOf, kernelParameters } from "./pixel-bender-glsl.js";
 
@@ -86,6 +86,8 @@ export interface KeptOutput {
  */
 interface KeptPlan {
   records: readonly FilterRecord[];
+  /** The edges adl's bitmap of the object has a pixel past, which it was planned for (bitmapEdges). */
+  edges: number;
   units: number;
   plan: FilterPlan | null;
   cap: number;
@@ -326,6 +328,7 @@ export class FilterLayers {
   ): FilterPlan | null {
     const records = o.filters;
     const units = unitsOf(filterUnits, scale);
+    const edges = edgesOf(o, records);
     const kept = this.filterPlans.get(o);
     // A draw for BitmapData plans at its own units, leaving the stage's plans be: the stage's
     // only where it is of these filters at these units and boxes them as a draw does, as a draw
@@ -334,16 +337,17 @@ export class FilterLayers {
     if (drawing) {
       return kept &&
         kept.units === units &&
+        kept.edges === edges &&
         !kept.plan?.differsInDraws &&
         (kept.records === records || sameFilterRecords(records, kept.records))
         ? kept.plan
         : planFilters(records, units, Number.POSITIVE_INFINITY, kept?.plan ?? null, {
             drawing: true,
-            shape: o instanceof ShapeObject,
+            edges,
           });
     }
 
-    if (kept && kept.units === units) {
+    if (kept && kept.units === units && kept.edges === edges) {
       if (kept.records === records) {
         return kept.plan;
       }
@@ -356,9 +360,16 @@ export class FilterLayers {
     }
 
     const plan = planFilters(records, units, Number.POSITIVE_INFINITY, kept?.plan ?? null, {
-      shape: o instanceof ShapeObject,
+      edges,
     });
-    this.filterPlans.set(o, { records, units, plan, cap: Number.POSITIVE_INFINITY, capped: null });
+    this.filterPlans.set(o, {
+      records,
+      edges,
+      units,
+      plan,
+      cap: Number.POSITIVE_INFINITY,
+      capped: null,
+    });
     return plan;
   }
 
@@ -407,7 +418,7 @@ export class FilterLayers {
 
     // A draw for BitmapData's own plan, at its own units, which the stage's kept plan is not at.
     if (drawing) {
-      const planFor = { drawing: true, shape: o instanceof ShapeObject };
+      const planFor = { drawing: true, edges: edgesOf(o, o.filters) };
       return planFilters(o.filters, unitsOf(filterUnits, scale), cap, plan, planFor) ?? plan;
     }
 
@@ -420,7 +431,7 @@ export class FilterLayers {
       kept.cap = cap;
       kept.capped =
         planFilters(kept.records, kept.units, cap, kept.capped ?? plan, {
-          shape: o instanceof ShapeObject,
+          edges: kept.edges,
         }) ?? plan;
     }
 
@@ -633,4 +644,12 @@ function changedSince(o: DisplayObject, stamp: number): boolean {
   }
 
   return false;
+}
+
+/**
+ * The edges adl's bitmap of `o` has a pixel past (bitmapEdges), measured
+ * only for `records` that a pixel there moves the box of (readsBitmapEdges).
+ */
+function edgesOf(o: DisplayObject, records: readonly FilterRecord[]): number {
+  return readsBitmapEdges(records) ? bitmapEdges(o) : 0;
 }

@@ -8,6 +8,7 @@ import {
   Clips,
   Container,
   type DisplayObject,
+  pickWork,
   ShapeObject,
   StaticTextObject,
   TextObject,
@@ -300,6 +301,139 @@ function invertFlat(m: Matrix): boolean {
   m.tx = tx;
   m.ty = ty;
   return true;
+}
+
+/**
+ * The rectangles a filtered layer is cut to (filteredRect in @swf2es/render),
+ * which bitmapEdges counts adl's bitmap past: a solid layer's, from the pixel
+ * the left edge lies on as wide as the object rounded up; another's, out to
+ * the pixel the right edge lies on; a ShaderFilter's, a pixel past the one
+ * the right edge lies on (wholeBitmap).
+ */
+export const SOLID_BASE = 0;
+export const EDGE_BASE = 1;
+export const WHOLE_BASE = 2;
+
+/** What bitmapEdges gathers: where all of the object reaches, and where its Shapes do. */
+const edges = {
+  left: 0,
+  top: 0,
+  right: 0,
+  bottom: 0,
+  shapeRight: 0,
+  shapeBottom: 0,
+  any: false,
+};
+
+const SNAP = 1e-6;
+
+/** Each object's bitmapEdges, as of the change it was measured at (pickWork.changes). */
+const keptEdges = new WeakMap<DisplayObject, { at: number; edges: number }>();
+
+/**
+ * How many pixels adl's bitmap of `d`, for its filters, reaches past each
+ * of the layer's rectangles, right and bottom (pastEdge reads them): adl
+ * cuts it out of `d`'s space from the pixel its left edge lies on to the
+ * one its right edge does, and a Shape's a pixel further right and down
+ * (a part of a pixel past 5/8 counts: 0.6 drops, 0.7 holds), which a
+ * container holds where its Shape reaches its edge (the
+ * `filter-chain-edges` case). Measured in `d`'s space, for a layer at a
+ * whole pixel.
+ */
+export function bitmapEdges(d: DisplayObject): number {
+  const kept = keptEdges.get(d);
+  if (kept?.at === pickWork.changes) {
+    return kept.edges;
+  }
+
+  const measured = measureEdges(d);
+  keptEdges.set(d, { at: pickWork.changes, edges: measured });
+  return measured;
+}
+
+function measureEdges(d: DisplayObject): number {
+  edges.any = false;
+  edges.left = Number.POSITIVE_INFINITY;
+  edges.top = Number.POSITIVE_INFINITY;
+  edges.right = Number.NEGATIVE_INFINITY;
+  edges.bottom = Number.NEGATIVE_INFINITY;
+  edges.shapeRight = Number.NEGATIVE_INFINITY;
+  edges.shapeBottom = Number.NEGATIVE_INFINITY;
+  gatherEdges(d, null);
+  if (!edges.any) {
+    return 0;
+  }
+
+  return (
+    pastBases(edges.left, edges.right, edges.shapeRight, 0) |
+    pastBases(edges.top, edges.bottom, edges.shapeBottom, 1)
+  );
+}
+
+/** How many pixels bitmapEdges' `edges` say adl's bitmap reaches past `base`'s rectangle on `side`, 0 right, 1 bottom. */
+export function pastEdge(edges: number, base: number, side: number): number {
+  return (edges >> ((base * 2 + side) * 2)) & 3;
+}
+
+/** One axis of bitmapEdges, from `low` to `high` and a Shape's to `shape`. */
+function pastBases(low: number, high: number, shape: number, side: number): number {
+  const bitmap = Math.max(Math.ceil(high - SNAP), Math.floor(shape + 0.375 + SNAP) + 1);
+  const bases = [
+    Math.floor(low + SNAP) + Math.ceil(high - low - SNAP),
+    Math.ceil(high - SNAP),
+    Math.floor(high + SNAP) + 1,
+  ];
+  let out = 0;
+  for (let base = 0; base < 3; base++) {
+    const past = Math.min(3, Math.max(0, bitmap - bases[base])) || 0;
+    out |= past << ((base * 2 + side) * 2);
+  }
+
+  return out;
+}
+
+/** `d`'s and its children's bounds through `m` (none for `d`'s own space) into `edges`. */
+function gatherEdges(d: DisplayObject, m: Matrix | null): void {
+  const scroll = d.scroll;
+  const own = scroll
+    ? { xMin: 0, yMin: 0, xMax: scroll.xMax - scroll.xMin, yMax: scroll.yMax - scroll.yMin }
+    : ownBounds(d, true);
+  if (own) {
+    const r = m ? transformRect(own, m) : own;
+    edges.any = true;
+    edges.left = Math.min(edges.left, r.xMin);
+    edges.top = Math.min(edges.top, r.yMin);
+    edges.right = Math.max(edges.right, r.xMax);
+    edges.bottom = Math.max(edges.bottom, r.yMax);
+    if (d instanceof ShapeObject && !scroll) {
+      edges.shapeRight = Math.max(edges.shapeRight, r.xMax);
+      edges.shapeBottom = Math.max(edges.shapeBottom, r.yMax);
+    }
+  }
+
+  if (d instanceof Container && !scroll) {
+    for (const child of d.children) {
+      if (child.visible) {
+        // A 3D child is measured as a box of its own, and holds no Shape's pixel.
+        if (child.space) {
+          const b = bounds(child, true, true);
+          if (b) {
+            const r = placedRect(child, b, true);
+            const placed = m ? transformRect(r, m) : r;
+            edges.any = true;
+            edges.left = Math.min(edges.left, placed.xMin);
+            edges.top = Math.min(edges.top, placed.yMin);
+            edges.right = Math.max(edges.right, placed.xMax);
+            edges.bottom = Math.max(edges.bottom, placed.yMax);
+          }
+        } else {
+          // A scrolled child's rectangle lies where the child does, as measure has it.
+          const placed = child.scroll ? child.matrix : child.placed;
+          gatherEdges(child, m ? concat(placed, m) : placed);
+        }
+      }
+    }
+  }
 }
 
 /** `d`'s bounds in `target`'s space (its own for null), through the stage; `reported`, as scripts are told them. */
