@@ -163,6 +163,7 @@ export interface Origin {
 }
 
 export interface Pinned {
+  /** The address, or through a proxy a name it alone resolves (network.ts' proxyName). */
   address: string;
   place: AddressClass;
   rank: number;

@@ -125,6 +125,21 @@ function outgoingHeaders(
   return outgoing;
 }
 
+/**
+ * A name pinned to itself, for the proxy to resolve. Where it is this
+ * machine cannot tell, so it is taken for a private network's, as the
+ * network behind a proxy may be: a SWF from the internet reaches it only
+ * by its policy file there, or by naming it to --ignore-policy-files.
+ */
+function proxyName(name: string): Pinned {
+  return { address: name.toLowerCase(), place: "private", rank: RANK.private };
+}
+
+/** Where a pinned host is, as a refusal says it. */
+function placed(address: string): string {
+  return isIP(address) ? `at ${address}` : "the proxy's to resolve, taken for a private network";
+}
+
 export class Network {
   private readonly limits: Limits;
   private readonly resolveHost: (host: string) => Promise<string[]>;
@@ -483,23 +498,36 @@ export class Network {
     this.waiting.shift()?.();
   }
 
-  /** `host`'s address, its resolver's first, and how private; refused where none is reached. */
+  /**
+   * `host`'s address, its resolver's first, and how private; refused where none is reached.
+   * Through a proxy, a name this machine does not resolve, or any name where the proxy
+   * resolves them all (socks5h), is pinned to itself instead, for the proxy to resolve.
+   */
   private async pin(host: string, signal?: AbortSignal): Promise<Pinned> {
     const name = bare(host);
     let address: string;
     if (isIP(name)) {
       address = name;
+    } else if (this.proxy?.resolvesNames) {
+      return proxyName(name);
     } else {
-      let addresses: string[];
+      let addresses: string[] = [];
       try {
         addresses = await (signal
           ? abortable(this.resolveHost(name), signal)
           : this.resolveHost(name));
       } catch {
-        throw new Refused(signal?.aborted ? "aborted" : `${name} has no address`);
+        if (signal?.aborted) {
+          throw new Refused("aborted");
+        }
       }
 
       if (addresses.length === 0) {
+        // A .onion, or a host of the network behind the proxy: the proxy's to find.
+        if (this.proxy) {
+          return proxyName(name);
+        }
+
         throw new Refused(`${name} has no address`);
       }
 
@@ -612,7 +640,7 @@ export class Network {
         if (needsAccess && !allowsAccess(policies, requester, url)) {
           throw new Refused(
             morePrivate
-              ? `${url.host} is at ${target.address}, more private than the SWF, ` +
+              ? `${url.host} is ${placed(target.address)}, more private than the SWF, ` +
                   `and no policy file there grants ${describe(requester)}` +
                   // The switch alone never reaches it: said, so that the user knows to name it.
                   (this.ignorePolicy ? " (--ignore-policy-files reaches it only by name)" : "")

@@ -220,11 +220,11 @@ fetch-electron` does so ahead, for the tests.
   that is not a host alone (`https://dev.test`, `user@dev.test`,
   `dev.test/x`) is left out, with a word on stderr.
 - **Proxy.** `--proxy=socks5://host:1080` sends everything the SWF does
-  on the network through a SOCKS5 proxy (RFC 1928; `socks5h://` is the
-  same), and `--proxy=http://host:3128` through an HTTP proxy, by a
-  `CONNECT` tunnel for each connection, plain http too: its http and https
-  requests, the policy files they need, its sockets with their socket
-  policies, and an AIR application's WebSockets. A username and password
+  on the network through a SOCKS5 proxy (RFC 1928; with `socks5h://` the
+  proxy resolves every name), and `--proxy=http://host:3128` through an
+  HTTP proxy, by a `CONNECT` tunnel for each connection, plain http too:
+  its http and https requests, the policy files they need, its sockets
+  with their socket policies, and an AIR application's WebSockets. A username and password
   go in the URL (`socks5://user:pass@host:1080`, %-escaped where they need
   it): RFC 1929's for SOCKS5, `Proxy-Authorization: Basic` for HTTP. They
   come from the command line alone, and are never kept nor said: the app
@@ -234,7 +234,12 @@ fetch-electron` does so ahead, for the tests.
   proxy. Whether a host is on this machine or the local network (below)
   is still judged by this machine's DNS, and the proxy is then asked for
   the address judged, not the name, so it reaches nothing the judgement
-  did not; a socket or WebSocket nothing judged (a local SWF's, an AIR
+  did not. A name this machine cannot resolve (a `.onion`, a host behind
+  the proxy) goes to the proxy as the name, for it to resolve, and is
+  taken for a private network's: a SWF from the internet reaches it only
+  by its policy file, or by `--ignore-policy-files` naming it. With
+  `socks5h://` every name goes so, and this machine's DNS is never asked.
+  A socket or WebSocket nothing judged (a local SWF's, an AIR
   application's) goes by its name, for the proxy to resolve. A proxy that
   is not there, refuses the credentials or refuses a connection is, to
   the SWF, a server that is not there (IOErrorEvent, a socket's #2031), and

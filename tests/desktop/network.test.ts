@@ -1483,6 +1483,84 @@ test("through a proxy, each request and socket policy goes to the address judged
   }
 });
 
+test("through a proxy, a name only the proxy resolves goes to it by name", async () => {
+  const masterPolicy = await socketServer(() =>
+    xml('<allow-access-from domain="behind.test" to-ports="*"/>'),
+  );
+  // A host of the network behind the proxy, which this machine's DNS does not know.
+  const behind = (port: number) => `http://behind.test:${port}`;
+  for (const kind of ["socks5", "http"] as const) {
+    policies.clear();
+    const proxy = await testProxy(kind, { hosts: { "behind.test": PUBLIC } });
+    const options = { proxy: parseProxy(proxy.url()), socketPolicyPort: masterPolicy };
+    try {
+      // Played from there, it reads its own origin and opens a socket, each tunnel by the name.
+      const net = await playing(`${behind(swfPort)}/movie.swf`, options);
+      assert.equal(await outcome(ask(net, `${behind(swfPort)}/data.txt`)), "swf/data.txt");
+      assert.equal(await net.socketAddress("behind.test", swfPort), "behind.test");
+      assert.deepEqual(
+        [...new Set(proxy.targets)].sort(),
+        [`behind.test:${masterPolicy}`, `behind.test:${swfPort}`].sort(),
+      );
+      if (kind === "socks5") {
+        assert.deepEqual([...new Set(proxy.types)], ["domain"]);
+      }
+
+      // Where it is, this machine cannot tell: taken for a private network's, so that a SWF
+      // from the internet loads from it only by its policy file, fetched by the name too.
+      const outside = await playing(`${swf()}/movie.swf`, options);
+      assert.match(
+        await outcome(ask(outside, `${behind(otherPort)}/image.png`, "content")),
+        /refused: behind\.test:\d+ is the proxy's to resolve, taken for a private network, more private than the SWF/,
+      );
+      policies.set("other/crossdomain.xml", xml('<allow-access-from domain="swf.test"/>'));
+      const granted = await playing(`${swf()}/movie.swf`, options);
+      assert.equal(
+        await outcome(ask(granted, `${behind(otherPort)}/image.png`, "content")),
+        "other/image.png",
+      );
+      assert.ok(proxy.targets.includes(`behind.test:${otherPort}`), proxy.targets.join());
+    } finally {
+      await proxy.close();
+    }
+  }
+
+  // socks5h: every name the proxy's, this machine's DNS never asked.
+  policies.clear();
+  const asked: string[] = [];
+  const counting = (host: string) => {
+    asked.push(host);
+    return resolve(host);
+  };
+  const remote = await testProxy("socks5", {
+    hosts: { "swf.test": PUBLIC, "other.test": PUBLIC },
+  });
+  try {
+    const net = await playing(`${swf()}/movie.swf`, {
+      proxy: parseProxy(`socks5h://127.0.0.1:${remote.port}`),
+      resolve: counting,
+    });
+    // Two names alike, neither more private than the other: content needs no policy.
+    assert.equal(await outcome(ask(net, `${other()}/image.png`, "content")), "other/image.png");
+    assert.deepEqual(asked, []);
+    assert.deepEqual([...new Set(remote.types)], ["domain"]);
+    assert.deepEqual(
+      [...new Set(remote.targets)].sort(),
+      [`other.test:${otherPort}`, `swf.test:${swfPort}`].sort(),
+    );
+  } finally {
+    await remote.close();
+  }
+
+  // Without a proxy, nothing resolves it.
+  const direct = network();
+  direct.play({ kind: "remote", url: `${behind(swfPort)}/movie.swf` });
+  assert.match(
+    await outcome(ask(direct, `${behind(swfPort)}/movie.swf`, "movie")),
+    /^refused: behind\.test has no address$/,
+  );
+});
+
 test("--ignore-policy-files names every host, or those it lists, up to an application's own arguments", () => {
   assert.equal(policyIgnoredHosts(["movie.swf", "--ignore-certificate-errors"]), null);
   assert.deepEqual(policyIgnoredHosts(["--ignore-policy-files", "movie.swf"]), {

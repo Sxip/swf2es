@@ -84,9 +84,10 @@ async function refusal(promise: Promise<Socket>): Promise<ProxyError> {
   assert.fail("connected");
 }
 
-test("--proxy's URL: SOCKS5, its socks5h alias and HTTP, credentials decoded", () => {
+test("--proxy's URL: SOCKS5, socks5h's that resolves every name, and HTTP, credentials decoded", () => {
   assert.deepEqual(parseProxy("socks5://127.0.0.1:1080"), {
     kind: "socks5",
+    resolvesNames: false,
     host: "127.0.0.1",
     port: 1080,
     username: null,
@@ -94,6 +95,7 @@ test("--proxy's URL: SOCKS5, its socks5h alias and HTTP, credentials decoded", (
   });
   assert.deepEqual(parseProxy("socks5h://Proxy.Test"), {
     kind: "socks5",
+    resolvesNames: true,
     host: "proxy.test",
     port: 1080,
     username: null,
@@ -101,16 +103,15 @@ test("--proxy's URL: SOCKS5, its socks5h alias and HTTP, credentials decoded", (
   });
   assert.deepEqual(parseProxy(`http://me:${encodeURIComponent(SECRET)}@[::1]:3128/`), {
     kind: "http",
+    resolvesNames: false,
     host: "::1",
     port: 3128,
     username: "me",
     password: SECRET,
   });
   assert.equal(parseProxy("http://proxy.test").port, 80);
-  assert.deepEqual(
-    { ...parseProxy("socks5://only@host:1"), kind: undefined, host: undefined, port: undefined },
-    { kind: undefined, host: undefined, port: undefined, username: "only", password: "" },
-  );
+  const { username, password } = parseProxy("socks5://only@host:1");
+  assert.deepEqual({ username, password }, { username: "only", password: "" });
 
   for (const [text, message] of [
     ["https://host:443", /no proxy this app speaks/],
@@ -141,7 +142,7 @@ test("--proxy's URL: SOCKS5, its socks5h alias and HTTP, credentials decoded", (
   }
 
   assert.equal(describeProxy(parseProxy(`http://me:pw@[::1]:3128`)), "http://[::1]:3128");
-  assert.equal(describeProxy(parseProxy(`socks5h://me:pw@host:1`)), "socks5://host:1");
+  assert.equal(describeProxy(parseProxy(`socks5h://me:pw@host:1`)), "socks5h://host:1");
 });
 
 test("--proxy among the app's arguments: its last, never one with its URL apart", () => {
@@ -162,8 +163,10 @@ test("--proxy among the app's arguments: its last, never one with its URL apart"
   assert.ok(!bad.error.includes("s3cr3t"), bad.error);
 
   const a = parseProxy("socks5://u:p@h:1");
-  assert.ok(sameProxy(a, parseProxy("socks5h://u:p@h:1")));
+  assert.ok(sameProxy(a, parseProxy("socks5://u:p@H:1/")));
   assert.ok(!sameProxy(a, parseProxy("socks5://u:q@h:1")));
+  // One resolves names here, the other never: not the same proxy.
+  assert.ok(!sameProxy(a, parseProxy("socks5h://u:p@h:1")));
   assert.ok(!sameProxy(a, null));
   assert.ok(sameProxy(null, null));
 });
