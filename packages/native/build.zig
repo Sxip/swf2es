@@ -54,7 +54,7 @@ fn mp3(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Op
     // code, and float samples (mp3d_sample_t is float only with the last).
     const defines = [_][]const u8{ "MINIMP3_ONLY_MP3", "MINIMP3_NO_SIMD", "MINIMP3_FLOAT_OUTPUT" };
     // What the module exports beside its memory; it imports nothing.
-    const exports = [_][]const u8{ "input", "output", "decode", "channels", "rate" };
+    const exports = [_][]const u8{ "input", "output", "decode", "channels", "rate", "reset" };
     // The whole memory, fixed: a frame's bytes and PCM never grow it.
     const memory = 128 * 1024;
 

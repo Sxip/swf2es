@@ -103,34 +103,35 @@ float pbPow(float x, float y) {
 }
 `;
 
+/** Caps on GLSL emission; kernels past these skip GPU compilation cleanly. */
+const MAX_GLSL_IF_DEPTH = 64;
+const MAX_GLSL_SOURCE = 256 * 1024;
+
 /** Writes a kernel's operations as GLSL statements, a lane at a time. */
 class Writer {
   readonly lines: string[] = [];
   readonly floats = new Set<number>();
   readonly ints = new Set<number>();
   readonly textures = new Set<number>();
-  private depth = 1;
+  length = 0;
   private temps = 0;
 
   emit(line: string): void {
-    this.lines.push(`${"  ".repeat(this.depth)}${line}`);
+    this.lines.push(line);
+    this.length += line.length + 1;
   }
 
   open(line: string): void {
     this.emit(line);
-    this.depth++;
   }
 
   close(line = "}"): void {
-    this.depth--;
     this.emit(line);
   }
 
-  /** A line between two blocks, at the depth of the line that opened the first. */
+  /** A line between two blocks. */
   between(line: string): void {
-    this.depth--;
     this.emit(line);
-    this.depth++;
   }
 
   temp(): string {
@@ -163,12 +164,12 @@ class Writer {
   }
 }
 
-const made = new WeakMap<PbjKernel, KernelGlsl>();
+const made = new WeakMap<PbjKernel, KernelGlsl | null>();
 
-/** `kernel` as GLSL, made once a kernel. */
-export function kernelGlslOf(kernel: PbjKernel): KernelGlsl {
+/** `kernel` as GLSL, made once a kernel; null when it exceeds GPU emission limits. */
+export function kernelGlslOf(kernel: PbjKernel): KernelGlsl | null {
   let glsl = made.get(kernel);
-  if (!glsl) {
+  if (glsl === undefined) {
     glsl = kernelGlsl(kernel);
     made.set(kernel, glsl);
   }
@@ -177,13 +178,29 @@ export function kernelGlslOf(kernel: PbjKernel): KernelGlsl {
 }
 
 /**
- * `kernel`'s operations as GLSL (KernelGlsl).
+ * `kernel`'s operations as GLSL (KernelGlsl), or null when the kernel exceeds
+ * nesting or source-size limits for GPU shader compilation.
  * @public tests/player/pixel-bender.ts imports it into Chrome by name.
  */
-export function kernelGlsl(kernel: PbjKernel): KernelGlsl {
+export function kernelGlsl(kernel: PbjKernel): KernelGlsl | null {
+  let ifDepth = 0;
+  for (const op of kernel.operations) {
+    if (op.op === PbjOp.if) {
+      ifDepth++;
+      if (ifDepth > MAX_GLSL_IF_DEPTH) {
+        return null;
+      }
+    } else if (op.op === PbjOp.endIf) {
+      ifDepth = Math.max(0, ifDepth - 1);
+    }
+  }
+
   const w = new Writer();
   for (const op of kernel.operations) {
     operation(w, op);
+    if (w.length > MAX_GLSL_SOURCE) {
+      return null;
+    }
   }
 
   // The parameters' registers, which start each pixel as the parameters set them.
@@ -205,9 +222,9 @@ export function kernelGlsl(kernel: PbjKernel): KernelGlsl {
   const coordLines: string[] = [];
   if (coord && !coord.register.int && !coord.register.matrix) {
     const r = coord.register;
-    coordLines.push(`  ${w.at(r, 0)} = outCoord.x;`);
+    coordLines.push(`${w.at(r, 0)} = outCoord.x;`);
     if (r.channels.length > 1) {
-      coordLines.push(`  ${w.at(r, 1)} = outCoord.y;`);
+      coordLines.push(`${w.at(r, 1)} = outCoord.y;`);
     }
   }
 
@@ -219,12 +236,12 @@ export function kernelGlsl(kernel: PbjKernel): KernelGlsl {
   const declarations: string[] = [];
   for (const index of [...w.floats].sort((a, b) => a - b)) {
     const k = floats.indexOf(index);
-    declarations.push(`  vec4 f${index} = ${k >= 0 ? `pbFloats[${k}]` : "vec4(0.0)"};`);
+    declarations.push(`vec4 f${index} = ${k >= 0 ? `pbFloats[${k}]` : "vec4(0.0)"};`);
   }
 
   for (const index of [...w.ints].sort((a, b) => a - b)) {
     const k = ints.indexOf(index);
-    declarations.push(`  ivec4 i${index} = ${k >= 0 ? `pbInts[${k}]` : "ivec4(0)"};`);
+    declarations.push(`ivec4 i${index} = ${k >= 0 ? `pbInts[${k}]` : "ivec4(0)"};`);
   }
 
   const uniforms: string[] = [];
@@ -243,10 +260,13 @@ export function kernelGlsl(kernel: PbjKernel): KernelGlsl {
     ...declarations,
     ...coordLines,
     ...w.lines,
-    `  return ${result};`,
+    `return ${result};`,
     "}",
     "",
   ].join("\n");
+  if (source.length > MAX_GLSL_SOURCE) {
+    return null;
+  }
 
   return {
     source,

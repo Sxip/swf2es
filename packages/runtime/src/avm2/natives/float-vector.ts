@@ -79,6 +79,17 @@ export class FloatVector {
     return result;
   }
 
+  /** Replace `remove` elements at `start` with `insert` zeros without spreading arguments. */
+  resizeSplice(start: number, remove: number, insert: number): void {
+    const at = Math.min(start, this.count);
+    const deleted = Math.min(remove, this.count - at);
+    const length = this.count - deleted + insert;
+    this.reserve(length);
+    this.data.copyWithin(at + insert, at + deleted, this.count);
+    this.data.fill(0, at, at + insert);
+    this.count = length;
+  }
+
   reverse(): void {
     this.data.subarray(0, this.count).reverse();
   }
