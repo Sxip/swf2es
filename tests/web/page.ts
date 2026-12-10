@@ -984,7 +984,8 @@ async function avm1External() {
 
 /**
  * Bytes and blob: loads under allowscriptaccess default, always and explicit base,
- * plus SharedObject.getLocal(name, "/") on a bytes load without base.
+ * plus SharedObject.getLocal(name, "/") on a bytes load without base, and an AS3
+ * bytes load that loadBytes itself: what ExternalInterface.available traces in each.
  */
 async function bytesAndBlobAccess() {
   const bytes = new Uint8Array(
@@ -1045,6 +1046,37 @@ async function bytesAndBlobAccess() {
     p.remove();
   }
 
+  const selfBytes = new Uint8Array(
+    await (await pageFetch("/web-test/bytes-self-load.swf")).arrayBuffer(),
+  );
+  const selfLoad = async (attrs: Record<string, string>) => {
+    const traced: string[] = [];
+    const failed: string[] = [];
+    const { log, error } = console;
+    console.log = (...args: unknown[]) => traced.push(args.join(" "));
+    console.error = (...args: unknown[]) => failed.push(args.join(" "));
+    const p = await newPlayer();
+    for (const [k, v] of Object.entries(attrs)) {
+      p.setAttribute(k, v);
+    }
+
+    document.body.append(p);
+    try {
+      await p.load(selfBytes);
+      // The child's content comes in a later frame than its loadBytes.
+      for (let i = 0; i < 20 && traced.filter((t) => t.startsWith("bytes-self:")).length < 2; i++) {
+        await frames(1);
+      }
+    } finally {
+      console.log = log;
+      console.error = error;
+      p.destroy();
+      p.remove();
+    }
+
+    return { traces: traced.filter((t) => t.startsWith("bytes-self:")), errors: failed };
+  };
+
   return {
     bytesDefault,
     bytesAlways,
@@ -1053,6 +1085,9 @@ async function bytesAndBlobAccess() {
     blobAlways,
     soTraces: traces.filter((t) => t.startsWith("bytes-so:")),
     soErrors: errors,
+    selfDefault: await selfLoad({}),
+    selfAlways: await selfLoad({ allowscriptaccess: "always" }),
+    selfWithBase: await selfLoad({ base: "/web-test/" }),
   };
 }
 
