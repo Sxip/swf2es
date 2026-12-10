@@ -125,19 +125,26 @@ function outgoingHeaders(
   return outgoing;
 }
 
-/**
- * A name pinned to itself, for the proxy to resolve. Where it is this
- * machine cannot tell, so it is taken for a private network's, as the
- * network behind a proxy may be: a SWF from the internet reaches it only
- * by its policy file there, or by naming it to --ignore-policy-files.
- */
-function proxyName(name: string): Pinned {
-  return { address: name.toLowerCase(), place: "private", rank: RANK.private };
+/** A host name as two are compared: lower case, without its brackets or its root's dot. */
+function plainName(host: string): string {
+  return bare(host).toLowerCase().replace(/\.$/, "");
 }
 
-/** Where a pinned host is, as a refusal says it. */
-function placed(address: string): string {
-  return isIP(address) ? `at ${address}` : "the proxy's to resolve, taken for a private network";
+/**
+ * A name this machine does not resolve, pinned to itself for the proxy to
+ * resolve: where it is, nothing here can tell, so as a target it is taken
+ * for a private network's, as the network behind a proxy may be, and a
+ * name under localhost for this machine's.
+ */
+function proxyName(host: string): Pinned {
+  const name = plainName(host);
+  const place = name === "localhost" || name.endsWith(".localhost") ? "loopback" : "private";
+  return { address: name, place, rank: RANK[place] };
+}
+
+/** Whether `target` was pinned to its name, for the proxy to resolve, not to an address. */
+function byName(target: Pinned): boolean {
+  return isIP(target.address) === 0;
 }
 
 export class Network {
@@ -336,6 +343,18 @@ export class Network {
       return { address: target.address, policyIgnored: true };
     }
 
+    // As for a request (fetchFor): a socket policy fetched by a name the proxy resolves grants
+    // only the SWF's own host, which a policy and the socket would reach by the same name.
+    if (
+      byName(target) &&
+      (origin.requester.host === null || target.address !== plainName(origin.requester.host))
+    ) {
+      throw new Refused(
+        `${host} is the proxy's to resolve, and no socket policy grants a SWF from elsewhere ` +
+          `a host it cannot place; --ignore-policy-files=${target.address} does`,
+      );
+    }
+
     const policy = (at: number, timeout: number) =>
       abortable(
         cached(session.socketPolicies, `${target.address}|${at}`, () =>
@@ -500,16 +519,13 @@ export class Network {
 
   /**
    * `host`'s address, its resolver's first, and how private; refused where none is reached.
-   * Through a proxy, a name this machine does not resolve, or any name where the proxy
-   * resolves them all (socks5h), is pinned to itself instead, for the proxy to resolve.
+   * Through a proxy, a name this machine does not resolve is pinned to itself instead.
    */
   private async pin(host: string, signal?: AbortSignal): Promise<Pinned> {
     const name = bare(host);
     let address: string;
     if (isIP(name)) {
       address = name;
-    } else if (this.proxy?.resolvesNames) {
-      return proxyName(name);
     } else {
       let addresses: string[] = [];
       try {
@@ -555,12 +571,16 @@ export class Network {
     }
 
     let url = request.target;
+    const opened = plainName(url.hostname);
     let first: number | null = null;
     for (let hop = 0; hop <= this.limits.redirects; hop++) {
       const target = await this.pin(url.hostname, signal);
       checkPort(url);
-      first ??= target.rank;
-      if (target.rank > first) {
+      // A name the proxy resolves was placed by nothing: the host the user opened is reached as
+      // asked, and stands for the internet; any other the proxy resolves is more private.
+      const rank = byName(target) && plainName(url.hostname) === opened ? RANK.public : target.rank;
+      first ??= rank;
+      if (rank > first) {
         throw new Refused(`a redirect to ${url.href}, somewhere more private`);
       }
 
@@ -581,7 +601,8 @@ export class Network {
         session.origin = {
           url,
           requester: { host: bare(url.hostname).toLowerCase(), scheme: url.protocol.slice(0, -1) },
-          rank: target.rank,
+          // A SWF from a name the proxy resolves stands for the internet: its place was not judged.
+          rank: byName(target) ? RANK.public : target.rank,
         };
       }
 
@@ -628,19 +649,33 @@ export class Network {
       checkPort(url);
       const target = await this.pin(url.hostname, signal);
       const same = origin === url.origin;
-      const morePrivate = target.rank > rank;
+      // A name the proxy resolves is the SWF's own host's place where it is that host.
+      const ownName =
+        byName(target) &&
+        requester.host !== null &&
+        plainName(url.hostname) === plainName(requester.host);
+      const morePrivate = target.rank > rank && !ownName;
       const custom = headers.map(([n]) => n).filter((n) => n.toLowerCase() !== "content-type");
       const needsAccess = !application && (morePrivate || (!same && request.purpose === "data"));
       const needsHeaders = !application && !same && custom.length > 0;
       const needsPolicy = needsAccess || needsHeaders;
       if (needsPolicy && policyIgnored(this.ignorePolicy, url.hostname, target.place)) {
         ignored = true;
+      } else if (needsPolicy && morePrivate && byName(target)) {
+        // The proxy resolves the policy file and the request apart: a name that answers one
+        // way for the first and another for the second would reach what the policy never
+        // spoke for. Only the user's naming it reaches it.
+        throw new Refused(
+          `${url.host} is the proxy's to resolve, and no policy file grants a SWF from ` +
+            "elsewhere a host it cannot place; " +
+            `--ignore-policy-files=${plainName(url.hostname)} does`,
+        );
       } else if (needsPolicy) {
         const policies = await abortable(this.policiesFor(session, url, target.address), signal);
         if (needsAccess && !allowsAccess(policies, requester, url)) {
           throw new Refused(
             morePrivate
-              ? `${url.host} is ${placed(target.address)}, more private than the SWF, ` +
+              ? `${url.host} is at ${target.address}, more private than the SWF, ` +
                   `and no policy file there grants ${describe(requester)}` +
                   // The switch alone never reaches it: said, so that the user knows to name it.
                   (this.ignorePolicy ? " (--ignore-policy-files reaches it only by name)" : "")

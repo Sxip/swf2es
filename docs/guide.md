@@ -977,7 +977,7 @@ without extra options.
 | `--theme=dark` | The app's look for this run: `system`, `light` or `dark`, over View › Theme's, which stays as it was unless one is chosen from that menu during the run. |
 | `--bitmap-resolution=display` | Keeps vector art the SWF draws into a bitmap at the screen's resolution for this run, over View › Sharp Bitmaps', as `configure({ bitmapResolution })` does; `stage`, Flash's, turns it off. |
 | `--software-gl` | Draws with SwiftShader, on the CPU: where Chromium takes no GPU (a server, Xvfb), or one that gives WebGL but not WebGL 2. Only for SWFs you trust. |
-| `--proxy=socks5://host:1080` | Sends the SWF's requests, sockets and WebSockets through a SOCKS5 proxy, for this run (`socks5h://`: the proxy resolves every name). |
+| `--proxy=socks5://host:1080` | Sends the SWF's requests, sockets and WebSockets through a SOCKS5 proxy, for this run (`socks5h://` is the same). |
 | `--proxy=http://user:pass@host:3128` | The same through an HTTP proxy, by a `CONNECT` tunnel for each connection; either kind takes a username and password. |
 | `-- arguments...` | After an AIR application's descriptor: the application's own arguments. |
 
@@ -1077,16 +1077,17 @@ proxy it uses (its credentials, which come from the command line alone,
 never). Every connection the main process makes for the SWF goes through
 it: http and https loads, policy files, sockets and an AIR application's
 WebSockets. TLS is the app's own, over the tunnel, so certificates are
-checked as without a proxy. The app still resolves a host itself where it
-can, to tell whether it is on this machine or your network, which a SWF
-from the internet may not reach without a policy file there, and then
-asks the proxy for the address it judged. A host this machine cannot
-resolve, such as a `.onion` or a host on the network behind the proxy, is
-sent to the proxy by name, for it to resolve; the app cannot tell where
-it is, so it treats it as a private network's, which a SWF from the
-internet reaches only by its policy file or by `--ignore-policy-files`
-naming it. With `socks5h://` every name goes to the proxy so, and this
-machine's DNS is never asked. A proxy that fails or refuses is a
+checked as without a proxy. The app still resolves a host itself, to tell
+whether it is on this machine or your network, which a SWF from the
+internet may not reach without a policy file there, and then asks the
+proxy for the address it judged. A host this machine cannot resolve, such
+as a `.onion` or a host on the network behind the proxy, is sent to the
+proxy by name instead. A SWF from such a host counts as one from the
+internet, and reads its own host as usual. Any other SWF reaches such a
+host only if you name it, `--ignore-policy-files=host.onion`: a policy
+file there does not count, because the proxy looks the name up again for
+each connection and could answer differently for the policy file and the
+request. A proxy that fails or refuses is a
 failed load or socket to the SWF, and a line on stderr saying why. An HTTP
 proxy that allows `CONNECT` only to port 443, as Squid does by default,
 refuses plain http and sockets on other ports.

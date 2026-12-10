@@ -3,11 +3,8 @@
 // files and an AIR application's WebSockets: a SOCKS5 proxy (RFC 1928,
 // with RFC 1929's username and password where the URL gives them), or an
 // HTTP proxy, asked for a CONNECT tunnel for each connection, plain http
-// too, with Basic credentials where given. A name goes to either as a name
-// (SOCKS5's domain address, CONNECT's host), for the proxy to resolve.
-// socks5h:// is a SOCKS5 proxy that resolves every name: this machine's
-// DNS is never asked. The URL's credentials are the command line's alone:
-// never kept, and never said.
+// too, with Basic credentials where given. The URL's credentials are the
+// command line's alone: never kept, and never said.
 //
 // Without Electron, so that node tests it (tests/desktop/proxy.test.ts).
 import { connect, isIP, isIPv4, type OnReadOpts, type Socket } from "node:net";
@@ -15,11 +12,6 @@ import { domainToASCII } from "node:url";
 
 export interface ProxyConfig {
   kind: "socks5" | "http";
-  /**
-   * Whether every name goes to the proxy unresolved, this machine's DNS never
-   * asked (socks5h://); otherwise this machine resolves a name where it can.
-   */
-  resolvesNames: boolean;
   /** Its host, an IPv6 address without its brackets. */
   host: string;
   port: number;
@@ -48,11 +40,11 @@ const TIMEOUT = 30_000;
 /** The longest answer an HTTP proxy gives a CONNECT, its headers included. */
 const MAX_HEADERS = 16 * 1024;
 
-const SCHEMES: Record<string, { kind: ProxyConfig["kind"]; resolvesNames: boolean }> = {
-  "socks5:": { kind: "socks5", resolvesNames: false },
-  // As curl has it: the proxy resolves every name, which this machine never looks up.
-  "socks5h:": { kind: "socks5", resolvesNames: true },
-  "http:": { kind: "http", resolvesNames: false },
+const SCHEMES: Record<string, ProxyConfig["kind"]> = {
+  "socks5:": "socks5",
+  // The same: the target's name always goes to the proxy, which resolves it.
+  "socks5h:": "socks5",
+  "http:": "http",
 };
 const DEFAULT_PORTS: Record<ProxyConfig["kind"], number> = { socks5: 1080, http: 80 };
 
@@ -71,12 +63,11 @@ export function parseProxy(text: string): ProxyConfig {
     throw new Error(`${shown} is not a URL`);
   }
 
-  const scheme = SCHEMES[url.protocol];
-  if (!scheme) {
+  const kind = SCHEMES[url.protocol];
+  if (!kind) {
     throw new Error(`${url.protocol}// is no proxy this app speaks: socks5:// or http://`);
   }
 
-  const { kind, resolvesNames } = scheme;
   // A URL standard's non-special scheme keeps its host as written.
   const host = url.hostname.replace(/^\[(.*)\]$/, "$1").toLowerCase();
   if (host === "") {
@@ -112,7 +103,6 @@ export function parseProxy(text: string): ProxyConfig {
 
   return {
     kind,
-    resolvesNames,
     host,
     port: url.port === "" ? DEFAULT_PORTS[kind] : Number(url.port),
     username,
@@ -123,7 +113,7 @@ export function parseProxy(text: string): ProxyConfig {
 /** The proxy as a message names it: its kind, host and port, never its credentials. */
 export function describeProxy(proxy: ProxyConfig): string {
   const host = isIP(proxy.host) === 6 ? `[${proxy.host}]` : proxy.host;
-  return `${proxy.kind}${proxy.resolvesNames ? "h" : ""}://${host}:${proxy.port}`;
+  return `${proxy.kind}://${host}:${proxy.port}`;
 }
 
 /**
@@ -160,7 +150,6 @@ export function sameProxy(a: ProxyConfig | null, b: ProxyConfig | null): boolean
     (a !== null &&
       b !== null &&
       a.kind === b.kind &&
-      a.resolvesNames === b.resolvesNames &&
       a.host === b.host &&
       a.port === b.port &&
       a.username === b.username &&

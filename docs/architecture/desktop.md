@@ -442,10 +442,9 @@ for the run, whatever the setting says, and the menu's items with it.
 
 `--proxy=<url>` (`src/main/proxy.ts`, read with the other switches in
 `src/main/switches.ts`) puts a proxy under every
-connection the main process makes for a SWF: `socks5://` (RFC 1928) or
-`socks5h://`, the same proxy resolving every name, with RFC 1929's
-username and password where the URL gives them, or `http://`, a
-`CONNECT` tunnel for each connection, plain
+connection the main process makes for a SWF: `socks5://` (RFC 1928, its
+alias `socks5h://`), with RFC 1929's username and password where the URL
+gives them, or `http://`, a `CONNECT` tunnel for each connection, plain
 http too, rather than absolute-URI requests, so that one path serves
 http, https, sockets and WebSockets alike, with `Proxy-Authorization:
 Basic` where the URL gives credentials. The URL is the command line's
@@ -464,24 +463,38 @@ hosts; a tunnel kept alive serves only requests to its own target, by the
 key above, and one still being made is given up as the page goes. The
 socket policies (port 843, and the others) go through tunnels of their
 own, never kept. The address rules above still resolve the host on this machine
-where it can and place that address, and the proxy is then asked for
-that address, never the name: a proxy's DNS that answers otherwise, or
-rebinding between the two, reaches nothing the judgement did not, and
-the policy file that granted an address came through the same proxy
-from that very address. A name this machine does not resolve (a
-`.onion`, a host of the network behind the proxy, a name in the proxy's
-own hosts file) is pinned to itself instead (`proxyName` in
-`network.ts`): the proxy is asked for the name, SOCKS5's domain address
-or `CONNECT`'s host, and resolves it. Where it is this machine cannot
-tell, so it is placed as a private network's, which the network behind
-a proxy may be: a SWF from the internet reaches it only by its policy
-file, fetched by the same name through the same proxy, or by
-`--ignore-policy-files` naming it, never by the switch alone. With
-`socks5h://` every name is pinned so, this machine's DNS never asked,
-and only an address the SWF names is placed by the rules. Where no rule
-judges an address, a local SWF's sockets and an AIR application's
-sockets and WebSockets, the proxy is asked for the name, and resolves
-it itself. A socket
+and place that address, and the proxy is then asked for that address,
+never the name: a proxy's DNS that answers otherwise, or rebinding
+between the two, reaches nothing the judgement did not, and the policy
+file that granted an address came through the same proxy from that very
+address. So DNS stays local wherever a rule judges and this machine
+answers.
+
+A name this machine does not resolve (a `.onion`, a host of the network
+behind the proxy) is pinned to itself instead (`proxyName` in
+`network.ts`, lower case, without its root's dot): the proxy is asked for
+the name, SOCKS5's domain address or `CONNECT`'s host, and resolves it
+for each connection apart. Nothing here placed it, so:
+
+- As a SWF's origin it stands for the internet (rank public), its
+  redirects within the host the user opened followed, one to another
+  such name refused as more private. So it reaches this machine, a
+  private network or another name the proxy resolves only as a SWF from
+  the internet would.
+- As a target it is a private network's, a name under `localhost` this
+  machine's. It is reached unasked by an AIR application, and by a SWF
+  from that very host, by name, as its own origin (another port's data,
+  as for any host, needs its policy file). Any other SWF, a local one
+  included, reaches it only where `--ignore-policy-files` names it; the
+  switch alone, which covers public addresses, does not. No policy file
+  grants it, URL or socket: the proxy resolves the policy file and the
+  request apart, so a name that answers the internet for the one and an
+  inside host for the other would reach what no policy spoke for.
+
+A name this machine resolves goes by its address as before. Where no
+rule judges an address, a local
+SWF's sockets and an AIR application's sockets and WebSockets, the
+proxy is asked for the name, and resolves it itself. A socket
 (`connections.ts`) is opened once the tunnel is, its peer reported as
 the target; one closed before is closed. A WebSocket's connection is
 the tunnel, made by the `createConnection` ws is given, with TLS over it

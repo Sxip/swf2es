@@ -9,9 +9,8 @@
 // --ignore-certificate-errors[=host,...] leaves HTTPS and WSS certificates unchecked.
 // --ignore-policy-files[=host,...] takes every public host's, or those hosts', cross-domain
 //   policy files to grant the SWF; this machine and private networks only when named.
-// --proxy=socks5://[user:pass@]host:port (or socks5h://, http://...) sends the SWF's network
-//   through a proxy; a name this machine cannot resolve goes to it unresolved, every name
-//   with socks5h.
+// --proxy=socks5://[user:pass@]host:port (or http://...) sends the SWF's network through a proxy;
+//   a name this machine cannot resolve goes to it unresolved.
 // --no-http-cache neither reads nor keeps the HTTP cache.
 // --software-gl draws with SwiftShader, on the CPU: where Chromium takes no GPU, or even where it does.
 // --api-version=root|latest|<SWF version> plays the SWFs at that API version (api-version.ts).
