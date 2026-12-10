@@ -18,7 +18,7 @@ import { basename, dirname, join, sep } from "node:path";
 import type { Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { type AddressClass, addressClass, badPort, RANK } from "./addresses.js";
-import { DECODED, Decompressor } from "./decompress.js";
+import { DECODED, Decompressor, MAX_RESPONSE } from "./decompress.js";
 import {
   allowsAccess,
   allowsHeaders,
@@ -60,6 +60,12 @@ export interface NodeNetworkOptions {
   masterSocketTimeout?: number;
   /** Told why each request or socket it refuses was refused, until it is closed. */
   onRefused?: (message: string) => void;
+  /**
+   * The most bytes of a response held, the SWF's and what it loads,
+   * counted after decompressing: 128 MB by default, as the desktop app's.
+   * A larger one fails, as a load that failed (an IOErrorEvent).
+   */
+  maxResponseBytes?: number;
   /** A host's addresses: node's resolver by default. */
   resolve?: (host: string) => Promise<string[]>;
   /** Where an address is: addresses.ts's by default; null for one never reached. */
@@ -83,7 +89,7 @@ export interface NodeExchange {
   signal?: AbortSignal;
   /** Whether a response of this status has its body read. */
   read: (status: number) => boolean;
-  /** The most bytes of a body read: past it the exchange fails. */
+  /** The most bytes of a body read, counted after decompressing; past it, the exchange fails. */
   max?: number;
   /**
    * Told of the head of a response whose body is read, with the length its headers tell (0 for a
@@ -206,6 +212,8 @@ export class NodeNetwork {
   private readonly socketPolicies = new Map<string, Promise<SocketPolicy | null>>();
   private readonly named: NamedPolicyFile[] = [];
   private readonly lifetime = new AbortController();
+  /** The most bytes of a response held (maxResponseBytes). */
+  readonly maxResponseBytes: number;
   /**
    * Kept-alive connections, an agent for each address and scheme, so that a
    * request never goes over a connection made to another address of its name.
@@ -228,6 +236,7 @@ export class NodeNetwork {
       (async (host) =>
         (await lookup(host, { all: true, verbatim: true })).map(({ address }) => address));
     this.classify = options.classify ?? addressClass;
+    this.maxResponseBytes = options.maxResponseBytes ?? MAX_RESPONSE;
   }
 
   /** Whether close() was called. */
@@ -285,6 +294,7 @@ export class NodeNetwork {
         headers: [],
         body: null,
         read: (status) => status >= 200 && status < 300,
+        max: this.maxResponseBytes,
       });
       const next = redirectOf(url, response);
       if (next) {
@@ -682,7 +692,7 @@ export class NodeNetwork {
 
           length += chunk.length;
           if (init.max !== undefined && length > init.max) {
-            fail(new Error("too long a response"));
+            fail(new Error(`its response is larger than ${init.max} bytes`));
             return;
           }
 

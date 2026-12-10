@@ -488,6 +488,34 @@ test("a body a server compressed comes decoded, as a browser takes it", async ()
   await assert.rejects(stalled);
 });
 
+test("a response past maxResponseBytes, counted decoded, fails the load", async () => {
+  // 8 MB of zeros in a few kilobytes of gzip.
+  const bomb = gzipSync(Buffer.alloc(8 * 1024 * 1024));
+  const port = await listen(
+    createHttpServer((request, response) => {
+      response.writeHead(200, request.url === "/bomb" ? { "Content-Encoding": "gzip" } : {});
+      response.end(request.url === "/bomb" ? bomb : "small");
+    }),
+  );
+  const network = new NodeNetwork({
+    swf: `http://127.0.0.1:${port}/main.swf`,
+    classify: () => "public",
+    maxResponseBytes: 1024 * 1024,
+  });
+  assert.equal(network.maxResponseBytes, 1024 * 1024);
+  assert.equal(new NodeNetwork().maxResponseBytes, 128 * 1024 * 1024);
+  const fetch = nodeFetchHost(network);
+
+  await assert.rejects(
+    fetch(request(`http://127.0.0.1:${port}/bomb`), signal()),
+    /its response is larger than 1048576 bytes/,
+  );
+  assert.equal(
+    text((await fetch(request(`http://127.0.0.1:${port}/small`), signal())).bytes),
+    "small",
+  );
+});
+
 test("a URL policy file is read up to 1 MB as it comes, and refused past it", async () => {
   const total = 32 * 1024 * 1024;
   let sent = 0;

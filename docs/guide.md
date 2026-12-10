@@ -881,10 +881,17 @@ places for addresses as the desktop app's:
   "localTrusted" })` connects anywhere unasked, as it did before it
   asked.
 
+A response, the SWF's own and each it loads, is held up to
+`maxResponseBytes`, counted after decompressing (128 MB by default, as
+the desktop app's), so a small compressed bomb stops there, and a local
+file read is a regular file of that size at most; a larger one fails as
+a load that failed, with an IOErrorEvent.
+
 That is all it enforces. It does not stand in for a sandbox around the
-process: a SWF reaches whatever an address's policy file grants, takes
-as much memory and time as it likes, and `localTrusted`, `ignorePolicyFiles`
-or a `fetch` or `socket` of your own turn the checks above off as far as
+process: a SWF reaches whatever an address's policy file grants, makes
+as many loads as it likes and holds what its scripts build, takes as
+much time as it likes, and `localTrusted`, `ignorePolicyFiles` or a
+`fetch` or `socket` of your own turn the checks above off as far as
 they say. A host's resolver is trusted, and its first address is the
 one used. An untrusted SWF belongs in a process or container whose own
 network and file system are what it may reach.

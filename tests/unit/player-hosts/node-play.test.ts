@@ -370,6 +370,14 @@ test("a local SWF reads no file but itself with the network, and its directory's
     sandboxType: "localWithFile",
   });
   assert.deepEqual(withFiles.lines, ["loaded beside"]);
+
+  // A file past maxResponseBytes fails as a load that failed.
+  const tooBig = await play(loadSwf, {
+    parameters: { data: "beside.txt" },
+    sandboxType: "localWithFile",
+    maxResponseBytes: 4,
+  });
+  assert.deepEqual(tooBig.lines, ["failed ioError"]);
 });
 
 test("frames step by hand, and System.exit ends the player with its code", async () => {

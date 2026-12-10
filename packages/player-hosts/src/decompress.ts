@@ -6,6 +6,12 @@
 import type { Transform } from "node:stream";
 import { createBrotliDecompress, createInflate, createInflateRaw } from "node:zlib";
 
+/**
+ * The most bytes of one response held, counted after decompressing, so
+ * that a small compressed bomb stops here: the desktop app's and node's.
+ */
+export const MAX_RESPONSE = 128 * 1024 * 1024;
+
 /** What a server may send compressed, unasked, that is decompressed; any other goes as it came. */
 export const DECODED = new Set(["gzip", "x-gzip", "br", "deflate"]);
 

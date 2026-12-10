@@ -5,7 +5,7 @@
 // (node-network.ts), its trace() goes to stdout, and fscommand("quit") or
 // System.exit ends it.
 import { EventEmitter } from "node:events";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { inflateSync } from "node:zlib";
@@ -190,10 +190,17 @@ function memoryStorage(): SharedObjectStorage {
 }
 
 /**
- * A local file as the player takes one, from the real path it was judged at: its bytes, status 0.
+ * A local file as the player takes one, from the real path it was judged
+ * at: its bytes, status 0. Only a regular file of `max` bytes at most, so
+ * that no device or endless file is read whole.
  */
-async function readLocal(path: string, signal: AbortSignal): Promise<FetchResult> {
+async function readLocal(path: string, max: number, signal: AbortSignal): Promise<FetchResult> {
   try {
+    const info = await stat(path);
+    if (!info.isFile() || info.size > max) {
+      return { bytes: null, status: 0, headers: [], local: true };
+    }
+
     return { bytes: await readFile(path, { signal }), status: 0, headers: [], local: true };
   } catch (error) {
     if (signal.aborted) {
@@ -233,7 +240,7 @@ export function nodeFetchHost(network: NodeNetwork): FetchHost {
       }
 
       if (url.protocol === "file:") {
-        return readLocal(grant.address, signal);
+        return readLocal(grant.address, network.maxResponseBytes, signal);
       }
 
       // Where a redirect took it: the SWF is judged and named by that.
@@ -248,6 +255,7 @@ export function nodeFetchHost(network: NodeNetwork): FetchHost {
         body: method === "GET" || method === "HEAD" ? null : body,
         signal,
         read,
+        max: network.maxResponseBytes,
         ...(progress && {
           head: (status, head, total) => progress.open({ status, headers: head, ...moved }, total),
           data: (chunk) => progress.data(chunk),
