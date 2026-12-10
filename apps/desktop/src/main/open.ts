@@ -41,10 +41,14 @@ const MAX_URL = 8192;
 export let air: AirCommand | null = null;
 /** The EncryptedLocalStore of the AIR application playing, if one is. */
 export let encryptedItems: EncryptedItems | null = null;
-/** Bridge revokers registered by main.ts, called whenever the playing movie switches or closes. */
+/**
+ * Reset hooks for bridges whose state would otherwise outlive a movie switch or
+ * close: the window reuses the same page without navigating, so onPageEnd never
+ * runs between movies.
+ */
 const bridgeResets: (() => void)[] = [];
 
-/** Register a bridge reset hook to revoke capabilities and connections on movie switch or close. */
+/** Register a bridge reset hook to run when a movie switches or closes on the reused page. */
 export function onMovieReset(reset: () => void): void {
   bridgeResets.push(reset);
 }

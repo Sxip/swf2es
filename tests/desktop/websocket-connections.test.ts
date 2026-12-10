@@ -955,7 +955,7 @@ test("an expired self-signed certificate is refused without a question", async (
   await old.close();
 });
 
-test("bridgeWebSockets reset closes active connections and drops queued events", async () => {
+test("bridgeWebSockets reset drops queued messages and sends close to the page", async () => {
   let peers = 0;
   let closedPeers = 0;
   let onPeer: ((peer: Peer) => void) | null = null;
@@ -963,7 +963,7 @@ test("bridgeWebSockets reset closes active connections and drops queued events",
   const server = await listening({
     open: (peer) => {
       peers++;
-      peer.request.socket.once("close", () => {
+      peer.request.socket.once("end", () => {
         closedPeers++;
         onClosed?.();
       });
@@ -972,19 +972,42 @@ test("bridgeWebSockets reset closes active connections and drops queued events",
   });
 
   const ipc = new EventEmitter();
-  const batches: unknown[] = [];
+  const sent: [number, WebSocketEvent][] = [];
+  let onBatch: (() => void) | null = null;
   const sender = Object.assign(new EventEmitter(), {
     isDestroyed: () => false,
     isCrashed: () => false,
-    send: (_channel: string, batch: unknown) => {
-      batches.push(batch);
+    send: (_channel: string, batch: [number, WebSocketEvent][]) => {
+      sent.push(...batch);
+      onBatch?.();
     },
   });
+  const waitFor = (predicate: () => boolean) =>
+    predicate()
+      ? Promise.resolve()
+      : new Promise<void>((resolve) => {
+          const check = () => {
+            if (predicate()) {
+              onBatch = null;
+              resolve();
+            }
+          };
+          onBatch = check;
+        });
+
+  let onStaleQueued: (() => void) | null = null;
   const reset = bridgeWebSockets(
     () => true,
     () => true,
     { resolve: async () => ["127.0.0.1"] },
     ipc as unknown as Parameters<typeof bridgeWebSockets>[3],
+    (line) => {
+      if (line.includes("stale")) {
+        // log runs synchronously right before relay.push; microtask runs after push, before flush.
+        queueMicrotask(() => onStaleQueued?.());
+      }
+    },
+    true,
   );
   opened.push(reset);
   const event = { sender };
@@ -994,25 +1017,41 @@ test("bridgeWebSockets reset closes active connections and drops queued events",
   });
   ipc.emit("websocket:connect", event, 1, `ws://127.0.0.1:${server.port}/`, []);
   const peer = await firstPeer;
+  await waitFor(() => sent.some(([id, e]) => id === 1 && e.type === "open"));
   assert.equal(peers, 1);
 
-  // Queue a message and reset right away so the relay drops any pending batch too.
-  peer.send("stale");
+  // Wait until the message actually lands in the relay queue, then reset before it flushes.
   const firstClosed = new Promise<void>((resolve) => {
     onClosed = resolve;
   });
-  reset();
+  const queued = new Promise<void>((resolve) => {
+    onStaleQueued = () => {
+      onStaleQueued = null;
+      assert.equal(
+        sent.some(([, e]) => e.type === "message"),
+        false,
+      );
+      reset();
+      resolve();
+    };
+  });
+  peer.send("stale");
+  await queued;
   await firstClosed;
+  await waitFor(() => sent.some(([id, e]) => id === 1 && e.type === "close" && e.code === 1006));
   assert.equal(closedPeers, 1);
+  assert.equal(
+    sent.some(([, e]) => e.type === "message"),
+    false,
+  );
 
-  const afterReset = batches.length;
-  await new Promise<void>((resolve) => setTimeout(resolve, 25));
-  assert.equal(batches.length, afterReset);
-
+  // Reconnect with a later id, as the reused page keeps counting across switches.
   const secondPeer = new Promise<Peer>((resolve) => {
     onPeer = resolve;
   });
-  ipc.emit("websocket:connect", event, 1, `ws://127.0.0.1:${server.port}/`, []);
+  ipc.emit("websocket:connect", event, 2, `ws://127.0.0.1:${server.port}/`, []);
   await secondPeer;
   assert.equal(peers, 2);
+  reset();
+  await waitFor(() => sent.some(([id, e]) => id === 2 && e.type === "close" && e.code === 1006));
 });

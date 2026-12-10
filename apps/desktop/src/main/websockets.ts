@@ -135,8 +135,11 @@ export function bridgeWebSockets(
 
   return () => {
     for (const { connections, relay } of pages.values()) {
-      connections.closeAll();
+      const closed = connections.closeAll();
       relay.drop();
+      for (const id of closed) {
+        relay.push(id, { type: "close", code: 1006 });
+      }
     }
   };
 }

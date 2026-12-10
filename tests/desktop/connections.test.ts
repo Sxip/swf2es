@@ -569,7 +569,7 @@ test("TLS IPC options reject malformed certificates and bounded-input violations
   }
 });
 
-test("bridgeSockets reset closes active sockets and cancels pending permits", async (t) => {
+test("bridgeSockets reset closes sockets, notifies the page, and cancels permits", async (t) => {
   let peers = 0;
   let closedPeers = 0;
   let onClosed: (() => void) | null = null;
@@ -585,14 +585,29 @@ test("bridgeSockets reset closes active sockets and cancels pending permits", as
   t.after(() => new Promise<void>((done) => server.close(() => done())));
 
   const ipc = new EventEmitter();
-  const sent: unknown[] = [];
+  const sent: [number, SocketEvent][] = [];
+  let onBatch: (() => void) | null = null;
   const sender = Object.assign(new EventEmitter(), {
     isDestroyed: () => false,
     isCrashed: () => false,
-    send: (_channel: string, batch: unknown) => {
-      sent.push(batch);
+    send: (_channel: string, batch: [number, SocketEvent][]) => {
+      sent.push(...batch);
+      onBatch?.();
     },
   });
+  const waitFor = (predicate: () => boolean) =>
+    predicate()
+      ? Promise.resolve()
+      : new Promise<void>((resolve) => {
+          const check = () => {
+            if (predicate()) {
+              onBatch = null;
+              resolve();
+            }
+          };
+          onBatch = check;
+        });
+
   let finishPending!: (value: { address?: string } | null) => void;
   let permitCalls = 0;
   const reset = bridgeSockets(
@@ -616,6 +631,7 @@ test("bridgeSockets reset closes active sockets and cancels pending permits", as
   });
   ipc.emit("socket:connect", event, 1, "127.0.0.1", port, true, undefined);
   await firstConnected;
+  await waitFor(() => sent.some(([id, e]) => id === 1 && e.type === "open"));
   assert.equal(peers, 1);
 
   ipc.emit("socket:connect", event, 2, "127.0.0.1", port, true, undefined);
@@ -625,19 +641,35 @@ test("bridgeSockets reset closes active sockets and cancels pending permits", as
     onClosed = resolve;
   });
   reset();
+  // Mirror the page's player.destroy() sending socket:close after show() ran reset().
+  ipc.emit("socket:close", event, 1);
+  ipc.emit("socket:close", event, 2);
   await firstClosed;
+  await waitFor(
+    () =>
+      sent.some(([id, e]) => id === 1 && e.type === "close") &&
+      sent.some(([id, e]) => id === 2 && e.type === "close"),
+  );
   assert.equal(closedPeers, 1);
+  assert.deepEqual(
+    sent
+      .filter(([, e]) => e.type === "close")
+      .map(([id]) => id)
+      .sort((a, b) => a - b),
+    [1, 2],
+  );
 
   finishPending({ address: "127.0.0.1" });
   await new Promise<void>((resolve) => setTimeout(resolve, 25));
   assert.equal(peers, 1);
 
+  // Reconnect with a later id, as the reused page keeps counting across switches.
   const reopened = new Promise<void>((resolve) => {
     onPeer = resolve;
   });
-  ipc.emit("socket:connect", event, 1, "127.0.0.1", port, true, undefined);
+  ipc.emit("socket:connect", event, 3, "127.0.0.1", port, true, undefined);
   await reopened;
   assert.equal(peers, 2);
   reset();
-  assert.ok(sent.length >= 0);
+  await waitFor(() => sent.some(([id, e]) => id === 3 && e.type === "close"));
 });
