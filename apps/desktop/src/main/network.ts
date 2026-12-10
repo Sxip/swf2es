@@ -125,6 +125,45 @@ function outgoingHeaders(
   return outgoing;
 }
 
+/** A host name as two are compared: lower case, without its brackets or its root's dot. */
+function plainName(host: string): string {
+  return bare(host).toLowerCase().replace(/\.$/, "");
+}
+
+/**
+ * A name this machine does not resolve, pinned to itself for the proxy to
+ * resolve: where it is, nothing here can tell, so as a target it is taken
+ * for a private network's, as the network behind a proxy may be, and a
+ * name under localhost for this machine's.
+ */
+function proxyName(host: string): Pinned {
+  const name = plainName(host);
+  const place = name === "localhost" || name.endsWith(".localhost") ? "loopback" : "private";
+  return { address: name, place, rank: RANK[place] };
+}
+
+/** Whether `target` was pinned to its name, for the proxy to resolve, not to an address. */
+function byName(target: Pinned): boolean {
+  return isIP(target.address) === 0;
+}
+
+/**
+ * Whether a name the proxy resolves names one machine however often it is resolved: an onion
+ * service's is its key, and an I2P destination's its own, which no one rebinds. Any other the
+ * proxy may answer differently for each connection, a policy file's and the request's.
+ */
+function unrebindable(name: string): boolean {
+  return /\.(onion|i2p)$/.test(name);
+}
+
+/** Why a SWF does not reach `name`, which the proxy resolves anew for each connection. */
+function proxyNameRefusal(shown: string, name: string): string {
+  return (
+    `${shown} is the proxy's to resolve, anew for each connection, so no policy file vouches ` +
+    `for it; only --ignore-policy-files=${name} reaches it`
+  );
+}
+
 export class Network {
   private readonly limits: Limits;
   private readonly resolveHost: (host: string) => Promise<string[]>;
@@ -321,6 +360,17 @@ export class Network {
       return { address: target.address, policyIgnored: true };
     }
 
+    // As for a request (fetchFor): a socket policy fetched by a name the proxy resolves grants
+    // only the SWF's own host, and only where the name cannot be rebound between them.
+    if (
+      byName(target) &&
+      (!unrebindable(target.address) ||
+        origin.requester.host === null ||
+        target.address !== plainName(origin.requester.host))
+    ) {
+      throw new Refused(proxyNameRefusal(host, target.address));
+    }
+
     const policy = (at: number, timeout: number) =>
       abortable(
         cached(session.socketPolicies, `${target.address}|${at}`, () =>
@@ -483,23 +533,33 @@ export class Network {
     this.waiting.shift()?.();
   }
 
-  /** `host`'s address, its resolver's first, and how private; refused where none is reached. */
+  /**
+   * `host`'s address, its resolver's first, and how private; refused where none is reached.
+   * Through a proxy, a name this machine does not resolve is pinned to itself instead.
+   */
   private async pin(host: string, signal?: AbortSignal): Promise<Pinned> {
     const name = bare(host);
     let address: string;
     if (isIP(name)) {
       address = name;
     } else {
-      let addresses: string[];
+      let addresses: string[] = [];
       try {
         addresses = await (signal
           ? abortable(this.resolveHost(name), signal)
           : this.resolveHost(name));
       } catch {
-        throw new Refused(signal?.aborted ? "aborted" : `${name} has no address`);
+        if (signal?.aborted) {
+          throw new Refused("aborted");
+        }
       }
 
       if (addresses.length === 0) {
+        // A .onion, or a host of the network behind the proxy: the proxy's to find.
+        if (this.proxy) {
+          return proxyName(name);
+        }
+
         throw new Refused(`${name} has no address`);
       }
 
@@ -527,12 +587,16 @@ export class Network {
     }
 
     let url = request.target;
+    const opened = plainName(url.hostname);
     let first: number | null = null;
     for (let hop = 0; hop <= this.limits.redirects; hop++) {
       const target = await this.pin(url.hostname, signal);
       checkPort(url);
-      first ??= target.rank;
-      if (target.rank > first) {
+      // A name the proxy resolves was placed by nothing: the host the user opened is reached as
+      // asked, and stands for the internet; any other the proxy resolves is more private.
+      const rank = byName(target) && plainName(url.hostname) === opened ? RANK.public : target.rank;
+      first ??= rank;
+      if (rank > first) {
         throw new Refused(`a redirect to ${url.href}, somewhere more private`);
       }
 
@@ -553,7 +617,8 @@ export class Network {
         session.origin = {
           url,
           requester: { host: bare(url.hostname).toLowerCase(), scheme: url.protocol.slice(0, -1) },
-          rank: target.rank,
+          // A SWF from a name the proxy resolves stands for the internet: its place was not judged.
+          rank: byName(target) ? RANK.public : target.rank,
         };
       }
 
@@ -600,13 +665,25 @@ export class Network {
       checkPort(url);
       const target = await this.pin(url.hostname, signal);
       const same = origin === url.origin;
-      const morePrivate = target.rank > rank;
+      // A name the proxy resolves is the SWF's own host's place where it is that host, and
+      // the name cannot be bound elsewhere between one connection and the next.
+      const ownName =
+        byName(target) &&
+        unrebindable(target.address) &&
+        requester.host !== null &&
+        target.address === plainName(requester.host);
+      const morePrivate = target.rank > rank && !ownName;
       const custom = headers.map(([n]) => n).filter((n) => n.toLowerCase() !== "content-type");
       const needsAccess = !application && (morePrivate || (!same && request.purpose === "data"));
       const needsHeaders = !application && !same && custom.length > 0;
       const needsPolicy = needsAccess || needsHeaders;
       if (needsPolicy && policyIgnored(this.ignorePolicy, url.hostname, target.place)) {
         ignored = true;
+      } else if (needsPolicy && morePrivate && byName(target)) {
+        // The proxy resolves the policy file and the request apart, and the SWF's own host's
+        // keep-alive and the next connection apart: a name that answers one way, then another,
+        // would reach what neither the policy nor the SWF's origin spoke for.
+        throw new Refused(proxyNameRefusal(url.host, target.address));
       } else if (needsPolicy) {
         const policies = await abortable(this.policiesFor(session, url, target.address), signal);
         if (needsAccess && !allowsAccess(policies, requester, url)) {
