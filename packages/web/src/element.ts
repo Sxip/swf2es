@@ -234,6 +234,7 @@ export class Swf2esPlayerElement extends ElementBase {
       UNMUTE_STYLE +
       METER_STYLE;
     this.#sizing = document.createElement("style");
+    this.#sizing.textContent = ":host {}";
     this.#box = document.createElement("div");
     this.#box.className = "box";
     shadow.append(style, this.#sizing, this.#box);
@@ -494,6 +495,8 @@ export class Swf2esPlayerElement extends ElementBase {
     if (!hasAttribute(this, "tabindex")) {
       setAttribute(this, "tabindex", "0");
     }
+
+    this.#size();
 
     const src = attribute(this, "src");
     if (src && !this.#session) {
@@ -1297,16 +1300,32 @@ export class Swf2esPlayerElement extends ElementBase {
   /** The element's size: its width and height attributes, else its SWF's stage, else Flash's default stage. */
   #size(): void {
     const [w, h] = this.#stageSize ?? [550, 400];
-    const width = cssLength(attribute(this, "width")) ?? `${w}px`;
-    const height = cssLength(attribute(this, "height")) ?? `${h}px`;
+    const width = cssLength(attribute(this, "width"));
+    const height = cssLength(attribute(this, "height"));
 
     // A host can fit the authored rectangle independently of its embedding dimensions.
     // With no positive rectangle, var() uses the host's fallback for both axes.
     const sized = !!this.#stageSize && w > 0 && h > 0;
-    this.#sizing.textContent =
-      `:host { width: ${width}; height: ${height};` +
-      ` --swf2es-stage-width: ${sized ? `${w}px` : "initial"};` +
-      ` --swf2es-stage-height: ${sized ? `${h}px` : "initial"} }`;
+    const rule = this.#sizing.sheet?.cssRules[0];
+    if (!rule || !("style" in rule)) {
+      return;
+    }
+
+    const style = (rule as CSSStyleRule).style;
+    // Apply the fallback first so CSSOM ignores invalid attribute values without
+    // leaving a previous width or height behind, and cannot break out of :host {}.
+    style.setProperty("width", `${w}px`);
+    if (width !== null) {
+      style.setProperty("width", width);
+    }
+
+    style.setProperty("height", `${h}px`);
+    if (height !== null) {
+      style.setProperty("height", height);
+    }
+
+    style.setProperty("--swf2es-stage-width", sized ? `${w}px` : "initial");
+    style.setProperty("--swf2es-stage-height", sized ? `${h}px` : "initial");
   }
 
   /**

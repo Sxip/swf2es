@@ -1593,6 +1593,24 @@ check("a SWF that names AIR's classes plays alone as an AIR application", async 
   assert.equal(r.exit, 5);
 });
 
+check(
+  "hostile width and height attributes cannot inject CSS rules while valid CSS lengths still apply",
+  async (evaluate) => {
+    const r = await call<{
+      hostile: { width: string; height: string; background: string; rules: number };
+      valid: { width: string; height: string };
+      fallbackWidth: string;
+    }>(evaluate, "sizingCssCheck()");
+    assert.equal(r.hostile.width, "550px");
+    assert.equal(r.hostile.height, "400px");
+    assert.equal(r.hostile.background, "rgba(0, 0, 0, 0)");
+    assert.equal(r.hostile.rules, 1);
+    assert.equal(r.valid.width, "120px");
+    assert.equal(r.valid.height, "90px");
+    assert.equal(r.fallbackWidth, "550px");
+  },
+);
+
 check("an embedder's fetch loads the SWF, asked for as the movie", async (evaluate) => {
   assert.deepEqual(await call(evaluate, "embedderFetch()"), {
     asked: [["/web-test/shapes.swf", "movie"]],

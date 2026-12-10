@@ -737,6 +737,38 @@ async function autoAirFullscreenCleanup() {
   return true;
 }
 
+/** Hostile width attributes cannot inject CSS rules, while valid CSS expressions still size the host. */
+async function sizingCssCheck() {
+  const p = await newPlayer();
+  p.setAttribute("width", "100px; background-color: rgb(255, 0, 0)");
+  p.setAttribute("height", "80px} :host { background-color: rgb(255, 0, 0)");
+  document.body.append(p);
+  const hostileStyle = getComputedStyle(p);
+  const hostile = {
+    width: hostileStyle.width,
+    height: hostileStyle.height,
+    background: hostileStyle.backgroundColor,
+    rules: p.shadowRoot?.querySelectorAll("style")[1]?.sheet?.cssRules.length ?? -1,
+  };
+
+  // Valid CSS expressions like calc() still work through CSSOM.
+  p.setAttribute("width", "calc(100px + 20px)");
+  p.setAttribute("height", "min(90px, 200px)");
+  const validStyle = getComputedStyle(p);
+  const valid = {
+    width: validStyle.width,
+    height: validStyle.height,
+  };
+
+  // An invalid CSS value without separators falls back to the default size rather than keeping calc().
+  p.setAttribute("width", "not-a-length");
+  const fallbackWidth = getComputedStyle(p).width;
+
+  p.destroy();
+  p.remove();
+  return { hostile, valid, fallbackWidth };
+}
+
 /** The shapes element playing `src` if given, then its quality attribute set while it plays: where it is drawn. */
 async function requality(quality: string, src?: string) {
   const shapes = element("shapes");
@@ -1650,6 +1682,7 @@ Object.assign(globalThis, {
   autoAirFullscreenStart,
   autoAirFullscreenEnd,
   autoAirFullscreenCleanup,
+  sizingCssCheck,
   watched,
   churn,
   compileChurn,
