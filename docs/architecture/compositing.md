@@ -393,7 +393,15 @@ stepping a stage pixel's texels instead, on a stage shown at three times
 its size, it strode over texels past its padding and cut a soft shadow
 off square (the `blurred-shadow` case). A
 BitmapData's pixel is a screen pixel to a draw into it, rendered at its
-samples a side. The object goes into its filter layer multisampled as
+samples a side. So is the stage's where the host draws each pixel as
+samples a side that it averages, as the test page draws Flash's grid at
+zoom 1 (`screenScale`): each filtered layer is halved to the pixels,
+filtered there and drawn back, as in a draw ([bitmaps.md](bitmaps.md)),
+since Flash filters a half-covered pixel once, covered in part. Filtered
+at the samples and averaged, an alpha offset after a thin glow filled a
+corner pixel's clear samples black where Flash's took the glow's colour,
+23 a channel off (`filter-chain-edges`). A host that draws a pixel as
+one, multisampled, filters at it as it is. The object goes into its filter layer multisampled as
 the target is, as a filtered caption's edges would otherwise be stepped
 beside its unfiltered neighbours' smooth ones; the passes themselves
 draw single-sampled ([renderer.md](../renderer.md#the-backend)).

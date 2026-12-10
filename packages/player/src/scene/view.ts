@@ -638,6 +638,23 @@ export class RenderView implements Drawer {
     target.resolution = this.resolution;
     // A pixel of the screen, where the host says what that is (screenScale).
     target.pixel = this.screenScale ? target.scale / this.screenScale : 1;
+    // Where each screen pixel is drawn as samples a side that the host averages, as the test page
+    // draws Flash's grid, filters run at the screen's pixels, as Flash filters a pixel once covered:
+    // each layer halved to them first, as a draw into a bitmap is (planChain). Filtered at the
+    // samples and averaged, an alpha offset after a glow filled a corner pixel's clear samples
+    // black where Flash's pixel took the glow's colour, 23 a channel off.
+    const pixel = target.pixel;
+    target.filterPixel =
+      this.scale === 1 &&
+      this.screenScale === 1 &&
+      pixel > 1 &&
+      Number.isInteger(Math.log2(pixel)) &&
+      target.width % pixel === 0 &&
+      target.height % pixel === 0
+        ? pixel
+        : 1;
+    // A unit's texels as the filters read them, at the pixels they run at.
+    target.resolution = this.resolution / target.filterPixel;
     // Outputs kept at another scale, with bitmaps smoothed otherwise or hairlines at another
     // width, are drawn again.
     if (
@@ -1586,7 +1603,7 @@ export class RenderView implements Drawer {
         this.scene,
         this.rows,
         this.target,
-        this.resolution,
+        this.target.resolution,
         this.scale,
         this.filterUnits,
         this.drawRoot !== null,
