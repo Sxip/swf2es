@@ -654,7 +654,8 @@ export const filterCases: PlayerCase[] = [
     // bitmap grown by the filters before them alone, a pixel wider right and down where a Shape
     // reaches that edge, in a container too, then read by a blur, a shadow or a glow; on the stage
     // and drawn into bitmaps (scripts/FilterChainEdges.as). Within 14 a channel but at 180
-    // channels, up to 128, where an alpha offset magnifies the straight colour of a level's
+    // channels (142 pixels, the same on every run of the pinned browser; the budget is that count,
+    // no margin), up to 128, where an alpha offset magnifies the straight colour of a level's
     // difference at a low alpha: after a blur or a glow, at a circle's anti-aliased edge, and on
     // the stage, which filters its samples. Within the 14: in a draw, [alpha offset, shadow]'s
     // shadow reaches a column past adl's rect, as the shadow's layer is not cut at it (44 pixels,
