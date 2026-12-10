@@ -650,6 +650,41 @@ export const filterCases: PlayerCase[] = [
     maxOutliers: 0,
   },
   {
+    // A colour matrix's alpha offset and a convolution's bias, which adl fills over the object's
+    // bitmap grown by the filters before them alone, a pixel wider right and down where a Shape
+    // reaches that edge, in a container too, then read by a blur, a shadow or a glow; on the stage
+    // and drawn into bitmaps (scripts/FilterChainEdges.as). Within 14 a channel but at 180
+    // channels (142 pixels, the same on every run of the pinned browser; the budget is that count,
+    // no margin), up to 128, where an alpha offset magnifies the straight colour of a level's
+    // difference at a low alpha: after a blur or a glow, at a circle's anti-aliased edge, and on
+    // the stage, which filters its samples. Within the 14: in a draw, [alpha offset, shadow]'s
+    // shadow reaches a column past adl's rect, as the shadow's layer is not cut at it (44 pixels,
+    // up to 13).
+    name: "filter-chain-edges",
+    swf: (abc) => bare(abc, 1, "FilterChainEdges", 320, 1060),
+    script: "FilterChainEdges",
+    frames: 1,
+    capture: [1],
+    tolerance: 14,
+    maxOutliers: 180,
+  },
+  {
+    // As "filter-chain-edges" on turned and scaled Shapes, whose bitmap in adl has a pixel more
+    // right and down only where a Shape's edge lands far enough into a pixel
+    // (scripts/FilterEdgesTurned.as). Within 14 a channel but at 606 channels, up to 127, where
+    // an alpha offset or a bias magnifies a trace of coverage: along the turned squares' edges,
+    // where adl's anti-aliasing leaves a pixel clear that swf2es covers a little, and on the stage,
+    // where swf2es filters a half-covered pixel's samples, as many of them as the edges cross,
+    // which adl filters once covered. A column or row past adl's bitmap would add some 60 more.
+    name: "filter-edges-turned",
+    swf: (abc) => bare(abc, 1, "FilterEdgesTurned", 320, 450),
+    script: "FilterEdgesTurned",
+    frames: 1,
+    capture: [1],
+    tolerance: 14,
+    maxOutliers: 620,
+  },
+  {
     // Filtered objects in filtered objects: the renderer draws the inner ones a level before
     // the outer, side by side, and composites them into the outer's content.
     name: "filters-nested",
