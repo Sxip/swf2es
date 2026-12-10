@@ -10,6 +10,7 @@ interface Exports {
   decode(length: number): number;
   channels(): number;
   rate(): number;
+  reset(): void;
 }
 
 let compiled: WebAssembly.Module | null = null;
@@ -70,5 +71,10 @@ export class Mp3Decoder {
 
   get rate(): number {
     return this.wasm.rate();
+  }
+
+  /** Clear the bit reservoir and synthesis state so the instance can start a fresh stream. */
+  reset(): void {
+    this.wasm.reset();
   }
 }
