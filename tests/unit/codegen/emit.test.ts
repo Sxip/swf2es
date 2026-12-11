@@ -384,6 +384,8 @@ test("a loop inside a try has its exits after it, inside the try", { skip }, () 
   const abc = script(twoExits, { exceptions: [[0, 29, 29, 0, 0]] });
   const js = emit(abc);
   assert.match(js, /try \{[\s\S]*(L\d+): for \(;;\) \{\n[\s\S]*\}\nbreak \1;\n\}\nreturn \(-1\);/);
+  // Both returns are still the try's, before its catch.
+  assert.match(js, /\}\nreturn \(-1\);\n\}\nt = 1;\nreturn l1;\n\} catch \(e\) \{/);
   assert.doesNotMatch(js, /switch \(b\)/);
   assert.equal(run(abc), 4);
 });
