@@ -201,6 +201,28 @@ pub const MethodEmitter = struct {
     fill: []u32 = &.{},
     handlerOf: []i32 = &.{},
     normalStart: []u32 = &.{},
+    /// Each block's innermost loop, by its header (a header's own), and
+    /// each header's enclosing loop; -1 for none (structure.loops).
+    loopOf: []i32 = &.{},
+    loopParent: []i32 = &.{},
+    /// Each block written after a loop it leaves, that loop's header, else
+    /// -1; and the same for its tail, the instructions after its last
+    /// conditional branch, from tailSplit (structure.loopExits).
+    exitTo: []i32 = &.{},
+    tailTo: []i32 = &.{},
+    tailSplit: []u32 = &.{},
+    /// Each loop's exits, from exitStart: its blocks' tails, as blockCount
+    /// plus the block, then blocks; and each exit's place there.
+    exitAt: []u32 = &.{},
+    tailAt: []u32 = &.{},
+    exitStart: []u32 = &.{},
+    exits: List(u32) = .empty,
+    /// For each exit, whether its one way in was written, then what the
+    /// code went on with there (structure.save's frame).
+    exitSaved: List(i32) = .empty,
+    /// Each block's labels open where code is written: 1 its block, 2 its
+    /// loop, 4 its tail's.
+    labelOpen: []u8 = &.{},
     tryStack: List(u32) = .empty,
     /// What writing blocks in place keeps, a frame a block (structure.save).
     saved: List(i32) = .empty,
@@ -223,6 +245,8 @@ pub const MethodEmitter = struct {
     kept: bool = false,
     target: i32 = -1,
     sunk: bool = false,
+    /// A handler's try not open around code it covers, or a branch's label
+    /// not open where it is written: the dispatcher instead.
     unenclosed: bool = false,
     dfsStack: List(u32) = .empty,
     dfsEdge: List(u32) = .empty,

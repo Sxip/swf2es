@@ -57,6 +57,8 @@ const SETLOCAL2 = 0xd6;
 const SETLOCAL3 = 0xd7;
 const INCLOCAL_I = 0xc2;
 const IFLT = 0x15;
+const IFEQ = 0x13;
+const MULTIPLY_I = 0xc7;
 
 test("locals and arithmetic run as plain JavaScript", { skip }, () => {
   const code = [PUSHBYTE, 7, SETLOCAL1, PUSHBYTE, 5, SETLOCAL2, GETLOCAL1, GETLOCAL2, ADD];
@@ -151,6 +153,145 @@ test("a loop is a labelled for (;;), its back edge a continue, and no dispatcher
   assert.doesNotMatch(js, /switch \(b\)/);
   // The locals are read and written straight, with no stack registers between.
   assert.match(js, /l1 = l1 \+ l2 \| 0;\nl2 = l2 - 1 \| 0;/);
+});
+
+test("a loop's code after its condition is written after it, the loop left by a break", {
+  skip,
+}, () => {
+  // i = 0; s = 0; while (i < 5) { s += i; i++ } return s
+  // 0 pushbyte 0; 2 setlocal1; 3 pushbyte 0; 5 setlocal2; 6 jump +7 to 17;
+  // 10 label; 11 getlocal2; 12 getlocal1; 13 add_i; 14 setlocal2; 15 inclocal_i 1;
+  // 17 getlocal1; 18 pushbyte 5; 20 iflt -14 to 10; 24 getlocal2; 25 returnvalue.
+  const code = [
+    PUSHBYTE,
+    0,
+    SETLOCAL1,
+    PUSHBYTE,
+    0,
+    SETLOCAL2,
+    JUMP,
+    ...s24(7),
+    LABEL,
+    GETLOCAL2,
+    GETLOCAL1,
+    ADD_I,
+    SETLOCAL2,
+    INCLOCAL_I,
+    1,
+    GETLOCAL1,
+    PUSHBYTE,
+    5,
+    IFLT,
+    ...s24(-14),
+    GETLOCAL2,
+    RETURNVALUE,
+  ];
+  const js = emit(script(code));
+  // V8's Turbolev boxes a Number a loop carries if a return inside the loop reads it.
+  assert.match(js, /(L\d+): for \(;;\) \{\n[\s\S]*\}\nbreak \1;\n\}\nreturn l2;/);
+  assert.equal(run(script(code)), 10);
+});
+
+test("a loop with two exits writes each after it, the second after a labelled block", {
+  skip,
+}, () => {
+  // i = 0; while (i < 10) { if (i > 3) return i; i++ } return -1
+  // 0 pushbyte 0; 2 setlocal1; 3 jump +10 to 17;
+  // 7 label; 8 getlocal1; 9 pushbyte 3; 11 ifgt +12 to 27; 15 inclocal_i 1;
+  // 17 getlocal1; 18 pushbyte 10; 20 iflt -17 to 7; 24 pushbyte -1; 26 returnvalue;
+  // 27 getlocal1; 28 returnvalue.
+  const code = [
+    PUSHBYTE,
+    0,
+    SETLOCAL1,
+    JUMP,
+    ...s24(10),
+    LABEL,
+    GETLOCAL1,
+    PUSHBYTE,
+    3,
+    IFGT,
+    ...s24(12),
+    INCLOCAL_I,
+    1,
+    GETLOCAL1,
+    PUSHBYTE,
+    10,
+    IFLT,
+    ...s24(-17),
+    PUSHBYTE,
+    0xff,
+    RETURNVALUE,
+    GETLOCAL1,
+    RETURNVALUE,
+  ];
+  const js = emit(script(code));
+  assert.match(
+    js,
+    /(L\d+): \{\n(L\d+): for \(;;\) \{\n[\s\S]*break \1;[\s\S]*break \2;\n\}\nreturn \(-1\);\n\}\nreturn l1;/,
+  );
+  assert.equal(run(script(code)), 4);
+});
+
+test("a return from an inner loop is written after the outer loop", { skip }, () => {
+  // for (i = 0; i < 5; i++) for (j = 0; j < 5; j++) if (i * j == 6) return i * 10 + j; return -1
+  // 0 pushbyte 0; 2 setlocal1; 3 jump +29 to 36; 7 label; 8 pushbyte 0; 10 setlocal2;
+  // 11 jump +12 to 27; 15 label; 16 getlocal1; 17 getlocal2; 18 multiply_i; 19 pushbyte 6;
+  // 21 ifeq +21 to 46; 25 inclocal_i 2; 27 getlocal2; 28 pushbyte 5; 30 iflt -19 to 15;
+  // 34 inclocal_i 1; 36 getlocal1; 37 pushbyte 5; 39 iflt -36 to 7; 43 pushbyte -1;
+  // 45 returnvalue; 46 getlocal1; 47 pushbyte 10; 49 multiply_i; 50 getlocal2; 51 add_i;
+  // 52 returnvalue.
+  const code = [
+    PUSHBYTE,
+    0,
+    SETLOCAL1,
+    JUMP,
+    ...s24(29),
+    LABEL,
+    PUSHBYTE,
+    0,
+    SETLOCAL2,
+    JUMP,
+    ...s24(12),
+    LABEL,
+    GETLOCAL1,
+    GETLOCAL2,
+    MULTIPLY_I,
+    PUSHBYTE,
+    6,
+    IFEQ,
+    ...s24(21),
+    INCLOCAL_I,
+    2,
+    GETLOCAL2,
+    PUSHBYTE,
+    5,
+    IFLT,
+    ...s24(-19),
+    INCLOCAL_I,
+    1,
+    GETLOCAL1,
+    PUSHBYTE,
+    5,
+    IFLT,
+    ...s24(-36),
+    PUSHBYTE,
+    0xff,
+    RETURNVALUE,
+    GETLOCAL1,
+    PUSHBYTE,
+    10,
+    MULTIPLY_I,
+    GETLOCAL2,
+    ADD_I,
+    RETURNVALUE,
+  ];
+  const js = emit(script(code));
+  // No return is inside a loop: each comes after the last loop's end.
+  const loops = js.slice(js.indexOf(": for (;;)"), js.lastIndexOf("\n}\n"));
+  assert.doesNotMatch(loops.slice(0, loops.indexOf("return")), /return/);
+  assert.match(js, /\}\nreturn \(-1\);\n\}\nreturn \(\(Math\.imul\(l1, 10\)\) \+ l2 \| 0\);/);
+  assert.equal(run(script(code)), 23);
 });
 
 test("if and else meet again after a labelled block", { skip }, () => {
