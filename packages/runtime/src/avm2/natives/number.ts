@@ -29,7 +29,8 @@ export const numberNatives: Natives = {
   },
   // As NumberClass::_convert: toFixed, toPrecision and toExponential.
   "Number.Number::_convert": (rt) => (n: number, precision: number, mode: number) => {
-    const [min, max] = mode === DTOSTR_PRECISION ? [1, 21] : [0, 20];
+    const min = mode === DTOSTR_PRECISION ? 1 : 0;
+    const max = mode === DTOSTR_PRECISION ? 21 : 20;
     if (precision < min || precision > max) {
       throw rt.error("RangeError", 1002, precision, min, max);
     }
@@ -57,15 +58,20 @@ export const numberNatives: Natives = {
 // takes. So where y is clear of the point where the rounding (or the
 // truncation) changes, both write the same digits. The guards scale x by
 // a power of ten up to 1e22, which doubles hold exactly, so f is within
-// y * 2^-53 of y, and take JavaScript's text only where f is more than
-// f * 2^-50 from those points. Elsewhere avmplus goes its own way: toFixed
+// y * 2^-53 of y, and take JavaScript's text where f is more than
+// f * 2^-50 from those points, or for toFixed where f is an exact binary
+// .5 midpoint in [1.5, 2^50) verified by 5^digits divisibility and
+// 2^(digits + 1) reconstruction. Elsewhere avmplus goes its own way: toFixed
 // writes zeros, unrounded, for a number below its last place (0.006 to
-// "0.00"); toPrecision never writes an exponent below 1, and keeps the
+// "0.00", and 0.5 to "0"); toPrecision never writes an exponent below 1, and keeps the
 // exponent it had before rounding carried ("10.0" for 9.99 to 2 digits,
 // "0.e+5" for 99999.9); toExponential leaves out "e+0", and writes 0 as
 // "0.00e-16". tests/unit/runtime/numbers.test.ts checks every precision.
 
 const powersOfTen = Array.from({ length: 23 }, (_, i) => Number(`1e${i}`));
+const powersOfFive = Array.from({ length: 21 }, (_, i) => 5 ** i);
+const powersOfTwo = Array.from({ length: 22 }, (_, i) => 2 ** i);
+const EXACT_HALF_LIMIT = 2 ** 50;
 
 /** x * 10^k, rounded once, for k from -22 to 22. */
 function scaled(x: number, k: number): number {
@@ -75,11 +81,24 @@ function scaled(x: number, k: number): number {
 /** As Number.toFixed. */
 export function numberToFixed(n: number, digits: number): string {
   // NaN, infinities and f past 2^49, where the tolerance reaches 0.5, fail every test.
-  const f = (n < 0 ? -n : n) * powersOfTen[digits];
+  const x = n < 0 ? -n : n;
+  const f = x * powersOfTen[digits];
   const tolerance = f / 2 ** 50;
   const half = f - Math.floor(f) - 0.5;
   if ((half > tolerance || half < -tolerance) && (f < 0.5 || f > 1 + tolerance)) {
     return n.toFixed(digits);
+  }
+
+  // Exact binary midpoints (e.g. 0.25 with digits=1) have an exact trailing 5 in both
+  // D2A and IEEE 754. From f >= 1.5 both avmplus and JS toFixed round them half away
+  // from zero; at f = 0.5 avmplus writes zeros unrounded (0.5.toFixed(0) === "0"),
+  // whereas JS rounds to "1", which is why the lower bound is 1.5.
+  if (half === 0 && f >= 1.5 && f < EXACT_HALF_LIMIT) {
+    const twoF = f * 2;
+    const p5 = powersOfFive[digits];
+    if (twoF % p5 === 0 && twoF / p5 / powersOfTwo[digits + 1] === x) {
+      return n.toFixed(digits);
+    }
   }
 
   return convertDoubleToString(n, DTOSTR_FIXED, digits);
