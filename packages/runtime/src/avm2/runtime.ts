@@ -1391,9 +1391,9 @@ export class Runtime {
   /**
    * obj[k] for a key whose type the compiler does not know, by a name with
    * no namespace from the stack, as avmplus' getprop_index and
-   * getpropertyHelper: a number is an index (getIndexed), an object a
-   * Dictionary has as a key is read by itself, and anything else, a QName
-   * and a Dictionary's absent key among them, is looked up by the name it
+   * getpropertyHelper: a number is an index (getIndexed), an object of
+   * traits (no QName, Namespace or float) is read off a Dictionary by
+   * itself, held or not, and anything else is looked up by the name it
    * makes.
    */
   getKeyed(o: Value, mn: Multiname, k: Value): Value {
@@ -1415,6 +1415,13 @@ export class Runtime {
         const v = keys.get(k);
         if (v !== undefined) {
           return v;
+        }
+
+        // An object of traits it does not hold is undefined, as DictionaryObject::getAtomProperty
+        // misses it, with no prototype asked: no name to make, as getProperty's would end the
+        // same. A QName, a Namespace and a float name what they name, and are looked up by it.
+        if (k.$traits !== undefined && k.$local === undefined) {
+          return undefined;
         }
       }
     }
