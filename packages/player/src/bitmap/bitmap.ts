@@ -158,6 +158,17 @@ function setRunOf(
   }
 }
 
+/**
+ * `n` of `values` from `from` into `words` from 0, as words: by a loop, as
+ * TypedArray.prototype.set from an array of doubles is slower than one in V8
+ * (82 against 33 ms for 100 copies of 640 by 480 in node 24).
+ */
+function wordsOf(words: Uint32Array, values: ArrayLike<number>, from: number, n: number): void {
+  for (let i = 0; i < n; i++) {
+    words[i] = values[from + i];
+  }
+}
+
 /** `n` of `words` from `from` into `values` from `to`, as they are. */
 function valuesOf(values: number[], to: number, words: Uint32Array, from: number, n: number): void {
   for (let i = 0; i < n; i++) {
@@ -1039,10 +1050,31 @@ export class BitmapStore {
     const pixels = this.pixels;
     const count = Math.min(values.length, c.width * c.height);
     const run = c.width === this.width ? count : c.width;
-    // Here alone: taking an array's numbers as words costs what premultiplying them does, and
-    // the native module would then save little.
+    // A transparent store's long runs: the numbers copied as words into the scratch row, which
+    // stays in the processor's cache, then premultiplied four at a time in the native module
+    // (setVector-transparent in tests/bench/players.ts, 116 to 64 ms in Chrome). An opaque
+    // store's loop here costs what that copy alone does, so it stays.
+    const kernel = this.transparent ? wordsKernel(run) : null;
     for (let k = 0, row = c.y * this.width + c.x; k < count; k += run, row += this.width) {
-      setRunOf(pixels, row, values, k, Math.min(run, count - k), this.transparent);
+      const n = Math.min(run, count - k);
+      let done = 0;
+      while (kernel && done < n) {
+        const m = Math.min(SCRATCH.length, n - done);
+        wordsOf(SCRATCH, values, k + done, m);
+        const made =
+          kernel.words(
+            bytesOf(pixels, row + done, m),
+            bytesOf(SCRATCH, 0, m),
+            WORDS_PREMULTIPLY,
+            false,
+          ) >> 2;
+        done += made;
+        if (made < m) {
+          break;
+        }
+      }
+
+      setRunOf(pixels, row + done, values, k + done, n - done, this.transparent);
     }
 
     this.changed();
