@@ -129,7 +129,7 @@ pub fn setProperty(em: *MethodEmitter, i: u32, a: u32, src: i32) Error!void {
         // its element type where that runs no AS3, written in place; the
         // rest goes to the helper (objects.ts tells why).
         const array = try arrayElements(em, a, src);
-        const element: ?TypeId = if (array or !vectorElements(em, a, kind)) null else try storedType(em, kind, src);
+        const element: ?TypeId = if (array or !vectorElements(em, a, kind)) null else try storedType(em, kind, em.regType[u(src)], src + 2);
         if (array or element != null) {
             const index = em.builtinOf(src + 1);
             try out.text("if (");
@@ -251,10 +251,10 @@ pub fn name(em: *MethodEmitter, a: u32, from: i32) Error!void {
 
 /// The kind of a Vector's elements, as the runtime's vectorGet and
 /// vectorSet name it; none if not a Vector's.
-const Kind = enum { none, Int, Uint, Double, Float, Object };
+pub const Kind = enum { none, Int, Uint, Double, Float, Object };
 
 /// The kind of Vector type t's elements.
-fn vectorKind(em: *MethodEmitter, t: TypeId) Error!Kind {
+pub fn vectorKind(em: *MethodEmitter, t: TypeId) Error!Kind {
     const domain = em.domain;
     if (!t.isTraits()) {
         return .none;
@@ -291,10 +291,10 @@ pub fn vectorLength(em: *MethodEmitter, r: i32, getter: i32) Error!bool {
 }
 
 /// The namespace of the builtins' methods that a prototype's function cannot replace.
-const AS3_URI = "http://adobe.com/AS3/2006/builtin";
+pub const AS3_URI = "http://adobe.com/AS3/2006/builtin";
 
 /// Whether the domain's string `id` is `text`, which is ASCII.
-fn stringIs(domain: *const Domain, id: u32, text: []const u8) bool {
+pub fn stringIs(domain: *const Domain, id: u32, text: []const u8) bool {
     return domain.stringLength.get(id) == text.len and std.mem.eql(u8, domain.stringOf(id), text);
 }
 
@@ -368,12 +368,12 @@ fn vectorElements(em: *MethodEmitter, a: u32, kind: Kind) bool {
     return kind != .none and kind != .Float and em.domain.hasPublicNamespace(em.index, a);
 }
 
-/// The element type the value in register src + 2 converts to when it is
-/// written into the Vector of `kind` in register `src`, where the
-/// conversion runs no AS3; else null, the helper's (objects.ts tells why).
-fn storedType(em: *MethodEmitter, kind: Kind, src: i32) Error!?TypeId {
+/// The element type the value in register `value` converts to when it is
+/// written into a Vector of type t and `kind`, where the conversion runs
+/// no AS3; else null, the helper's (objects.ts tells why). An indexed
+/// write's value, and vectors.zig's push's.
+pub fn storedType(em: *MethodEmitter, kind: Kind, t: TypeId, value: i32) Error!?TypeId {
     const domain = em.domain;
-    const t = em.regType[u(src)];
     const ty: TypeId = switch (kind) {
         .Int => domain.intType,
         .Uint => domain.uintType,
@@ -382,7 +382,7 @@ fn storedType(em: *MethodEmitter, kind: Kind, src: i32) Error!?TypeId {
         else => return null,
     };
 
-    const from = em.regType[u(src + 2)];
+    const from = em.regType[u(value)];
     const fromBt = domain.builtin(from);
     if (fromBt == .float) {
         return null;

@@ -552,7 +552,11 @@ is 255, as adl masks (`alpha-mask-arithmetic`): a level under the
 d × m / 255 that GL's blending rounds to at nearly every byte, which a
 glow after the mask then magnifies (`filter-masks`). No blending
 computes that, so the composite reads a copy of the masked layer below
-it (`MASKED`), as the blend modes that read what is below do. A filled
+it, as the blend modes that read what is below do, in a program of its
+own (`maskedCompositeFragment`): SwiftShader runs a shader's branches not
+taken too, so that a branch of the composite program would cost every
+composite (and those GL's blending computes have one of their own,
+`plainCompositeFragment`). A filled
 shape's alpha in adl is a further level under its byte for some alphas
 (a fill of alpha 11 / 255 draws 10), which swf2es does not follow: the
 alphas a level down are those of 11, 13, 15, 45, 53, 59, 61 and the like

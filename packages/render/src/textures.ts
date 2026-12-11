@@ -22,7 +22,11 @@ export interface TextureData {
   line?: number;
   /** Whether its pixels are a ramp's record, which the backend builds the line from (addRamp). */
   ramp?: boolean;
-  /** Optional row band [rowsFrom, rowsTo) that changed since the last upload; absent means whole texture. */
+  /**
+   * The rows [rowsFrom, rowsTo) that changed since the last upload, which
+   * the backend uploads alone where it can (setRows); absent, the whole
+   * texture is uploaded. Every other way of setting a texture clears them.
+   */
   rowsFrom?: number;
   rowsTo?: number;
 }
@@ -182,6 +186,30 @@ export class Textures extends Registry {
    */
   set(id: number, width: number, height: number, pixels: Uint8Array, idle?: number): void {
     this.setAs(id, width, height, pixels, idle, true);
+  }
+
+  /**
+   * As set, at the size it has, where only rows [from, to) of `pixels`
+   * changed since they were last set, as a glyph atlas's do when a glyph is
+   * drawn into it: the backend may upload those rows alone. A band still
+   * waiting to be uploaded widens to take this one in; an upload of the
+   * whole texture still waiting stays whole.
+   */
+  setRows(id: number, pixels: Uint8Array, from: number, to: number): void {
+    const data = this.data[id];
+    if (!data) {
+      return;
+    }
+
+    const pending = data.pixels !== null;
+    const whole = pending && data.rowsFrom === undefined;
+    const before = pending ? data.rowsFrom : undefined;
+    const beforeTo = pending ? data.rowsTo : undefined;
+    this.setAs(id, data.width, data.height, pixels, undefined, true);
+    if (!whole) {
+      data.rowsFrom = before === undefined ? from : Math.min(before, from);
+      data.rowsTo = beforeTo === undefined ? to : Math.max(beforeTo, to);
+    }
   }
 
   /**

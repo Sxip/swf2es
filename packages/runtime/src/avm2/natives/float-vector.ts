@@ -79,14 +79,25 @@ export class FloatVector {
     return result;
   }
 
-  /** Replace `remove` elements at `start` with `insert` zeros without spreading arguments. */
+  /**
+   * Room for `insert` elements in place of the `remove` at `start`, as
+   * makeRoom in vector.ts makes it for numbers: not cleared, so that it
+   * keeps what the move leaves in it. Past the old length, where avmshell
+   * leaves whatever its buffer held, 0.
+   */
   resizeSplice(start: number, remove: number, insert: number): void {
     const at = Math.min(start, this.count);
     const deleted = Math.min(remove, this.count - at);
     const length = this.count - deleted + insert;
-    this.reserve(length);
-    this.data.copyWithin(at + insert, at + deleted, this.count);
-    this.data.fill(0, at, at + insert);
+    if (insert > deleted) {
+      const delta = insert - deleted;
+      this.reserve(length);
+      this.data.copyWithin(at + delta, at, this.count);
+      this.data.fill(0, this.count, at + delta);
+    } else if (insert < deleted) {
+      this.data.copyWithin(at + insert, at + deleted, this.count);
+    }
+
     this.count = length;
   }
 

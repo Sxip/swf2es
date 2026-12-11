@@ -330,6 +330,7 @@ const { value, exception } = await withPage(
         if (!glsl) {
           throw new Error("kernel exceeded GLSL limits");
         }
+
         const source = filterKernel(
             glsl.source,
             glsl.textures.map((t) => ({ texture: t, layer: t === 0, float: t === 1 })),
