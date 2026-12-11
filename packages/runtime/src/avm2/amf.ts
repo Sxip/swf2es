@@ -1174,7 +1174,14 @@ export class Reader implements ExternalStream {
 
         try {
           const coerced = this.rt.coerce(val, slot.type);
-          if (coerced === val && typeof val === "object" && val.$traits !== undefined) {
+          // Cache only the slot's own declared class traits so a parent-domain class
+          // never retains a subclass from a collectible child ApplicationDomain.
+          if (
+            coerced === val &&
+            typeof val === "object" &&
+            val.$traits !== undefined &&
+            val.$traits === this.rt.traitsOfType(slot.type)
+          ) {
             slot.acceptedTraits = val.$traits;
           }
 

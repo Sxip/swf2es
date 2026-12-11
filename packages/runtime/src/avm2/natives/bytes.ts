@@ -99,8 +99,6 @@ const EMPTY_VIEW = new DataView(EMPTY_BYTES.buffer);
 
 /** By prototype, whether its objects have every fixed-size native a class above them has. */
 const unshadowed = new WeakMap<object, boolean>();
-let lastFixedProto: object | null = null;
-let lastFixedWhole = false;
 
 /**
  * Whether `owner`'s class overrides none of the fixed-size natives: a
@@ -113,10 +111,6 @@ function hasFixedSize(owner: AsObject): boolean {
   const proto = Object.getPrototypeOf(owner);
   if (proto === null) {
     return false;
-  }
-
-  if (proto === lastFixedProto) {
-    return lastFixedWhole;
   }
 
   let whole = unshadowed.get(proto);
@@ -136,8 +130,6 @@ function hasFixedSize(owner: AsObject): boolean {
     unshadowed.set(proto, whole);
   }
 
-  lastFixedProto = proto;
-  lastFixedWhole = whole;
   return whole;
 }
 
