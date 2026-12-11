@@ -146,7 +146,8 @@ function setRunOf(
   } else if (from === 0 && n >= VIEWED_RUN) {
     // A Vector's elements from its start, as a rect as wide as the store takes them, into a view
     // of the run: V8 runs this loop a quarter faster than the one below (setVector-opaque in
-    // tests/bench/players.ts, 38 to 27 ms in Chrome).
+    // tests/bench/players.ts, 38 to 27 ms in Chrome). One loop walking two indices for every run
+    // was as fast as this in isolation, but 20% slower here in Chrome 159 (27 to 32.5 ms).
     const run = pixels.subarray(to, to + n);
     for (let i = 0; i < n; i++) {
       run[i] = values[i] | 0xff000000;
@@ -183,11 +184,13 @@ function valuesOf(values: number[], to: number, words: Uint32Array, from: number
 const NATIVE_WORDS = 1024;
 
 /**
- * A Vector's elements on their way from the native module, which writes
- * no array of numbers: so many at a time, as words that stay in the
- * processor's cache between the two.
+ * A Vector's elements on their way to or from the native module, which
+ * reads and writes no array of numbers: so many at a time, as words that
+ * stay in the processor's cache between the two. 256 KB measured best in
+ * Chrome 159: setVector-transparent 65 ms at 64 KB, 53-57.5 at 256 KB and
+ * 57-60.5 at 1 MB, with getVector the same way.
  */
-const SCRATCH = new Uint32Array(1 << 14);
+const SCRATCH = new Uint32Array(1 << 16);
 
 /** The bytes of `n` of `words` from `at`. */
 function bytesOf(words: Uint32Array, at: number, n: number): Uint8Array {
