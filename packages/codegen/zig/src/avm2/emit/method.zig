@@ -212,14 +212,18 @@ pub const MethodEmitter = struct {
     tailTo: []i32 = &.{},
     tailSplit: []u32 = &.{},
     /// Each loop's exits, from exitStart: its blocks' tails, as blockCount
-    /// plus the block, then blocks; and each exit's place there.
-    exitAt: []u32 = &.{},
-    tailAt: []u32 = &.{},
+    /// plus the block, then blocks.
     exitStart: []u32 = &.{},
     exits: List(u32) = .empty,
-    /// For each exit, whether its one way in was written, then what the
-    /// code went on with there (structure.save's frame).
-    exitSaved: List(i32) = .empty,
+    /// Each tail's slot in tailSaved: whether its way in was written,
+    /// loadedSlots there and structure.save's frame, which it goes on from.
+    tailAt: []u32 = &.{},
+    tailSaved: List(i32) = .empty,
+    /// Each exit block with one way in, its slot in exitChecked: whether
+    /// that way was written, and what the code had checked there. Blocks
+    /// with more ways in go on from nothing their branches knew.
+    exitAt: []u32 = &.{},
+    exitChecked: List(u8) = .empty,
     /// Each block's labels open where code is written: 1 its block, 2 its
     /// loop, 4 its tail's.
     labelOpen: []u8 = &.{},

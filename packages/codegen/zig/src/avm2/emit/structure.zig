@@ -462,32 +462,41 @@ fn loopExits(em: *MethodEmitter) Error!void {
         em.fill[k] = em.exitStart[k];
     }
 
-    const count = em.exitStart[n];
-    try em.exits.resize(em.gpa, count);
+    try em.exits.resize(em.gpa, em.exitStart[n]);
+    var tails: u32 = 0;
     r = 0;
     while (r < em.reachable) : (r += 1) {
         const k = em.order[r];
         if (em.tailTo[k] >= 0) {
             const h: u32 = @intCast(em.tailTo[k]);
             em.exits.items[em.fill[h]] = n + k;
-            em.tailAt[k] = em.fill[h];
             em.fill[h] += 1;
+            em.tailAt[k] = tails;
+            tails += 1;
         }
     }
 
+    var single: u32 = 0;
     r = 1;
     while (r < em.reachable) : (r += 1) {
         const b = em.order[r];
         if (em.exitTo[b] >= 0) {
             const h: u32 = @intCast(em.exitTo[b]);
             em.exits.items[em.fill[h]] = b;
-            em.exitAt[b] = em.fill[h];
             em.fill[h] += 1;
+            if (em.forwardIn[b] < 2) {
+                em.exitAt[b] = single;
+                single += 1;
+            }
         }
     }
 
-    try em.exitSaved.resize(em.gpa, count * slotSize(ir));
-    @memset(em.exitSaved.items, 0);
+    // Only a tail goes on from a whole frame; a block written in place
+    // would go on from what its branch had checked, and no more.
+    try em.tailSaved.resize(em.gpa, tails * tailSlotSize(ir));
+    @memset(em.tailSaved.items, 0);
+    try em.exitChecked.resize(em.gpa, single * (1 + ir.frameSize));
+    @memset(em.exitChecked.items, 0);
 }
 
 /// The outermost loop from `inner` out that `around` is around, or -1 if
@@ -727,7 +736,7 @@ fn exitNode(em: *MethodEmitter, exit: u32) Error!void {
     const n = ir.blockCount;
     if (exit >= n) {
         const k = exit - n;
-        const slot = savedSlot(em, em.tailAt[k]);
+        const slot = tailSlot(em, k);
         if (slot[0] == 0) {
             return;
         }
@@ -747,17 +756,13 @@ fn exitNode(em: *MethodEmitter, exit: u32) Error!void {
     }
 
     if (em.forwardIn[exit] < 2) {
-        const slot = savedSlot(em, em.exitAt[exit]);
+        const slot = exitSlot(em, exit);
         if (slot[0] == 0) {
             return;
         }
 
         if (em.loopHeader[exit] == 0) {
-            const f = SavedFrame.of(ir, slot[3..]);
-            for (em.checked[0..ir.frameSize], f.checked) |*checked, c| {
-                checked.* = @intCast(c);
-            }
-
+            @memcpy(em.checked[0..ir.frameSize], slot[1..]);
             em.inPlace = true;
         }
     }
@@ -765,28 +770,41 @@ fn exitNode(em: *MethodEmitter, exit: u32) Error!void {
     try node(em, exit);
 }
 
-/// A loop exit's words in em.exitSaved: whether its way in was written,
-/// loadedSlots there, and save's frame.
-fn savedSlot(em: *MethodEmitter, at: u32) []i32 {
-    const size = slotSize(em.ir);
-    return em.exitSaved.items[at * size ..][0..size];
+/// Block k's tail's words in em.tailSaved: whether its way in was
+/// written, loadedSlots there, and save's frame.
+fn tailSlot(em: *MethodEmitter, k: u32) []i32 {
+    const size = tailSlotSize(em.ir);
+    return em.tailSaved.items[em.tailAt[k] * size ..][0..size];
 }
 
-fn slotSize(ir: *const ir_.Ir) usize {
+fn tailSlotSize(ir: *const ir_.Ir) usize {
     return 3 + SavedFrame.size(ir);
 }
 
-/// Keep what the code knows here in loop exit `at`'s slot, for the exit
-/// this branch leaves to.
-fn keep(em: *MethodEmitter, at: u32) Error!void {
+/// Exit block b's bytes in em.exitChecked: whether its one way in was
+/// written, and what was checked there.
+fn exitSlot(em: *MethodEmitter, b: u32) []u8 {
+    const size = 1 + em.ir.frameSize;
+    return em.exitChecked.items[em.exitAt[b] * size ..][0..size];
+}
+
+/// Keep what the code knows here for block k's tail, written after its loop.
+fn keepTail(em: *MethodEmitter, k: u32) Error!void {
     const top = em.saved.items.len;
     try save(em);
-    const slot = savedSlot(em, at);
+    const slot = tailSlot(em, k);
     slot[0] = 1;
     slot[1] = @bitCast(@as(u32, @truncate(em.loadedSlots)));
     slot[2] = @bitCast(@as(u32, @truncate(em.loadedSlots >> 32)));
     @memcpy(slot[3..], em.saved.items[top..]);
     em.saved.shrinkRetainingCapacity(top);
+}
+
+/// Keep what the code has checked here for exit block b, its one way in.
+fn keepChecked(em: *MethodEmitter, b: u32) void {
+    const slot = exitSlot(em, b);
+    slot[0] = 1;
+    @memcpy(slot[1..], em.checked[0..em.ir.frameSize]);
 }
 
 /// `break` to loop h's exit: h's own label for its first, else the exit's.
@@ -907,16 +925,24 @@ fn structuredBlock(em: *MethodEmitter, k: u32) Error!void {
     em.currentBlock = k;
     const split = if (em.tailTo[k] >= 0) em.tailSplit[k] else std.math.maxInt(u32);
     if (!try blocks.blockUntil(em, k, split)) {
-        // Its tail after the loop it leaves, where nothing waits to be written.
+        // Its tail after the loop it leaves. Nothing waits to be written
+        // here: a conditional branch writes every held value but the ones
+        // it reads, and a null check pends only within one ABC instruction.
+        // Should that change, the test builds say so, and the release build
+        // leaves the tail in its loop, its label after the loop unused.
         if (em.heldCount == 0 and em.pendingNull < 0) {
             if (lastByte(em) != '\n') {
                 try em.out.text("\n");
             }
 
             try leaveFor(em, @intCast(em.tailTo[k]), em.ir.blockCount + k);
-            try keep(em, em.tailAt[k]);
+            try keepTail(em, k);
             try em.out.text("\n");
             return;
+        }
+
+        if (options.checks) {
+            @panic("a tail cut with a value held or a null check pending");
         }
 
         _ = try blocks.blockRest(em, k, split, std.math.maxInt(u32));
@@ -945,7 +971,7 @@ pub fn branchTo(em: *MethodEmitter, t: u32) Error!void {
     } else if (em.exitTo[t] >= 0) {
         try leaveFor(em, @intCast(em.exitTo[t]), t);
         if (em.forwardIn[t] < 2) {
-            try keep(em, em.exitAt[t]);
+            keepChecked(em, t);
         }
     } else if (em.forwardIn[t] >= 2) {
         try leave(em, "break L", t, 1);

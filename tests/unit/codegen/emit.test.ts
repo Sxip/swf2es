@@ -294,6 +294,111 @@ test("a return from an inner loop is written after the outer loop", { skip }, ()
   assert.equal(run(script(code)), 23);
 });
 
+test("a loop the entry block heads is left by a break, its return after it", { skip }, () => {
+  // do { i++ } while (i < 5); return i
+  // 0 label; 1 inclocal_i 1; 3 getlocal1; 4 pushbyte 5; 6 iflt -10 to 0; 10 getlocal1;
+  // 11 returnvalue.
+  const code = [
+    LABEL,
+    INCLOCAL_I,
+    1,
+    GETLOCAL1,
+    PUSHBYTE,
+    5,
+    IFLT,
+    ...s24(-10),
+    GETLOCAL1,
+    RETURNVALUE,
+  ];
+  const js = emit(script(code));
+  assert.match(js, /(L0): for \(;;\) \{\n[\s\S]*\}\nbreak \1;\n\}\nreturn l1;/);
+  assert.equal(run(script(code)), 5);
+});
+
+test("a value pushed before a loop's condition is read after the loop, as it was there", {
+  skip,
+}, () => {
+  // i = 0; do { push i; i++ } while (i < 5), the last push left; return it + i
+  // 0 pushbyte 0; 2 setlocal1; 3 jump +2 to 9; 7 label; 8 pop; 9 getlocal1;
+  // 10 inclocal_i 1; 12 getlocal1; 13 pushbyte 5; 15 iflt -12 to 7; 19 getlocal1;
+  // 20 add_i; 21 returnvalue.
+  const code = [
+    PUSHBYTE,
+    0,
+    SETLOCAL1,
+    JUMP,
+    ...s24(2),
+    LABEL,
+    POP,
+    GETLOCAL1,
+    INCLOCAL_I,
+    1,
+    GETLOCAL1,
+    PUSHBYTE,
+    5,
+    IFLT,
+    ...s24(-12),
+    GETLOCAL1,
+    ADD_I,
+    RETURNVALUE,
+  ];
+  const js = emit(script(code));
+  // The copy of i, taken before i++, is what the code after the loop adds.
+  assert.match(js, /s0 = l1;\nl1 = l1 \+ 1 \| 0;/);
+  assert.match(js, /break (L\d+);\n\}\nreturn \(s0 \+ l1 \| 0\);/);
+  assert.equal(run(script(code)), 9);
+});
+
+/** As the loop with two exits above, and a handler at 29 that returns 99. */
+const twoExits = [
+  PUSHBYTE,
+  0,
+  SETLOCAL1,
+  JUMP,
+  ...s24(10),
+  LABEL,
+  GETLOCAL1,
+  PUSHBYTE,
+  3,
+  IFGT,
+  ...s24(12),
+  INCLOCAL_I,
+  1,
+  GETLOCAL1,
+  PUSHBYTE,
+  10,
+  IFLT,
+  ...s24(-17),
+  PUSHBYTE,
+  0xff,
+  RETURNVALUE,
+  GETLOCAL1,
+  RETURNVALUE,
+  POP,
+  PUSHBYTE,
+  99,
+  RETURNVALUE,
+];
+
+test("a loop inside a try has its exits after it, inside the try", { skip }, () => {
+  const abc = script(twoExits, { exceptions: [[0, 29, 29, 0, 0]] });
+  const js = emit(abc);
+  assert.match(js, /try \{[\s\S]*(L\d+): for \(;;\) \{\n[\s\S]*\}\nbreak \1;\n\}\nreturn \(-1\);/);
+  assert.doesNotMatch(js, /switch \(b\)/);
+  assert.equal(run(abc), 4);
+});
+
+test("a loop whose code opens a try that covers its exits keeps them in place", { skip }, () => {
+  // The handler covers 8 up to 29: the loop's code and both exits, so moving
+  // an exit after the loop would take it out of the try the loop opens.
+  const abc = script(twoExits, { exceptions: [[8, 29, 29, 0, 0]] });
+  const js = emit(abc);
+  const loop = js.slice(js.indexOf(": for (;;)"));
+  assert.match(loop, /^[^}]*try \{[\s\S]*return l1;[\s\S]*return \(-1\);[\s\S]*\} catch/);
+  assert.doesNotMatch(js, /switch \(b\)/);
+  assert.equal(run(abc), 4);
+});
+
 test("if and else meet again after a labelled block", { skip }, () => {
   // 0 pushtrue; 1 iffalse +6 to 11; 5 pushbyte 1; 7 jump +2 to 13; 11 pushbyte 2; 13 returnvalue.
   const code = [
