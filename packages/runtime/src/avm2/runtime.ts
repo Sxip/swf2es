@@ -702,9 +702,11 @@ export class Runtime {
       // As the script's initializer, its methods run in an empty scope chain,
       // as avmplus' script traits' declaring scope is, and as the compiler
       // indexes the scopes their closures capture: the global object is
-      // only what they push.
+      // only what they push. Their default XML namespace is the public one,
+      // whatever is set where the script is first needed, as avmplus makes a
+      // script's scope chain (ScriptEnv::createScriptScope).
       for (const [d, factory, id, , params] of script.desc.traits.methods) {
-        const method = withId(factory(this.empty, this.scriptSuper), id);
+        const method = withId(factory(this.empty, this.scriptSuper, publicNs), id);
         this.keepStatic(factory, method);
         installMethod(this, traits, d, method, factory, params);
       }
@@ -736,7 +738,8 @@ export class Runtime {
     if (script.state === 0 || (retry && script.state === 3)) {
       script.state = 1;
       try {
-        script.desc.init(this.empty, this.scriptSuper).call(g);
+        // In the public default XML namespace, as the script's methods are.
+        script.desc.init(this.empty, this.scriptSuper, publicNs).call(g);
       } catch (e) {
         script.state = 3;
         throw e;
