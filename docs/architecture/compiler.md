@@ -242,6 +242,12 @@ reducible control-flow graph by its dominator tree:
   `L5: { ... }`, followed by its own code;
 - a branch to a loop header is `continue L3`, to a merge node `break L5`,
   and to a block it is the only way into, that block's code in place;
+- what a loop goes on to outside it (a block, or the rest of a block after
+  its last conditional branch) is written after the loop, which the branch
+  leaves by `break L3`, or, for each exit but the first, by a `break` out
+  of a labelled block around the loop: `L5: { L3: for (;;) { ... } ... }`.
+  V8's Turbolev keeps a Number a loop carries unboxed only where nothing in
+  the loop reads it as a value, as a `return` inside it does;
 - every path ends in a branch, return or throw, so nothing falls out of a
   loop or through a case.
 
