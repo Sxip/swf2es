@@ -29,7 +29,8 @@ export const numberNatives: Natives = {
   },
   // As NumberClass::_convert: toFixed, toPrecision and toExponential.
   "Number.Number::_convert": (rt) => (n: number, precision: number, mode: number) => {
-    const [min, max] = mode === DTOSTR_PRECISION ? [1, 21] : [0, 20];
+    const min = mode === DTOSTR_PRECISION ? 1 : 0;
+    const max = mode === DTOSTR_PRECISION ? 21 : 20;
     if (precision < min || precision > max) {
       throw rt.error("RangeError", 1002, precision, min, max);
     }
@@ -66,6 +67,9 @@ export const numberNatives: Natives = {
 // "0.00e-16". tests/unit/runtime/numbers.test.ts checks every precision.
 
 const powersOfTen = Array.from({ length: 23 }, (_, i) => Number(`1e${i}`));
+const powersOfFive = Array.from({ length: 21 }, (_, i) => 5 ** i);
+const powersOfTwo = Array.from({ length: 22 }, (_, i) => 2 ** i);
+const EXACT_HALF_LIMIT = 2 ** 50;
 
 /** x * 10^k, rounded once, for k from -22 to 22. */
 function scaled(x: number, k: number): number {
@@ -75,11 +79,22 @@ function scaled(x: number, k: number): number {
 /** As Number.toFixed. */
 export function numberToFixed(n: number, digits: number): string {
   // NaN, infinities and f past 2^49, where the tolerance reaches 0.5, fail every test.
-  const f = (n < 0 ? -n : n) * powersOfTen[digits];
+  const x = n < 0 ? -n : n;
+  const f = x * powersOfTen[digits];
   const tolerance = f / 2 ** 50;
   const half = f - Math.floor(f) - 0.5;
   if ((half > tolerance || half < -tolerance) && (f < 0.5 || f > 1 + tolerance)) {
     return n.toFixed(digits);
+  }
+
+  // Exact binary midpoints (e.g. 0.25 with digits=1) have an exact trailing 5 in both
+  // D2A and IEEE 754, and both avmplus and JS toFixed round them half away from zero.
+  if (half === 0 && f >= 1.5 && f < EXACT_HALF_LIMIT) {
+    const twoF = f * 2;
+    const p5 = powersOfFive[digits];
+    if (twoF % p5 === 0 && twoF / p5 / powersOfTwo[digits + 1] === x) {
+      return n.toFixed(digits);
+    }
   }
 
   return convertDoubleToString(n, DTOSTR_FIXED, digits);
