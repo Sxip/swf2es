@@ -121,4 +121,9 @@ test("a class's objects share its constructor's hidden class however they are ma
   const clip = (player.root.depths.get(1) as MovieClip).object as AsObject;
   assert.equal(clip.$traits.name, "Clip");
   assert.equal(classOf(clip).$K, null);
+
+  // Object, Class and Function, whose objects the runtime makes everywhere, keep instance() too.
+  for (const name of ["Object", "Class", "Function"]) {
+    assert.equal(rt.classNamed(name).$K, null);
+  }
 });

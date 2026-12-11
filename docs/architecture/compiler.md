@@ -466,7 +466,11 @@ which `newclass` builds from the module's layout:
   takes as its cue to call `instance()`, as does one with a slot past
   `SPILL_SLOTS`: a constructor that returned what the hook makes cost
   `new` of a Sprite a tenth more, an object thrown away and a call
-  through each class's own function. An allocation path left on
+  through each class's own function. Object, Class and Function have
+  none either: the runtime makes their objects everywhere (object
+  literals, closures, classes), and a constructor of their own slowed
+  every `for each` of the enumeration benchmark by a few per cent. An
+  allocation path left on
   another shape would undo it, as the sites that read the objects would
   see two hidden classes (`tests/unit/player/class-constructors.test.ts`
   checks that every path gives one).

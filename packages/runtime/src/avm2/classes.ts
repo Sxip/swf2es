@@ -205,8 +205,13 @@ export function newClass(
   // a constructor of its own that returned what instance() makes cost
   // `new Sprite()` an object thrown away and a call each class's own,
   // where instance() is one method for all. Set before its static
-  // initializer, which may construct the class.
-  itraits.makeConstructor();
+  // initializer, which may construct the class. Object, Class and Function
+  // keep instance() too: the runtime makes their objects everywhere (object
+  // literals, closures, classes), and a constructor of their own slowed
+  // every for each in the enumeration benchmark by a few per cent.
+  if (itraits !== rt.objectTraits && itraits !== rt.classTraits && itraits !== rt.functionTraits) {
+    itraits.makeConstructor();
+  }
   cls.$K = itraits.objectConstructor;
   // Its static initializer may name the class as a type, as avmplus
   // resolves from traits, before initproperty has stored it anywhere.
