@@ -42,7 +42,32 @@ function arrayElements(rt: Runtime, o: Value): Value[] | null {
     return null;
   }
 
-  return rt.traitsOf(o).isSubtypeOf(rt.builtinClass("Array").$it) ? o.$a : null;
+  const arrayTraits = rt.arrayTraits ?? rt.builtinClass("Array").$it;
+  if (o.$traits === arrayTraits) {
+    return o.$a;
+  }
+
+  return rt.traitsOf(o).isSubtypeOf(arrayTraits) ? o.$a : null;
+}
+
+/**
+ * Whether an exact Array's prototype chain has no elements or indexed
+ * dynamic properties, without looping when the chain is still the builtin's.
+ */
+function arrayPrototypesClean(rt: Runtime, o: AsObject): boolean {
+  const ap = rt.arrayPrototype;
+  if (ap !== null && o.$p === ap) {
+    const op: AsObject | null = ap.$p;
+    return (
+      (ap.$a as Value[]).length === 0 &&
+      (ap.$d as DynamicProperties).indexed !== true &&
+      op !== null &&
+      op.$p === null &&
+      (op.$d as DynamicProperties).indexed !== true
+    );
+  }
+
+  return !prototypesHaveElements(o);
 }
 
 /**
@@ -395,6 +420,31 @@ export const arrayNatives: Natives = {
     return genericSplice(rt, new Generic(rt, o), length, at, deleted, a);
   },
   "Array.Array::_indexOf": (rt) => (o: Value, v: Value, from: Value) => {
+    if (
+      o !== null &&
+      typeof o === "object" &&
+      rt.arrayTraits !== null &&
+      o.$traits === rt.arrayTraits &&
+      v !== undefined &&
+      (typeof v !== "object" || v === null || !(v instanceof FloatValue)) &&
+      arrayPrototypesClean(rt, o)
+    ) {
+      const a: Value[] = o.$a;
+      const start = typeof from === "number" ? from | 0 : rt.toInt(from);
+      const length = a.length;
+      if (length <= 32) {
+        for (let i = clampIndexInt(start, length); i < length; i++) {
+          if (a[i] === v) {
+            return i;
+          }
+        }
+
+        return -1;
+      }
+
+      return a.indexOf(v, start);
+    }
+
     if (!isObject(o)) {
       return -1;
     }
@@ -427,6 +477,40 @@ export const arrayNatives: Natives = {
     return -1;
   },
   "Array.Array::_lastIndexOf": (rt) => (o: Value, v: Value, from: Value) => {
+    if (
+      o !== null &&
+      typeof o === "object" &&
+      rt.arrayTraits !== null &&
+      o.$traits === rt.arrayTraits &&
+      v !== undefined &&
+      (typeof v !== "object" || v === null || !(v instanceof FloatValue)) &&
+      arrayPrototypesClean(rt, o)
+    ) {
+      const a: Value[] = o.$a;
+      const length = a.length;
+      if (length === 0) {
+        return -1;
+      }
+
+      const raw = typeof from === "number" ? from | 0 : rt.toInt(from);
+      let start = clampIndexInt(raw, length);
+      if (start === length) {
+        start--;
+      }
+
+      if (length <= 32) {
+        for (let i = start; i >= 0; i--) {
+          if (a[i] === v) {
+            return i;
+          }
+        }
+
+        return -1;
+      }
+
+      return start < 0 ? -1 : a.lastIndexOf(v, start);
+    }
+
     if (!isObject(o)) {
       return -1;
     }

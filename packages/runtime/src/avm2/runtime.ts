@@ -1196,11 +1196,14 @@ export class Runtime {
   }
 
   /** The builtin Array class's instance traits, once its static initializer has run. */
-  private arrayTraits: Traits | null = null;
+  arrayTraits: Traits | null = null;
+  /** The builtin Array.prototype object, once its static initializer has run. */
+  arrayPrototype: AsObject | null = null;
 
   /** Notes the builtin Array class, once its static initializer has run. */
   noteArrayClass(cls: AsObject): void {
     this.arrayTraits = cls.$it;
+    this.arrayPrototype = cls.$prototype;
     this.arrayConversion.noteArrayClass(cls);
   }
 
