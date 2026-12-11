@@ -62,15 +62,18 @@ fn isXmlClass(em: *const MethodEmitter, ctraits: TypeId) bool {
 /// namespace: where it is XML's, XMLList's or QName's class, or not known
 /// to be a class. Any other class's constructor is a method that runs with
 /// its own, as avmplus' MethodFrame::findDxns stops at the nearest method's
-/// frame, or a native that does not read it.
+/// frame, or a native that does not read it. A native constructor that
+/// converts an argument may call its toString or valueOf, which could be a
+/// closure of an XML method that would then read this method's; no case
+/// makes that observable yet.
 fn constructSeesDxns(em: *const MethodEmitter, ty: TypeId) bool {
     return em.domain.instanceTraitsOf(ty) == .any or isXmlClass(em, ty);
 }
 
 /// Note whether instruction i, `op` on register `src`, can see the default
 /// XML namespace (objects.ts tells which can). A call bound to a method is
-/// not here: the callee runs with its own (MethodEmitter.checkEntry), but
-/// XML's methods (calls.virtual).
+/// not here: the callee runs with its own (MethodEmitter.checkEntry),
+/// except XML's methods, which calls.virtual notes.
 fn notesDxns(em: *MethodEmitter, i: u32, op: IrOp, src: i32) void {
     switch (op) {
         .getproperty, .setproperty, .initproperty, .deleteproperty, .getdescendants => {

@@ -4,9 +4,10 @@
 // nearest frame of a method: a function, a class's constructor, getter,
 // setter, method and static method, a method called through an interface,
 // super or an untyped value, a closure, one a native calls back, and a
-// toString a coercion calls. QName's and XML's natives see their caller's,
-// which is the one of the method calling them. A method between the caller
-// and the callee that does nothing with XML itself changes none of this.
+// toString a coercion calls. XML's, XMLList's and QName's natives, reached
+// by new or by a call of their class, see their caller's, which is the one
+// of the method calling them. A method between the caller and the callee
+// that does nothing with XML itself changes none of this.
 package
 {
 	public class Reader implements IReader
@@ -167,6 +168,51 @@ function ownXml(x:XML):String
 	return readXml(x) + x.b.length();
 }
 
+// XML's, XMLList's and QName's constructors and conversions, reached by new
+// and by a call of the class as a value; each untyped, read by the caller.
+function newXml():Object
+{
+	return new XML("<b/>");
+}
+
+function newXmlList():Object
+{
+	return new XMLList("<b/>");
+}
+
+function parenXmlNew():Object
+{
+	return new (XML)("<b/>");
+}
+
+function parenXmlListNew():Object
+{
+	return new (XMLList)("<b/>");
+}
+
+function parenXmlCall():Object
+{
+	return (XML)("<b/>");
+}
+
+function parenQNameCall():Object
+{
+	return (QName)("c");
+}
+
+function uriOf(o:*):String
+{
+	if (o is QName)
+	{
+		return o.uri;
+	}
+	if (o is XMLList)
+	{
+		o = o[0];
+	}
+	return o.name().uri;
+}
+
 function makeReader():Function
 {
 	default xml namespace = "urn:made";
@@ -270,6 +316,12 @@ function run(label:String, sets:Boolean):void
 	trace(label, "direct coercion", "[" + viaCoercion(r) + "]");
 	trace(label, "direct own QName", "[" + ownQName() + "]");
 	trace(label, "direct own XML", "[" + ownXml(x) + "]");
+	trace(label, "new XML", "[" + uriOf(newXml()) + "]");
+	trace(label, "new XMLList", "[" + uriOf(newXmlList()) + "]");
+	trace(label, "new (XML)", "[" + uriOf(parenXmlNew()) + "]");
+	trace(label, "new (XMLList)", "[" + uriOf(parenXmlListNew()) + "]");
+	trace(label, "(XML)(s)", "[" + uriOf(parenXmlCall()) + "]");
+	trace(label, "(QName)(s)", "[" + uriOf(parenQNameCall()) + "]");
 	trace(label, "caller's XML", "[" + x.b.length() + "]");
 	trace(label, "caller after", "[" + new QName("x").uri + "]");
 }
