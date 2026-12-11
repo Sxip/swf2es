@@ -200,15 +200,14 @@ export function newClass(
   // A class constructClass only allocates and initializes, which compiled
   // code constructs itself (see the codegen's constructSlot).
   cls.$new = !hooks?.construct && !desc.interface && !itraits.uninstantiable;
-  // What that `new` allocates with: the constructor of its objects, or for
-  // a class a hook allocates, one that returns what the hook makes. Set
-  // before its static initializer, which may construct the class.
+  // What that `new` allocates with: the constructor of its objects, or
+  // null for a class a hook allocates, which it allocates by instance():
+  // a constructor of its own that returned what instance() makes cost
+  // `new Sprite()` an object thrown away and a call each class's own,
+  // where instance() is one method for all. Set before its static
+  // initializer, which may construct the class.
   itraits.makeConstructor();
-  // biome-ignore lint/complexity/useArrowFunction: `new` calls it, which refuses an arrow.
-  const allocated = function () {
-    return itraits.instance();
-  };
-  cls.$K = itraits.objectConstructor ?? allocated;
+  cls.$K = itraits.objectConstructor;
   // Its static initializer may name the class as a type, as avmplus
   // resolves from traits, before initproperty has stored it anywhere.
   rt.defining.set(qualified, cls);

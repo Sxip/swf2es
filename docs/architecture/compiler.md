@@ -462,8 +462,11 @@ which `newclass` builds from the module's layout:
   `new` of a class of a few Number slots took about half the time, in
   Chrome 159, of objects kept or dropped alike. A class whose objects a
   hook allocates (display objects, Error, ByteArray, Array, Vector and the
-  rest) keeps that hook, its `$K` returning what `instance()` makes, as
-  does one with a slot past `SPILL_SLOTS`. An allocation path left on
+  rest) keeps that hook, and has no constructor (`$K` null), which `new`
+  takes as its cue to call `instance()`, as does one with a slot past
+  `SPILL_SLOTS`: a constructor that returned what the hook makes cost
+  `new` of a Sprite a tenth more, an object thrown away and a call
+  through each class's own function. An allocation path left on
   another shape would undo it, as the sites that read the objects would
   see two hidden classes (`tests/unit/player/class-constructors.test.ts`
   checks that every path gives one).
@@ -491,7 +494,8 @@ which `newclass` builds from the module's layout:
 - **`new`** of a class found in a slot is done in place where the class
   only allocates and initializes (no construct hook, not an interface,
   not uninstantiable, which the runtime marks `$new` on the class): its
-  constructor, `new $c.$K()`, then its `$init` called with the arguments
+  constructor, `new $c.$K()` (its traits' `instance()` where `$K` is
+  null), then its `$init` called with the arguments
   as they are (`$binit` with them coerced, see above), so each site's
   allocation and constructor can be inlined. The slots are set before the
   AS3 constructor runs, the bases' too, so code before `super()` reads a

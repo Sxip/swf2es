@@ -114,13 +114,11 @@ test("a class's objects share its constructor's hidden class however they are ma
   assert.ok(sameMap(bag, rt.construct(classOf(bag)) as AsObject));
   assert.notEqual(bag.$d, bag2.$d);
 
-  // Display objects are allocated by their hook, through a constructor that returns its object.
+  // Display objects are allocated by their hook, through instance(), the class having no constructor.
   const holderClass = classOf(holder);
-  assert.equal(holderClass.$it.objectConstructor, null);
+  assert.equal(holderClass.$K, null);
   assert.equal(Object.getPrototypeOf(holder), holderClass.$it.proto);
   const clip = (player.root.depths.get(1) as MovieClip).object as AsObject;
   assert.equal(clip.$traits.name, "Clip");
-  assert.equal(classOf(clip).$it.objectConstructor, null);
-  const fromHook = new holderClass.$K();
-  assert.equal(Object.getPrototypeOf(fromHook), holderClass.$it.proto);
+  assert.equal(classOf(clip).$K, null);
 });
