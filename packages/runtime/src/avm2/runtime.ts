@@ -36,7 +36,7 @@ import {
 import { type DictionaryKeys, NAMED } from "./dictionary-keys.js";
 import { compileUnit, Domain, definitionNames, findScript, type Script } from "./domain.js";
 import { isViewRangeError, SharedMemoryView } from "./domain-memory.js";
-import { ArgumentsProperties } from "./dynamic-properties.js";
+import { ArgumentsProperties, type DynamicProperties } from "./dynamic-properties.js";
 import {
   ARGUMENTS_HIDDEN,
   continues,
@@ -218,6 +218,17 @@ function protoHas(p: AsObject, name: string): boolean {
 
   const d: Map<string, Value> | null | undefined = p.$d;
   return d ? d.has(name) : false;
+}
+
+/** Whether `d` holds any name starting with `[`, as `[object ...]` strings do. */
+function hasBracketKey(d: Map<string, Value>): boolean {
+  for (const name of d.keys()) {
+    if (name.charCodeAt(0) === 0x5b) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 function dynamicValue(o: AsObject, name: string): Value {
@@ -1155,13 +1166,32 @@ export class Runtime {
    * looks for.
    */
   private objectToString: Value = NOT_FOUND;
+  private objectPrototype: AsObject | null = null;
+  private objectProtoVersion = -1;
+  private dictionaryPrototype: AsObject | null = null;
+  private dictionaryProtoVersion = -1;
 
   /** Notes Object.prototype.toString, once the script defining Object has set it. */
   private noteObjectToString(): void {
     const prototype: AsObject | undefined = this.objectTraits.cls?.$prototype;
-    const f = prototype?.$d?.get("toString");
-    if (f?.$f) {
+    const d: DynamicProperties | undefined = prototype?.$d;
+    const f = d?.get("toString");
+    if (d && f?.$f) {
       this.objectToString = f;
+      if (d.indexed !== null && !hasBracketKey(d)) {
+        this.objectPrototype = prototype;
+        this.objectProtoVersion = d.version;
+      }
+    }
+  }
+
+  /** Notes the builtin Dictionary prototype, once its static initializer has run. */
+  noteDictionaryClass(cls: AsObject): void {
+    const prototype: AsObject | undefined = cls.$prototype;
+    const d: DynamicProperties | undefined = prototype?.$d;
+    if (d && d.indexed !== null && !hasBracketKey(d)) {
+      this.dictionaryPrototype = prototype;
+      this.dictionaryProtoVersion = d.version;
     }
   }
 
@@ -1994,7 +2024,23 @@ export class Runtime {
       return this.hasProperty(o, publicQname(this.nameString(key), this.userVersions));
     }
 
-    const name = this.builtinObjectString(key) ?? this.toString(key);
+    const builtin = this.builtinObjectString(key);
+    if (builtin !== null) {
+      const dp = this.dictionaryPrototype;
+      const op = this.objectPrototype;
+      if (
+        dp !== null &&
+        op !== null &&
+        o.$p === dp &&
+        dp.$p === op &&
+        (dp.$d as DynamicProperties).version === this.dictionaryProtoVersion &&
+        (op.$d as DynamicProperties).version === this.objectProtoVersion
+      ) {
+        return false;
+      }
+    }
+
+    const name = builtin ?? this.toString(key);
     for (let p = this.protoOf(o); p; p = p.$p) {
       if (protoHas(p, name)) {
         return true;
@@ -2021,18 +2067,36 @@ export class Runtime {
   private builtinObjectString(key: AsObject): string | null {
     const f = this.objectToString;
     const traits: Traits | undefined = key.$traits;
+    if (f === NOT_FOUND || traits === undefined) {
+      return null;
+    }
+
+    const op = this.objectPrototype;
+    const opUnchanged =
+      op !== null && (op.$d as DynamicProperties).version === this.objectProtoVersion;
+    if (traits === this.objectTraits && opUnchanged && key.$p === op) {
+      const d: Map<string, Value> | null = key.$d;
+      if (
+        key.$it === undefined &&
+        key.$f === undefined &&
+        (d === null || d.size === 0 || !d.has("toString"))
+      ) {
+        return "[object Object]";
+      }
+
+      return null;
+    }
+
     // Traits whose names fillCache never caches (a Vector's, a ByteArray's)
     // would be looked up here and again by the toString call: they take it.
     if (
-      f === NOT_FOUND ||
-      traits === undefined ||
       traits.properties !== null ||
       traits.refusesNames ||
       traits.getIndex !== undefined ||
       traits.index !== undefined ||
       key.$it !== undefined ||
       key.$f !== undefined ||
-      key.$d?.has("toString")
+      (key.$d !== null && key.$d !== undefined && key.$d.size > 0 && key.$d.has("toString"))
     ) {
       return null;
     }
@@ -2045,6 +2109,10 @@ export class Runtime {
     }
 
     for (let p: AsObject | null = key.$p; p; p = p.$p) {
+      if (p === op && opUnchanged) {
+        return traits.instanceString();
+      }
+
       const v = this.protoOwn(p, "toString");
       if (v !== NOT_FOUND) {
         return v === f ? traits.instanceString() : null;
@@ -3278,7 +3346,7 @@ export class Runtime {
           ? numberToString(v.value)
           : v === null
             ? "null"
-            : this.toString(this.toPrimitive(v, "string"));
+            : (this.builtinObjectString(v) ?? this.toString(this.toPrimitive(v, "string")));
     }
   }
 
