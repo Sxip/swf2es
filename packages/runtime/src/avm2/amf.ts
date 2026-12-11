@@ -716,14 +716,14 @@ export class Writer implements ExternalStream {
         const own: Map<string, Value> | null = o.$d;
         if (own !== null && own.size > 0 && o.$a === undefined) {
           const hidden: Set<string> | undefined = o.$dontEnum;
-          for (const [name, value] of own) {
+          own.forEach((value, name) => {
             if (hidden?.has(name) || value?.$f || name.length === 0) {
-              continue;
+              return;
             }
 
             this.string(name);
             this.value(value);
-          }
+          });
         } else if (o.$a !== undefined) {
           for (const name of this.rt.enumerableNames(o)) {
             const value = this.rt.getProperty(o, publicQname(name, this.rt.userVersions));

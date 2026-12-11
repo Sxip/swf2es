@@ -1,8 +1,6 @@
-import { FloatValue } from "../float.js";
-import { FloatVector } from "./float-vector.js";
 // JSON's natives, as avmplus' JSONParser and JSONSerializer: the parser's
 // tokens and SyntaxError 1132, and stringify's toJSON (public only: see
-// toJSONOf), replacers, gaps, numbers as the host writes them, and a
+// toJSONOfUncached), replacers, gaps, numbers as the host writes them, and a
 // class instance's public variables and readable accessors before its
 // dynamic properties, leaving out [Transient] ones.
 //
@@ -10,10 +8,12 @@ import { FloatVector } from "./float-vector.js";
 // Mozilla Public License, v. 2.0: http://mozilla.org/MPL/2.0/.
 
 import type { AsObject, Value } from "../descriptors.js";
-import { NS_Public, publicQname } from "../names.js";
+import { FloatValue } from "../float.js";
+import { Namespace, NS_Public, publicQname } from "../names.js";
 import type { Runtime } from "../runtime.js";
 import { methodKey, slotKey, type Traits } from "../traits.js";
 import type { Natives } from "./define.js";
+import { FloatVector } from "./float-vector.js";
 
 const PROP_SLOT = 0;
 const PROP_GETTER = 1;
@@ -30,10 +30,10 @@ interface JsonTraitsInfo {
   readonly isArrayLike: boolean;
   readonly isNumericVector: boolean;
   readonly hasToJSON: boolean;
-  readonly props: DescribedProp[];
+  props: DescribedProp[] | null;
 }
 
-/** Cached JSON metadata per Traits (array/vector check, bound toJSON, described properties). */
+/** Cached JSON metadata per Traits (array/vector check, bound toJSON, lazy described properties). */
 const traitsInfoCache = new WeakMap<Traits, JsonTraitsInfo>();
 
 function isNumericVectorTraits(traits: Traits): boolean {
@@ -54,13 +54,12 @@ function jsonTraitsInfo(rt: Runtime, traits: Traits): JsonTraitsInfo {
   const isNumericVector = isNumericVectorTraits(traits);
   const isArrayLike = isNumericVector || isA(traits, "Array") || isVector(traits);
   const hasToJSON = traits.find(rt.toJSONName) !== 0;
-  const props = isArrayLike ? [] : describeProps(rt, traits);
   const info: JsonTraitsInfo = {
     apiVersion: rt.apiVersion,
     isArrayLike,
     isNumericVector,
     hasToJSON,
-    props,
+    props: null,
   };
   traitsInfoCache.set(traits, info);
   return info;
@@ -517,13 +516,13 @@ class Serializer {
   stringify(v: Value): Value {
     if (this.replacer === null) {
       const tree = this.str("", v, null);
-      return tree === undefined ? undefined : JSON.stringify(tree, null, this.gap);
+      return tree === undefined ? null : JSON.stringify(tree, null, this.gap);
     }
 
     const wrapper = this.rt.objectTraits.instance();
     wrapper.$d.set("", v);
     const tree = this.str("", v, wrapper);
-    return tree === undefined ? undefined : JSON.stringify(tree, null, this.gap);
+    return tree === undefined ? null : JSON.stringify(tree, null, this.gap);
   }
 
   /**
@@ -621,7 +620,7 @@ class Serializer {
       return null;
     }
 
-    if (value.$f) {
+    if (value.$f || value instanceof Namespace) {
       return undefined;
     }
 
@@ -636,6 +635,7 @@ class Serializer {
 
   private objectToJSON(value: AsObject, info: JsonTraitsInfo): Value {
     if (info.hasToJSON) {
+      this.invalidateProtoCache();
       return this.rt.getProperty(value, this.rt.toJSONName);
     }
 
@@ -726,20 +726,29 @@ class Serializer {
     const rt = this.rt;
     this.enter(value);
     const out: Record<string, unknown> = {};
-    const own: Map<string, Value> | null = value.$d;
+    const own: Map<string, Value> | null = value.$d ?? null;
 
     if (this.propertyList) {
       const list = this.propertyList;
       for (let i = 0; i < list.length; i++) {
         const name = list[i];
-        const v =
-          own !== null && own.size > 0 && own.has(name)
-            ? own.get(name)
-            : rt.getProperty(value, publicQname(name, rt.userVersions));
+        let v: Value;
+        if (own !== null && own.size > 0 && own.has(name)) {
+          v = own.get(name);
+        } else {
+          this.invalidateProtoCache();
+          v = rt.getProperty(value, publicQname(name, rt.userVersions));
+        }
+
         this.writeProp(out, value, name, v);
       }
     } else {
-      const props = info.props;
+      let props = info.props;
+      if (props === null) {
+        props = describeProps(rt, traits);
+        info.props = props;
+      }
+
       for (let i = 0; i < props.length; i++) {
         const p = props[i];
         let v: Value;
@@ -760,22 +769,42 @@ class Serializer {
 
       if (own !== null && own.size > 0 && value.$a === undefined && this.replacer === null) {
         const hidden: Set<string> | undefined = value.$dontEnum;
-        for (const [name, v] of own) {
+        const keys = Array.from(own.keys());
+        for (let i = 0; i < keys.length; i++) {
+          const name = keys[i];
           if (hidden?.has(name)) {
             continue;
+          }
+
+          let v: Value;
+          if (own.has(name)) {
+            v = own.get(name);
+          } else {
+            this.invalidateProtoCache();
+            v = rt.getProperty(value, publicQname(name, rt.userVersions));
           }
 
           this.writeProp(out, value, name, v);
         }
       } else if (own !== null && own.size > 0) {
-        for (const name of rt.enumerableNames(value)) {
-          const v = own.has(name)
-            ? own.get(name)
-            : rt.getProperty(value, publicQname(name, rt.userVersions));
+        const names = rt.enumerableNames(value);
+        for (let i = 0; i < names.length; i++) {
+          const name = names[i];
+          let v: Value;
+          if (own.has(name)) {
+            v = own.get(name);
+          } else {
+            this.invalidateProtoCache();
+            v = rt.getProperty(value, publicQname(name, rt.userVersions));
+          }
+
           this.writeProp(out, value, name, v);
         }
       } else if (value.$a !== undefined) {
-        for (const name of rt.enumerableNames(value)) {
+        const names = rt.enumerableNames(value);
+        for (let i = 0; i < names.length; i++) {
+          const name = names[i];
+          this.invalidateProtoCache();
           const v = rt.getProperty(value, publicQname(name, rt.userVersions));
           this.writeProp(out, value, name, v);
         }
@@ -797,7 +826,7 @@ class Serializer {
         throw this.rt.error("TypeError", 1129);
       }
 
-      return value.$a;
+      return value.$a.slice();
     }
 
     this.enter(value);
@@ -809,10 +838,13 @@ class Serializer {
       // since removed, is got as getUintProperty gets it: from the
       // prototype chain, or a Vector's RangeError.
       const elements: Value[] = value.$a;
-      const element =
-        !(elements instanceof FloatVector) && i in elements
-          ? elements[i]
-          : this.rt.getProperty(value, this.rt.publicName(i));
+      let element: Value;
+      if (!(elements instanceof FloatVector) && i in elements) {
+        element = elements[i];
+      } else {
+        this.invalidateProtoCache();
+        element = this.rt.getProperty(value, this.rt.publicName(i));
+      }
       if (this.protoCacheValid) {
         switch (typeof element) {
           case "number":

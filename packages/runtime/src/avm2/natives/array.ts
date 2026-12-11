@@ -109,6 +109,26 @@ function prototypesHaveElements(o: AsObject): boolean {
   return false;
 }
 
+/**
+ * Backing array for an exact builtin Array when `v` is neither undefined nor
+ * a FloatValue and the builtin Array/Object prototypes have no indexed elements.
+ */
+function plainArrayElements(rt: Runtime, o: Value, v: Value): Value[] | null {
+  if (
+    o !== null &&
+    typeof o === "object" &&
+    rt.arrayTraits !== null &&
+    o.$traits === rt.arrayTraits &&
+    v !== undefined &&
+    (typeof v !== "object" || v === null || !(v instanceof FloatValue)) &&
+    arrayPrototypesClean(rt, o)
+  ) {
+    return o.$a;
+  }
+
+  return null;
+}
+
 /** As AvmCore::toInteger: a number, truncated, NaN as 0. */
 function toInteger(rt: Runtime, v: Value): number {
   const n = rt.toNumber(v);
@@ -420,21 +440,13 @@ export const arrayNatives: Natives = {
     return genericSplice(rt, new Generic(rt, o), length, at, deleted, a);
   },
   "Array.Array::_indexOf": (rt) => (o: Value, v: Value, from: Value) => {
-    if (
-      o !== null &&
-      typeof o === "object" &&
-      rt.arrayTraits !== null &&
-      o.$traits === rt.arrayTraits &&
-      v !== undefined &&
-      (typeof v !== "object" || v === null || !(v instanceof FloatValue)) &&
-      arrayPrototypesClean(rt, o)
-    ) {
-      const a: Value[] = o.$a;
+    const fast = plainArrayElements(rt, o, v);
+    if (fast !== null) {
       const start = typeof from === "number" ? from | 0 : rt.toInt(from);
-      const length = a.length;
+      const length = fast.length;
       if (length <= 32) {
         for (let i = clampIndexInt(start, length); i < length; i++) {
-          if (a[i] === v) {
+          if (fast[i] === v) {
             return i;
           }
         }
@@ -442,7 +454,7 @@ export const arrayNatives: Natives = {
         return -1;
       }
 
-      return a.indexOf(v, start);
+      return fast.indexOf(v, start);
     }
 
     if (!isObject(o)) {
@@ -477,17 +489,9 @@ export const arrayNatives: Natives = {
     return -1;
   },
   "Array.Array::_lastIndexOf": (rt) => (o: Value, v: Value, from: Value) => {
-    if (
-      o !== null &&
-      typeof o === "object" &&
-      rt.arrayTraits !== null &&
-      o.$traits === rt.arrayTraits &&
-      v !== undefined &&
-      (typeof v !== "object" || v === null || !(v instanceof FloatValue)) &&
-      arrayPrototypesClean(rt, o)
-    ) {
-      const a: Value[] = o.$a;
-      const length = a.length;
+    const fast = plainArrayElements(rt, o, v);
+    if (fast !== null) {
+      const length = fast.length;
       if (length === 0) {
         return -1;
       }
@@ -500,7 +504,7 @@ export const arrayNatives: Natives = {
 
       if (length <= 32) {
         for (let i = start; i >= 0; i--) {
-          if (a[i] === v) {
+          if (fast[i] === v) {
             return i;
           }
         }
@@ -508,7 +512,7 @@ export const arrayNatives: Natives = {
         return -1;
       }
 
-      return start < 0 ? -1 : a.lastIndexOf(v, start);
+      return start < 0 ? -1 : fast.lastIndexOf(v, start);
     }
 
     if (!isObject(o)) {

@@ -1178,6 +1178,8 @@ export class Runtime {
     const f = d?.get("toString");
     if (d && f?.$f) {
       this.objectToString = f;
+      // Requiring no `[` keys lets dictionaryHasName reject "[object ...]" without probing
+      // Object.prototype while its version is unchanged.
       if (d.indexed !== null && !hasBracketKey(d)) {
         this.objectPrototype = prototype;
         this.objectProtoVersion = d.version;
@@ -1185,7 +1187,7 @@ export class Runtime {
     }
   }
 
-  /** Notes the builtin Dictionary prototype, once its static initializer has run. */
+  /** @internal Notes the builtin Dictionary prototype, called by Dictionary's class hook. */
   noteDictionaryClass(cls: AsObject): void {
     const prototype: AsObject | undefined = cls.$prototype;
     const d: DynamicProperties | undefined = prototype?.$d;
@@ -1195,15 +1197,23 @@ export class Runtime {
     }
   }
 
-  /** The builtin Array class's instance traits, once its static initializer has run. */
-  arrayTraits: Traits | null = null;
-  /** The builtin Array.prototype object, once its static initializer has run. */
-  arrayPrototype: AsObject | null = null;
+  private _arrayTraits: Traits | null = null;
+  private _arrayPrototype: AsObject | null = null;
+
+  /** @internal The builtin Array class's instance traits, read by Array natives. */
+  get arrayTraits(): Traits | null {
+    return this._arrayTraits;
+  }
+
+  /** @internal The builtin Array.prototype object, read by Array natives. */
+  get arrayPrototype(): AsObject | null {
+    return this._arrayPrototype;
+  }
 
   /** Notes the builtin Array class, once its static initializer has run. */
   noteArrayClass(cls: AsObject): void {
-    this.arrayTraits = cls.$it;
-    this.arrayPrototype = cls.$prototype;
+    this._arrayTraits = cls.$it;
+    this._arrayPrototype = cls.$prototype;
     this.arrayConversion.noteArrayClass(cls);
   }
 
