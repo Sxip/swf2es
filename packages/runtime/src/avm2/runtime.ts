@@ -1391,9 +1391,10 @@ export class Runtime {
   /**
    * obj[k] for a key whose type the compiler does not know, by a name with
    * no namespace from the stack, as avmplus' getprop_index and
-   * getpropertyHelper: a number is an index (getIndexed), an object is
-   * read off a Dictionary by itself, held or not, and anything else, a
-   * QName among them, is looked up by the name it makes.
+   * getpropertyHelper: a number is an index (getIndexed), an object of
+   * traits (no QName, Namespace or float) is read off a Dictionary by
+   * itself, held or not, and anything else is looked up by the name it
+   * makes.
    */
   getKeyed(o: Value, mn: Multiname, k: Value): Value {
     let r: Value;
