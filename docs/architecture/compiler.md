@@ -470,9 +470,10 @@ which `newclass` builds from the module's layout:
   none either: the runtime makes their objects everywhere (object
   literals, closures, classes), and a constructor of their own slowed
   every `for each` of the enumeration benchmark by a few per cent. An
-  allocation path left on
-  another shape would undo it, as the sites that read the objects would
-  see two hidden classes (`tests/unit/player/class-constructors.test.ts`
+  allocation path left on another shape would undo it, as the sites that
+  read the objects would see two hidden classes; so `newclass` makes the
+  constructor before the class's prototype, which is an instance of the
+  class for Date and RegExp (`tests/unit/player/class-constructors.test.ts`
   checks that every path gives one).
 
 - **Slots** are fields named by slot id (`$0`, `$1`, ...), set to their

@@ -126,4 +126,17 @@ test("a class's objects share its constructor's hidden class however they are ma
   for (const name of ["Object", "Class", "Function"]) {
     assert.equal(rt.classNamed(name).$K, null);
   }
+
+  // Date's and RegExp's prototypes are instances of their class, to which newClass then adds
+  // `$p` and `$dontEnum`. An instance given the same two has the prototype's hidden class
+  // only if both came from the class's constructor.
+  const asPrototype = (cls: AsObject, o: AsObject): AsObject => {
+    o.$p = cls.$prototype.$p;
+    o.$dontEnum = new Set();
+    return o;
+  };
+  const date = rt.classNamed("Date");
+  assert.ok(sameMap(date.$prototype, asPrototype(date, rt.construct(date, Number.NaN))));
+  const regexp = rt.classNamed("RegExp");
+  assert.ok(sameMap(regexp.$prototype, asPrototype(regexp, rt.construct(regexp, "(?:)"))));
 });
